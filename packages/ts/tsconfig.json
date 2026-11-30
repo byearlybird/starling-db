@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "lib": ["es2022", "webworker"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    // src/index.ts imports ./starlingdb.js, which wasm-bindgen writes into dist, beside where
+    // index.js is emitted.
+    "rootDirs": ["src", "dist"],
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}

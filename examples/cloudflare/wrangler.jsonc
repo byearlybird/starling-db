@@ -1,0 +1,10 @@
+{
+  "name": "starling-db-sync-example",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [{ "name": "USER_DB", "class_name": "UserDb" }]
+  },
+  // SQLite-backed: only these objects have the synchronous storage `durableFile` uses.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDb"] }]
+}

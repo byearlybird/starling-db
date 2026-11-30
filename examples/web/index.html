@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>starlingdb on OPFS</title>
+<pre id="log">starting…</pre>
+<script type="module">
+  // The store needs a dedicated worker: only there does the browser give out synchronous file handles.
+  const log = document.getElementById("log");
+  log.textContent = "";
+  const worker = new Worker("worker.js", { type: "module" });
+  worker.onmessage = (event) => (log.textContent += `${event.data}\n`);
+  worker.onerror = (event) => (log.textContent += `FAILED: ${event.message}\n`);
+</script>

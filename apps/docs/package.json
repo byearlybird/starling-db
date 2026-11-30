@@ -1,0 +1,21 @@
+{
+  "name": "docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bunx --bun astro dev",
+    "build": "bunx --bun astro build",
+    "preview": "bunx --bun astro preview",
+    "check": "tsc -p snippets"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "astro": "^7.4.13",
+    "satteri": "^0.10.3",
+    "starlingdb": "workspace:*",
+    "starlingdb-editor": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5"
+  }
+}

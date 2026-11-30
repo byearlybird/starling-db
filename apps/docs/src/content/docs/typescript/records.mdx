@@ -1,0 +1,157 @@
+---
+title: Records and queries
+description: How to write, read, filter, sort and count records with StarlingDB in TypeScript.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../snippet";
+import source from "../../../../snippets/records.ts?raw";
+
+This page lists every way to write and read records in TypeScript. If you have not opened a
+database yet, start with the [quickstart](/typescript/quickstart/).
+
+## Describe your records
+
+A schema is a TypeScript type. It lists each collection and the type of its records.
+
+<Code code={region(source, "schema")} lang="ts" />
+
+TypeScript checks your code against the schema. The schema is optional: without it, you can use any
+collection name and any fields.
+
+:::caution
+The database does not check stored records against the schema. A record that came from an older
+version of your app can lack a field or hold a different type. Check the records you read if your
+schema has changed.
+:::
+
+## Choose an ID
+
+You choose the ID of each record. Which kind of ID to use depends on the record:
+
+- **Use a random ID for an ordinary record,** such as a to-do or a note. `crypto.randomUUID()` is
+  built into browsers. Two copies then never create the same ID.
+- **Use a fixed ID for a record that every copy must share,** such as your app's settings, or a
+  record that has an ID in another system. If two copies each create the record, the two merge
+  into one, field by field.
+
+<Code code={region(source, "ids")} lang="ts" />
+
+## Write records
+
+<Code code={region(source, "writes")} lang="ts" />
+
+| Call | What it does |
+| --- | --- |
+| `insert` | Creates a record. It fails if the ID is in use or was deleted. |
+| `update` | Changes the fields you give and keeps the others. It can add a new field. |
+| `delete` | Deletes the record. |
+
+:::caution
+You cannot reuse the ID of a deleted record, on this copy or on any other copy.
+:::
+
+You cannot remove a field from a record. Set the field to `null` instead.
+
+Names have these limits:
+
+- A field name must not be empty and must not contain spaces or other whitespace.
+- A collection name and an ID must not be empty and must not contain `/`.
+
+## Check whether a record exists
+
+`get` returns `undefined` when a record was never created and also when it was deleted. Use `state`
+to tell these apart. The `kind` of a state is `"live"`, `"deleted"` or `"absent"`.
+
+<Code code={region(source, "state")} lang="ts" />
+
+## Group writes into one transaction
+
+Each call in the sections above saves its change on its own. To save several changes together, use
+`transaction`. Either all of its changes are saved, or none are. No other tab can write between
+its reads and its writes.
+
+<Code code={region(source, "transaction")} lang="ts" />
+
+Inside the function, `tx` has the same calls as `db`, but they return their results directly, not
+as promises.
+
+:::caution
+The function you pass to `transaction` must not be `async`. If it throws an error, nothing is saved.
+:::
+
+To load many records at once, pass a list of writes to `write`. It saves them all together.
+
+<Code code={region(source, "bulk")} lang="ts" />
+
+## Filter records
+
+Pass a `where` to `query` to choose which records you get. A `where` can test only the top-level
+fields of a record, not fields nested inside an object.
+
+<Code code={region(source, "where")} lang="ts" />
+
+| Test | Records it matches |
+| --- | --- |
+| A value | The field equals the value. |
+| `not` | The field holds a different value. Records without the field do not match. |
+| `in` | The field equals any value in the list. |
+| `lt`, `lte`, `gt`, `gte` | The field is a number or a string within the limits. |
+| `startsWith`, `endsWith`, `includes` | The field is a string that starts with, ends with or holds the text. The tests are case-sensitive. |
+| `contains` | The field is an array that includes the value. |
+
+To combine conditions in other ways, put a list of `where`s under `any` or `all`, next to the other
+conditions in an object. A record matches `any` when it matches at least one of them, and `all`
+when it matches every one. They can be nested as deep as you need.
+
+<Code code={region(source, "nested")} lang="ts" />
+
+A record can still have fields named `any` or `all`. A list under one of those names always
+combines conditions, and any other test of it tests the field.
+
+## Sort and page results
+
+Without `orderBy`, records come back in order of their IDs.
+
+With `orderBy`, records are sorted by the field you name, then by ID. Records are left out when the
+field is missing, or when it holds an array or an object.
+
+To sort by several fields, give `orderBy` an array. Records are sorted by the first field, and
+records equal in it by the next. Each field has its own direction, and IDs follow the direction of
+the last. Records are left out when any of the fields is missing or holds an array or an object.
+
+Use `offset` and `limit` to get one page of results. Use `count` to get the total number of
+matches.
+
+<Code code={region(source, "order")} lang="ts" />
+
+## Count records by a field
+
+`countBy` groups the matching records by the value of one field, and counts each group.
+
+<Code code={region(source, "countBy")} lang="ts" />
+
+## Performance
+
+StarlingDB has no indexes. This affects how fast each call is:
+
+- `get` is fast at any size, because it reads one record directly.
+- `query`, `count` and `countBy` read every record in the collection.
+- A `query` with a `limit` and no `orderBy` stops reading when it has enough records.
+
+The [home page](/#speed-compared-with-sqlite) shows timings for 100,000 records.
+
+## Limits
+
+StarlingDB does not have:
+
+- joins
+- sums, averages, minimums or maximums
+- full-text search, `like` patterns or filters that ignore case
+- filters on fields inside nested objects
+- sorting by fields inside nested objects, or by expressions
+- unique constraints or foreign-key constraints
+- a single call that inserts or updates
+
+There are no constraints because a constraint could not survive a merge. Two copies could each
+make a change that is valid alone but breaks the rule when combined.

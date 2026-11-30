@@ -1,0 +1,75 @@
+---
+// The editor on a database in memory, filled with made-up records when the page loads.
+---
+
+<div class="editor-demo not-content" data-editor-demo></div>
+
+<script>
+  import { openInMemory, type SharedDb } from "starlingdb";
+  import { mount } from "starlingdb-editor";
+  import "starlingdb-editor/editor.css";
+
+  const lists = ["home", "work", "errands"];
+  const titles = [
+    "Buy milk", "Ship the release", "Book flights", "Fix the gate latch", "Call the plumber", "Renew passport",
+    "Write the changelog", "Water the plants", "Return library books", "Review the pull request", "Order a new desk",
+    "Plan the offsite", "Back up the laptop", "Pay the electricity bill", "Clean the gutters", "Answer the survey",
+    "Pick up the dry cleaning", "Update the docs", "Book a dentist visit", "Sort the photos", "Replace the bike tyre",
+    "Draft the budget", "Send the invoices", "Buy a birthday present", "Fix the flaky test", "Measure the window",
+  ];
+
+  async function seed(db: SharedDb): Promise<void> {
+    await db.write([
+      ...lists.map((name, index) => ({
+        op: "insert" as const,
+        collection: "lists",
+        id: name,
+        values: { name, position: index, archived: false },
+      })),
+      ...["ada", "grace", "linus"].map((id, index) => ({
+        op: "insert" as const,
+        collection: "people",
+        id,
+        values: {
+          name: id[0].toUpperCase() + id.slice(1),
+          email: `${id}@example.com`,
+          address: { city: ["Oslo", "Lisbon", "Kyoto"][index], floor: index + 1 },
+          roles: index === 0 ? ["owner", "editor"] : ["editor"],
+          lastSeen: null,
+        },
+      })),
+      ...titles.map((title, index) => ({
+        op: "insert" as const,
+        collection: "todos",
+        id: `t-${String(index + 1).padStart(4, "0")}`,
+        values: {
+          title,
+          list: lists[index % lists.length],
+          done: index % 4 === 0,
+          due: `2026-12-${String((index % 28) + 1).padStart(2, "0")}`,
+          tags: index % 3 === 0 ? ["quick"] : [],
+          ...(index % 5 === 0 ? { notes: { text: "Ask before Friday", pinned: index % 2 === 0 } } : {}),
+        },
+      })),
+    ]);
+    // The phone last heard from this copy before the writes below, so has some to be sent.
+    await db.bookmark("desktop");
+    await db.bookmark("phone");
+    await db.update("todos", "t-0002", { done: true });
+    await db.delete("todos", "t-0003");
+    await db.insert("todos", "t-0099", { title: "Merge the phone's changes", list: "work", done: false, due: "2026-12-02", tags: [] });
+    await db.bookmark("desktop");
+  }
+
+  const element = document.querySelector<HTMLElement>("[data-editor-demo]");
+  if (!element) throw new Error("the page has no editor demo");
+  const db = await openInMemory("editor");
+  await seed(db);
+  mount(element, db, "Demo database");
+</script>
+
+<style>
+  .editor-demo {
+    margin-block: var(--space-6);
+  }
+</style>

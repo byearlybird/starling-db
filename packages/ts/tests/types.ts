@@ -1,0 +1,148 @@
+// What the TypeScript declarations accept and refuse. Nothing here runs: it passes when
+// `tsc` finds no error, and each `@ts-expect-error` line is one the compiler must refuse.
+//
+//   bun run --filter starlingdb test
+import type { Db, Found, SyncFile } from "../../core/src/wasm";
+
+type Todo = {
+  title: string;
+  done: boolean;
+  priority: 1 | 2 | 3;
+  due?: string;
+  listID: string | null;
+  tags: string[];
+};
+interface List {
+  name: string;
+}
+
+declare const db: Db<{ todos: Todo; lists: List }>;
+declare const untyped: Db;
+
+// ---- accepted ----
+
+// A database's file is an OPFS handle, or anything else with the methods `Db` calls on one.
+declare const DbClass: typeof Db;
+declare const handle: FileSystemSyncAccessHandle;
+declare const file: SyncFile;
+new DbClass<{ todos: Todo }>(handle, "laptop");
+new DbClass<{ todos: Todo }>(file, "server");
+
+const open: Found<Todo>[] = db.query("todos", {
+  where: { done: false, listID: null, due: { gte: "2026-11-01", lt: "2026-12-01" }, priority: { gte: 2 } },
+  orderBy: { field: "due", direction: "desc" },
+  limit: 25,
+});
+db.query("todos", { where: [{ done: true }, { priority: 3 }] });
+db.query("lists");
+db.query("todos", { orderBy: [{ field: "priority", direction: "desc" }, { field: "due" }], limit: 25 });
+db.query("todos", { where: { priority: { not: 3, in: [1, 2] }, title: { startsWith: "Buy" }, done: { not: true } } });
+db.query("todos", { where: { title: { endsWith: "milk", includes: "y m" } } });
+db.query("todos", { where: { listID: { in: ["inbox", null] }, due: { startsWith: "2026-11", gte: "2026-11-10" } } });
+db.query("todos", { where: { tags: { contains: "home" }, done: false } });
+db.query("todos", { where: { done: false, any: [{ priority: 3 }, { all: [{ due: { lt: "2026-12-01" } }, [{ listID: null }]] }] } });
+db.count("todos", { where: { all: [{ any: [{ priority: 1 }, { done: true }] }, { any: [{ tags: { contains: "home" } }, { listID: "inbox" }] }] } });
+untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
+(db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
+const total: number = db.count("todos", { where: { done: false }, orderBy: { field: "due" }, offset: 50, limit: 25 });
+const names: string[] = db.collections();
+const bookmarked: string[] = db.bookmarks();
+const writer: string | undefined = db.stamps("todos", "t1")?.title?.device;
+const gone: string[] = db.deletedIds("todos", 25);
+const bytes: Uint8Array = db.toBytes();
+const size: number = db.sizeBytes();
+db.insert("lists", "inbox", { name: "Inbox" });
+db.update("todos", "t1", { done: true });
+db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 } }]);
+
+const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", { done: false });
+const byList: Map<string | null | undefined, number> = db.countBy("todos", "listID");
+
+const changed: { collection: string; id: string }[] = db.merge(db.changesSinceBookmark("phone"));
+
+const title: string | undefined = db.transaction((tx) => {
+  tx.update("todos", "t1", { done: true });
+  return tx.get("todos", "t1")?.title;
+});
+
+const state = db.state("todos", "t1");
+if (state.kind === "live") state.values.title satisfies string;
+
+// ---- refused ----
+
+// @ts-expect-error a collection the schema does not have
+db.query("todoz");
+// @ts-expect-error a field the collection does not have
+db.query("todos", { where: { finished: true } });
+// @ts-expect-error a value of another type than the field's
+db.query("todos", { where: { done: "yes" } });
+// @ts-expect-error a value outside the field's union
+db.query("todos", { where: { priority: 4 } });
+// @ts-expect-error a range on a field that holds neither strings nor numbers
+db.query("todos", { where: { done: { gt: false } } });
+// @ts-expect-error a range bound of another type than the field's
+db.query("todos", { where: { due: { lt: 20261201 } } });
+// @ts-expect-error a part of a field that holds no strings
+db.query("todos", { where: { priority: { startsWith: "1" } } });
+// @ts-expect-error the same, for the text a field ends with
+db.query("todos", { where: { priority: { endsWith: "1" } } });
+// @ts-expect-error and for the text it includes, which an array's `contains` is not
+db.query("todos", { where: { tags: { includes: "home" } } });
+// @ts-expect-error a list holding a value of another type than the field's
+db.query("todos", { where: { title: { in: ["Ship", 2] } } });
+// @ts-expect-error a value to differ from of another type than the field's
+db.query("todos", { where: { done: { not: "yes" } } });
+// @ts-expect-error an operator that does not exist
+db.query("todos", { where: { due: { before: "2026-12-01" } } });
+// @ts-expect-error a condition on a field that holds no scalar
+db.query("todos", { where: { tags: "home" } });
+// @ts-expect-error an array asked for a value of another type than its elements'
+db.query("todos", { where: { tags: { contains: 1 } } });
+// @ts-expect-error a field that holds no array asked what it contains
+db.query("todos", { where: { title: { contains: "Buy" } } });
+// @ts-expect-error an array put to a test other than contains
+db.query("todos", { where: { tags: { not: "home" } } });
+// @ts-expect-error a field the collection does not have, nested in an any
+db.query("todos", { where: { any: [{ done: true }, { finished: true }] } });
+// @ts-expect-error a value of another type than the field's, nested in an all
+db.query("todos", { where: { all: [{ any: [{ priority: 4 }] }] } });
+// @ts-expect-error an any holding a where rather than an array of them
+db.query("todos", { where: { any: { done: true } } });
+// @ts-expect-error ordering by a field that holds no scalar
+db.query("todos", { orderBy: { field: "tags" } });
+// @ts-expect-error the same, among several
+db.query("todos", { orderBy: [{ field: "title" }, { field: "tags" }] });
+// @ts-expect-error a direction that does not exist
+db.query("todos", { orderBy: { field: "title", direction: "down" } });
+// @ts-expect-error an option that does not exist
+db.query("todos", { skip: 10 });
+// @ts-expect-error another collection's field
+db.query("lists", { where: { done: true } });
+// @ts-expect-error an insert missing a required field
+db.insert("lists", "inbox", {});
+// @ts-expect-error an update of the wrong type
+db.update("todos", "t1", { done: 1 });
+// @ts-expect-error counting by a field that holds no scalar
+db.countBy("todos", "tags");
+// @ts-expect-error a write whose values belong to another collection
+db.write([{ op: "insert", collection: "lists", id: "l1", values: { title: "x" } }]);
+db.transaction((tx) => {
+  // @ts-expect-error the same checks apply on a transaction
+  tx.query("todos", { where: { done: 1 } });
+});
+
+// ---- without a schema, anything JSON can hold ----
+
+untyped.insert("anything", "a1", { any: ["field"], at: { all: 1 } });
+untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { field: "at" } });
+
+export { open, byPriority, byList, title };
+
+// The two halves of asking, and the answer between them.
+const asked = db.askSync(false);
+const synced: "same" | "written" | "differ" = db.finishSync(asked, db.answerSync(asked.request)).synced;
+// @ts-expect-error a request names its device
+db.answerSync({ changes: [], resend: false });
+
+// @ts-expect-error a file must have all six methods
+new DbClass(({ read: () => 0, write: () => 0 }), "server");

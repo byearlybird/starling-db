@@ -1,0 +1,86 @@
+---
+title: Quickstart
+description: Add StarlingDB to a Rust program. Open a database, write and read records, and merge two copies.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../snippet";
+import source from "../../../../../../packages/core/examples/guide_quickstart.rs?raw";
+
+This page shows you how to use StarlingDB in a Rust program. You will open a database, write and
+read records, and merge two copies of the data.
+
+StarlingDB is in alpha. Its file format and its API can still change.
+
+## 1. Add the crates
+
+```bash
+cargo add starlingdb serde_json
+```
+
+```bash
+cargo add serde --features derive
+```
+
+```bash
+cargo add uuid --features v4
+```
+
+The `uuid` crate makes random IDs for your records.
+
+## 2. Define a record type
+
+A record is a JSON object. Each record has an ID that you choose, and belongs to a named
+collection.
+
+For most records, use a random ID. [Choose an ID](/rust/records/#choose-an-id) explains when to
+use a fixed one.
+
+To use a struct as a record, derive `Collection` on it and name its collection. The struct must
+also derive the serde traits.
+
+<Code code={region(source, "record")} lang="rust" />
+
+The derive adds one function for each field, such as `Todo::done()`. You use these functions to
+write and query, so the compiler checks field names and types for you.
+
+## 3. Open a database
+
+<Code code={region(source, "open")} lang="rust" />
+
+`Db::open` takes two arguments:
+
+- **The path of the file.** A database is one file. If the file does not exist, it is created. The
+  file stays locked while the database is open.
+- **The device name.** It identifies this copy of the data when copies merge. Use a different name
+  for each copy, such as a random ID that you create once and store. Use the same name every time
+  you open this copy. [Merging](/merging/#choose-a-device-name) explains why.
+
+## 4. Write records
+
+All reads and writes happen in a transaction. Call `begin` to start one and `commit` to save its
+changes. Either all of the changes are saved, or none are.
+
+<Code code={region(source, "write")} lang="rust" />
+
+## 5. Read records
+
+Read one record by its ID with `get`. Find records with `select`.
+
+<Code code={region(source, "read")} lang="rust" />
+
+## 6. Merge two copies
+
+Any two copies of a database can merge.
+
+<Code code={region(source, "merge")} lang="rust" />
+
+`merge_from` works when your program has both databases open. To merge copies on different devices,
+see [Merging](/merging/#send-changes-to-another-copy).
+
+## Next steps
+
+- [Records and queries](/rust/records/) lists every way to write, filter and sort records.
+- [Merging](/merging/) explains how copies merge and how to keep them in sync.
+- [Files](/files/) explains where the data is stored and when a write is safe.
+- [docs.rs](https://docs.rs/starlingdb) has the full API reference.

@@ -1,0 +1,315 @@
+/*
+ * Starling Mono, the design system (https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg), on
+ * Starlight: its tokens, then Starlight's own variables set from them, then the few of its
+ * components the site uses. Values are the system's tokens.json; change them there first.
+ */
+@font-face {
+  font-family: "Geist";
+  src: url("../fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Pixel";
+  src: url("../fonts/GeistPixel-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* Starlight's `:root` is its dark theme. */
+:root {
+  --paper: #0a0a0a;
+  --paper-sunk: #121212;
+  --paper-raised: #1a1a1a;
+  --line: #2a2a2a;
+  --line-strong: #737373;
+  --ink: #fafafa;
+  --ink-muted: #a1a1a1;
+  --ink-faint: #5a5a5a;
+  --on-ink: #0a0a0a;
+  --signal: #ff6b5e;
+  --signal-soft: #2a100d;
+  --on-signal: #0a0a0a;
+  --shadow-hard: 4px 4px 0 0 #737373;
+
+  --focus: var(--ink);
+  --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+  --font-sans: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-none: 0;
+  --radius-full: 9999px;
+  --border-width: 1px;
+  --focus-width: 2px;
+  --control-sm: 28px;
+  --control-md: 36px;
+}
+:root[data-theme="light"] {
+  --paper: #ffffff;
+  --paper-sunk: #f4f4f4;
+  --paper-raised: #ffffff;
+  --line: #e2e2e2;
+  --line-strong: #8c8c8c;
+  --ink: #0a0a0a;
+  --ink-muted: #5e5e5e;
+  --ink-faint: #ababab;
+  --on-ink: #ffffff;
+  --signal: #c8241a;
+  --signal-soft: #fdecea;
+  --on-signal: #ffffff;
+  --shadow-hard: 4px 4px 0 0 #0a0a0a;
+}
+
+/* Both selectors, because Starlight sets some of these again for its light theme. */
+:root,
+:root[data-theme="light"] {
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+
+  --sl-color-white: var(--ink);
+  --sl-color-gray-1: var(--ink);
+  --sl-color-gray-2: var(--ink);
+  --sl-color-gray-3: var(--ink-muted);
+  --sl-color-gray-4: var(--line-strong);
+  --sl-color-gray-5: var(--line);
+  --sl-color-gray-6: var(--paper-sunk);
+  --sl-color-gray-7: var(--paper-sunk);
+  --sl-color-black: var(--paper);
+  /* No accent hue: what Starlight would colour is ink, and selected things invert. */
+  --sl-color-accent-low: var(--paper-sunk);
+  --sl-color-accent: var(--ink);
+  --sl-color-accent-high: var(--ink);
+
+  --sl-color-text: var(--ink);
+  --sl-color-text-accent: var(--ink);
+  --sl-color-text-invert: var(--on-ink);
+  --sl-color-bg: var(--paper);
+  --sl-color-bg-nav: var(--paper);
+  --sl-color-bg-sidebar: var(--paper);
+  --sl-color-bg-inline-code: var(--paper-sunk);
+  --sl-color-bg-accent: var(--ink);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline: var(--line);
+  --sl-color-hairline-shade: var(--line);
+  --sl-shadow-sm: none;
+  --sl-shadow-md: var(--shadow-hard);
+  --sl-shadow-lg: var(--shadow-hard);
+}
+
+/*
+ * Square, with borders and not shadows. The system has two radii, none and full, so every corner
+ * on the site is square but the few named here. !important, because Starlight, its code blocks
+ * and its search each round their own corners.
+ */
+*,
+*::before,
+*::after {
+  border-radius: var(--radius-none) !important;
+}
+.st-sync-dot {
+  border-radius: var(--radius-full) !important;
+}
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-width);
+}
+.sl-menu-button {
+  box-shadow: none;
+}
+
+/* The landing page has the sidebar only to have its menu on a phone (see routeData.js). */
+:root[data-has-hero][data-has-sidebar] {
+  --sl-content-width: 67.5rem;
+}
+@media (min-width: 50rem) {
+  :root[data-has-hero][data-has-sidebar] {
+    --sl-content-inline-start: 0rem;
+  }
+  :root[data-has-hero] .sidebar-pane {
+    display: none;
+  }
+}
+
+/* Geist Pixel is the display face, never below 20px: titles and section titles only. */
+.site-title,
+h1,
+.sl-markdown-content h2 {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.hero h1 {
+  font-size: clamp(48px, 9vw, 72px);
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+.hero .tagline {
+  color: var(--ink-muted);
+}
+
+/* The system's components that the site uses, as its bundle.css has them. */
+:where(.st-btn, .st-input, .st-check input):focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-width);
+}
+.st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-md);
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: var(--border-width) solid var(--ink);
+  border-radius: var(--radius-none);
+  background: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+}
+.st-btn:hover {
+  background: var(--paper-sunk);
+}
+.st-btn:active {
+  transform: translate(1px, 1px);
+}
+.st-btn-sm {
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  font-size: 13px;
+}
+.st-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+.st-btn-ghost:hover {
+  border-color: var(--line);
+}
+.st-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--control-md);
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: var(--border-width) solid var(--line-strong);
+  border-radius: var(--radius-none);
+}
+.st-input::placeholder {
+  color: var(--ink-muted);
+}
+.st-input:hover,
+.st-input:focus-visible {
+  border-color: var(--ink);
+}
+.st-check {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.st-check input {
+  appearance: none;
+  margin: 0;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: var(--border-width) solid var(--line-strong);
+  border-radius: var(--radius-none);
+  background: var(--paper-raised);
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+}
+.st-check:hover input {
+  border-color: var(--ink);
+}
+.st-check input:checked {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.st-check input:checked::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: var(--on-ink);
+  clip-path: polygon(0 50%, 15% 35%, 40% 60%, 85% 10%, 100% 25%, 40% 90%);
+}
+.st-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink);
+  border: var(--border-width) solid var(--line);
+  background: var(--paper-raised);
+}
+.st-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  flex: none;
+}
+.st-sync-offline {
+  color: var(--ink-muted);
+}
+.st-sync-offline .st-sync-dot {
+  background: transparent;
+  border: 1.5px dashed var(--ink-muted);
+  box-sizing: border-box;
+}
+.st-sync-error {
+  color: var(--signal);
+  border-color: var(--signal);
+  background: var(--signal-soft);
+}
+.st-sync-error .st-sync-dot {
+  background: var(--signal);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-btn,
+  .st-btn:active {
+    transform: none;
+  }
+}
+
+/* The landing page's hero sits close above the demo, which is the page's picture. */
+.hero {
+  padding-block: var(--space-12) 0;
+}
+
+/*
+ * Safari on a phone zooms the page into a field whose text is under 16px. This is last and
+ * !important because it holds for every field, whichever component set its size.
+ */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

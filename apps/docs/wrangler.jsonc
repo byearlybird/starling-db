@@ -1,0 +1,18 @@
+// The documentation site on Cloudflare: the built pages, served as static files. There is no
+// worker code. .github/workflows/deploy.yml builds the site and deploys it with this.
+{
+  "name": "starling-db",
+  "compatibility_date": "2026-11-01",
+  // Cloudflare makes the DNS records and the certificates on deploy. Each zone must be in the
+  // account that deploys. starlingdb.dev is the address; the old subdomain keeps old links working,
+  // and the pages' canonical links point at starlingdb.dev.
+  "routes": [
+    { "pattern": "starlingdb.dev", "custom_domain": true },
+    { "pattern": "starling.byearlybird.dev", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

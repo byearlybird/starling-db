@@ -1,0 +1,763 @@
+// Native only: the browser build has tests/web.rs.
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value as Json, json};
+use starlingdb::records::{decode, encode};
+use starlingdb::{Change, Changed, Db, Error, Field, Filter, Query, Record, Scalar, Stamp, State};
+
+fn temp_path(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+fn open(name: &str, device: &str) -> Db {
+    Db::open(temp_path(name), device).unwrap()
+}
+
+/// The IDs a query finds among a fixed set of records with mixed and missing values.
+fn ids(db: &mut Db, query: Json) -> Vec<String> {
+    let found = db.begin().query("items", &Query::parse(&query).unwrap()).unwrap();
+    found.into_iter().map(|record| record.id).collect()
+}
+
+fn mixed_items(name: &str) -> Db {
+    let mut db = open(name, "laptop");
+    let mut tx = db.begin();
+    tx.insert("items", "a", json!({ "rank": 2, "tag": "x", "note": null })).unwrap();
+    tx.insert("items", "b", json!({ "rank": 10, "tag": "y" })).unwrap();
+    tx.insert("items", "c", json!({ "rank": "10", "tag": "x" })).unwrap();
+    tx.insert("items", "d", json!({ "rank": true, "tag": "y", "note": "n" })).unwrap();
+    tx.insert("items", "e", json!({ "rank": [1], "tag": "x" })).unwrap();
+    tx.insert("items", "f", json!({ "rank": 2.0, "tag": "z" })).unwrap();
+    tx.insert("items", "g", json!({ "rank": null })).unwrap();
+    tx.insert("other", "a", json!({ "rank": 2 })).unwrap();
+    tx.insert("items", "gone", json!({ "rank": 2, "tag": "x" })).unwrap();
+    tx.delete("items", "gone").unwrap();
+    tx.commit().unwrap();
+    db
+}
+
+#[test]
+fn queries_filter_by_equality_and_ranges() {
+    let mut db = mixed_items("filter");
+    assert_eq!(ids(&mut db, json!({})), ["a", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": "x" } })), ["a", "c", "e"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": "x", "rank": 2 } })), ["a"]);
+    // Numbers compare by value, and never equal a string or a boolean.
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": 2 } })), ["a", "f"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": "10" } })), ["c"]);
+    // Null is a value; a missing field matches nothing.
+    assert_eq!(ids(&mut db, json!({ "where": { "note": null } })), ["a"]);
+    // Ranges match only values of the bound's type.
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "gte": 2, "lt": 10 } } })), ["a", "f"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "gt": 2 } } })), ["b"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "lte": "10" } } })), ["c"]);
+    assert_eq!(
+        ids(&mut db, json!({ "where": [{ "tag": "z" }, { "rank": { "gt": 2 } }] })),
+        ["b", "f"]
+    );
+    assert_eq!(ids(&mut db, json!({ "limit": 2 })), ["a", "b"]);
+}
+
+#[test]
+fn queries_filter_by_not_in_and_the_start_of_strings() {
+    let mut db = mixed_items("tests");
+    // "g" has no tag, so is neither "x" nor not "x".
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "not": "x" } } })), ["b", "d", "f"]);
+    // The array in "e" is no value at all; every other rank is a value other than 2.
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "not": 2 } } })), ["b", "c", "d", "g"]);
+    assert_eq!(
+        ids(&mut db, json!({ "where": { "rank": { "in": [10, "10", null] } } })),
+        ["b", "c", "g"]
+    );
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "in": [] } } })), [] as [&str; 0]);
+    assert_eq!(
+        ids(&mut db, json!({ "where": { "tag": { "in": ["y", "z"], "not": "z" } } })),
+        ["b", "d"]
+    );
+
+    let mut tx = db.begin();
+    tx.insert("items", "h", json!({ "tag": "Home office" })).unwrap();
+    tx.insert("items", "i", json!({ "tag": "home" })).unwrap();
+    tx.insert("items", "j", json!({ "tag": 1 })).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "startsWith": "ho" } } })), ["i"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "startsWith": "" } } })).len(), 8);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "endsWith": "office" } } })), ["h"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "endsWith": "Home" } } })), [] as [&str; 0]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "includes": "me o" } } })), ["h"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "includes": "ome" } } })), ["h", "i"]);
+    assert_eq!(
+        ids(&mut db, json!({ "where": { "tag": { "includes": "om", "endsWith": "e" } } })),
+        ["h", "i"]
+    );
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "includes": "1" } } })), [] as [&str; 0]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "endsWith": "" } } })).len(), 8);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": { "includes": "" } } })).len(), 8);
+}
+
+#[test]
+fn queries_filter_by_what_an_array_contains() {
+    let mut db = mixed_items("contains");
+    let mut tx = db.begin();
+    tx.insert("items", "h", json!({ "rank": ["home", 3, null, ["deep"]] })).unwrap();
+    tx.insert("items", "i", json!({ "rank": [] })).unwrap();
+    tx.commit().unwrap();
+
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "contains": 1 } } })), ["e"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "contains": "home" } } })), ["h"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "contains": null } } })), ["h"]);
+    assert_eq!(
+        ids(&mut db, json!({ "where": { "rank": { "contains": 3.0 }, "tag": "x" } })),
+        [] as [&str; 0]
+    );
+    // No match for a value of another type, or for one nested deeper.
+    // No match either for a field that holds the value itself, not an array of it ("a" and "f").
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "contains": "1" } } })), [] as [&str; 0]);
+    assert_eq!(
+        ids(&mut db, json!({ "where": { "rank": { "contains": "deep" } } })),
+        [] as [&str; 0]
+    );
+    assert_eq!(ids(&mut db, json!({ "where": { "rank": { "contains": 2 } } })), [] as [&str; 0]);
+    assert_eq!(
+        ids(
+            &mut db,
+            json!({ "where": [{ "rank": { "contains": 3 } }, { "rank": { "contains": 1 } }] })
+        ),
+        ["e", "h"]
+    );
+}
+
+#[test]
+fn queries_nest_any_and_all() {
+    let mut db = mixed_items("nested");
+    assert_eq!(
+        ids(
+            &mut db,
+            json!({ "where": { "tag": "x", "any": [{ "rank": 2 }, { "rank": "10" }] } })
+        ),
+        ["a", "c"]
+    );
+    let deeper = json!({ "where": { "any": [
+        { "all": [{ "tag": "y" }, { "any": [{ "rank": 10 }, { "rank": true }] }] },
+        { "tag": "z" },
+    ] } });
+    assert_eq!(ids(&mut db, deeper), ["b", "d", "f"]);
+    // Two `any`s on one record. One object cannot hold two `any` keys, so `all` wraps them.
+    let both = json!({ "where": { "all": [
+        { "any": [{ "tag": "x" }, { "tag": "z" }] },
+        { "any": [{ "rank": 2 }, { "note": "n" }] },
+    ] } });
+    assert_eq!(ids(&mut db, both), ["a", "f"]);
+}
+
+#[test]
+fn fields_named_any_or_all_can_still_be_tested() {
+    let mut db = Db::in_memory("laptop").unwrap();
+    let mut tx = db.begin();
+    tx.insert("items", "a", json!({ "any": 1, "all": "xy" })).unwrap();
+    tx.insert("items", "b", json!({ "any": 2 })).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(ids(&mut db, json!({ "where": { "any": 1 } })), ["a"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "any": { "gt": 1 } } })), ["b"]);
+    assert_eq!(ids(&mut db, json!({ "where": { "all": { "startsWith": "x" } } })), ["a"]);
+}
+
+#[test]
+fn queries_order_by_one_field_then_by_id() {
+    let mut db = mixed_items("order");
+    // null, false, true, numbers, strings; "e" holds an array and is left out.
+    assert_eq!(
+        ids(&mut db, json!({ "orderBy": { "field": "rank" } })),
+        ["g", "d", "a", "f", "b", "c"]
+    );
+    assert_eq!(
+        ids(&mut db, json!({ "orderBy": { "field": "rank", "direction": "desc" }, "limit": 4 })),
+        ["c", "b", "f", "a"]
+    );
+    assert_eq!(
+        ids(&mut db, json!({ "where": { "tag": "x" }, "orderBy": { "field": "note" } })),
+        ["a"]
+    );
+}
+
+#[test]
+fn queries_order_by_several_fields_each_in_its_direction_then_by_id() {
+    let mut db = mixed_items("orders");
+    // Tags x: a, c, e; y: b, d; z: f. "g" has no tag, and "e" an array in rank: both are left out.
+    let by = |orders: Json| json!({ "orderBy": orders });
+    let tag_then_rank = by(json!([{ "field": "tag" }, { "field": "rank", "direction": "desc" }]));
+    assert_eq!(ids(&mut db, tag_then_rank.clone()), ["c", "a", "b", "d", "f"]);
+    assert_eq!(db.begin().count("items", &Query::parse(&tag_then_rank).unwrap()).unwrap(), 5);
+    assert_eq!(
+        ids(&mut db, by(json!([{ "field": "tag", "direction": "desc" }, { "field": "rank" }]))),
+        ["f", "d", "b", "a", "c"]
+    );
+    // An array of one order is that order.
+    assert_eq!(ids(&mut db, by(json!([{ "field": "rank" }]))), ["g", "d", "a", "f", "b", "c"]);
+
+    // Records equal in every field come in ID order, in the last field's direction.
+    let mut tx = db.begin();
+    tx.insert("items", "a2", json!({ "rank": 2, "tag": "x" })).unwrap();
+    tx.commit().unwrap();
+    let page = |tag: &str, rank: &str| json!({ "orderBy": [{ "field": "tag", "direction": tag }, { "field": "rank", "direction": rank }], "limit": 3 });
+    assert_eq!(ids(&mut db, page("asc", "asc")), ["a", "a2", "c"]);
+    assert_eq!(ids(&mut db, page("desc", "asc")), ["f", "d", "b"]);
+    assert_eq!(ids(&mut db, page("asc", "desc")), ["c", "a2", "a"]);
+}
+
+#[test]
+fn pages_follow_the_querys_order_and_count_gives_their_total() {
+    let mut db = mixed_items("pages");
+    let count = |db: &mut Db, query: serde_json::Value| db.begin().count("items", &Query::parse(&query).unwrap()).unwrap();
+
+    assert_eq!(ids(&mut db, json!({ "offset": 2, "limit": 3 })), ["c", "d", "e"]);
+    assert_eq!(ids(&mut db, json!({ "offset": 6, "limit": 3 })), ["g"]);
+    assert_eq!(ids(&mut db, json!({ "offset": 7 })), [] as [&str; 0]);
+    assert_eq!(ids(&mut db, json!({ "where": { "tag": "x" }, "offset": 1 })), ["c", "e"]);
+    assert_eq!(count(&mut db, json!({ "offset": 2, "limit": 3 })), 7);
+    assert_eq!(count(&mut db, json!({ "where": { "tag": "x" } })), 3);
+
+    // "e" holds an array in rank, so an order by rank leaves it out of the pages and of the total.
+    let by_rank = json!({ "orderBy": { "field": "rank", "direction": "desc" }, "offset": 2, "limit": 2 });
+    assert_eq!(ids(&mut db, by_rank.clone()), ["f", "a"]);
+    assert_eq!(count(&mut db, by_rank), 6);
+}
+
+#[test]
+fn queries_that_cannot_be_read_are_refused() {
+    for query in [
+        json!({ "where": {} }),
+        json!({ "where": [] }),
+        json!({ "where": { "rank": { "ge": 2 } } }),
+        json!({ "where": { "rank": { "gt": true } } }),
+        json!({ "where": { "rank": [1] } }),
+        json!({ "where": { "rank": {} } }),
+        json!({ "where": { "rank": { "not": [1] } } }),
+        json!({ "where": { "rank": { "in": 1 } } }),
+        json!({ "where": { "rank": { "in": [[1]] } } }),
+        json!({ "where": { "rank": { "startsWith": 1 } } }),
+        json!({ "where": { "rank": { "endsWith": 1 } } }),
+        json!({ "where": { "rank": { "includes": ["x"] } } }),
+        json!({ "where": { "rank": { "like": "x" } } }),
+        json!({ "where": { "rank": { "contains": [1] } } }),
+        json!({ "where": { "any": [] } }),
+        json!({ "where": { "all": [1] } }),
+        json!({ "where": { "any": [[]] } }),
+        json!({ "where": { "all": [{ "rank": { "ge": 2 } }] } }),
+        json!({ "wher": { "rank": 1 } }),
+        json!({ "limit": 0 }),
+        json!({ "offset": -1 }),
+        json!({ "offset": 1.5 }),
+        json!({ "orderBy": { "field": "rank", "direction": "up" } }),
+        json!({ "orderBy": [] }),
+        json!({ "orderBy": [{ "field": "rank" }, "tag"] }),
+        json!({ "orderBy": [[{ "field": "rank" }]] }),
+    ] {
+        assert!(matches!(Query::parse(&query), Err(Error::Invalid(_))), "{query}");
+    }
+}
+
+#[test]
+fn counts_group_by_value_and_sum_to_the_matches() {
+    let mut db = mixed_items("count");
+    let counts = db.begin().count_by("items", "rank", None).unwrap();
+    let expected = BTreeMap::from([
+        (None, 1), // the array
+        (Some(Scalar::Null), 1),
+        (Some(Scalar::Bool(true)), 1),
+        (Some(Scalar::Number(2.0)), 2),
+        (Some(Scalar::Number(10.0)), 1),
+        (Some(Scalar::Text("10".into())), 1),
+    ]);
+    assert_eq!(counts, expected);
+
+    let filter = Filter::parse(&json!({ "tag": "x" })).unwrap();
+    let by_note = db.begin().count_by("items", "note", Some(&filter)).unwrap();
+    assert_eq!(by_note, BTreeMap::from([(None, 2), (Some(Scalar::Null), 1)]));
+}
+
+#[test]
+fn writes_keep_ids_unique_and_deletions_final() {
+    let mut db = open("writes", "laptop");
+    let mut tx = db.begin();
+    assert_eq!(tx.state("todos", "t1").unwrap(), State::Absent);
+    assert!(matches!(tx.update("todos", "t1", json!({ "done": true })), Err(Error::Invalid(_))));
+    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
+    assert!(matches!(tx.insert("todos", "t1", json!({})), Err(Error::Invalid(_))));
+    assert!(matches!(tx.insert("todos", "t2", json!("not an object")), Err(Error::Invalid(_))));
+    assert!(matches!(tx.insert("todos", "a/b", json!({})), Err(Error::Invalid(_))));
+    tx.update("todos", "t1", json!({ "done": true })).unwrap();
+    // A transaction reads its own writes.
+    assert_eq!(
+        tx.get("todos", "t1").unwrap(),
+        json!({ "title": "Buy milk", "done": true }).as_object().cloned()
+    );
+    tx.commit().unwrap();
+
+    let mut tx = db.begin();
+    tx.delete("todos", "t1").unwrap();
+    assert_eq!(tx.state("todos", "t1").unwrap(), State::Deleted);
+    assert_eq!(tx.get("todos", "t1").unwrap(), None);
+    assert!(matches!(tx.insert("todos", "t1", json!({})), Err(Error::Invalid(_))));
+    assert!(matches!(tx.update("todos", "t1", json!({})), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn records_survive_reopening() {
+    let path = temp_path("reopen");
+    let mut db = Db::open(&path, "laptop").unwrap();
+    let mut tx = db.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk", "body": "x".repeat(2000) }))
+        .unwrap();
+    tx.commit().unwrap();
+    let root = db.root();
+    db.close().unwrap();
+
+    let mut db = Db::open(&path, "laptop").unwrap();
+    assert_eq!(db.root(), root);
+    assert_eq!(db.begin().get("todos", "t1").unwrap().unwrap()["title"], "Buy milk");
+}
+
+#[test]
+fn a_file_opens_once_at_a_time() {
+    let path = temp_path("lock");
+    let db = Db::open(&path, "laptop").unwrap();
+    assert!(matches!(Db::open(&path, "laptop"), Err(Error::Invalid(_))));
+    db.close().unwrap();
+    Db::open(&path, "laptop").unwrap();
+}
+
+#[test]
+fn concurrent_edits_merge_per_field_and_deletion_wins() {
+    let (mut laptop, mut phone) = (open("merge-laptop", "laptop"), open("merge-phone", "phone"));
+    let mut tx = laptop.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false, "list": "home" }))
+        .unwrap();
+    tx.insert("todos", "t2", json!({ "title": "Call Sam" })).unwrap();
+    tx.commit().unwrap();
+    phone.merge_from(&mut laptop).unwrap();
+    assert_eq!(phone.root(), laptop.root());
+
+    let mut tx = laptop.begin();
+    tx.update("todos", "t1", json!({ "title": "Buy oat milk", "list": "shop" }))
+        .unwrap();
+    tx.update("todos", "t1", json!({ "list": "errands" })).unwrap(); // written twice: the later stamp
+    tx.delete("todos", "t2").unwrap();
+    tx.commit().unwrap();
+    let mut tx = phone.begin();
+    tx.update("todos", "t1", json!({ "done": true, "list": "town" })).unwrap();
+    tx.update("todos", "t2", json!({ "title": "Call Sam back" })).unwrap();
+    tx.insert("todos", "t3", json!({ "title": "New on the phone" })).unwrap();
+    tx.commit().unwrap();
+
+    laptop.merge_from(&mut phone).unwrap();
+    phone.merge_from(&mut laptop).unwrap();
+    assert_eq!(phone.root(), laptop.root());
+    let mut tx = phone.begin();
+    assert_eq!(
+        tx.get("todos", "t1").unwrap(),
+        json!({ "title": "Buy oat milk", "done": true, "list": "errands" })
+            .as_object()
+            .cloned()
+    );
+    assert_eq!(tx.state("todos", "t2").unwrap(), State::Deleted);
+    assert!(tx.get("todos", "t3").unwrap().is_some());
+}
+
+#[test]
+fn stores_converge_whatever_order_they_merge_in() {
+    let mut devices = ["a", "b", "c"].map(|device| open(&format!("converge-{device}"), device));
+    let mut seed: u64 = 7;
+    let mut random = |below: u64| {
+        seed = seed * 48271 % 2147483647;
+        seed % below
+    };
+    for round in 0..40 {
+        for device in &mut devices {
+            let mut tx = device.begin();
+            for _ in 0..5 {
+                let id = format!("r{}", random(30));
+                let value = json!({ format!("f{}", random(3)): random(1000) });
+                match (tx.state("things", &id).unwrap(), random(10)) {
+                    (State::Absent, _) => tx.insert("things", &id, value).unwrap(),
+                    (State::Live(_), 0) => tx.delete("things", &id).unwrap(),
+                    (State::Live(_), _) => tx.update("things", &id, value).unwrap(),
+                    (State::Deleted, _) => {}
+                }
+            }
+            tx.commit().unwrap();
+        }
+        // Merge a different pair, in a different direction, each round.
+        let (from, to) = [(0, 1), (2, 0), (1, 2), (1, 0)][round % 4];
+        let [a, b, c] = &mut devices;
+        let mut all = [a, b, c];
+        let (from, to) = if from < to {
+            let (left, right) = all.split_at_mut(to);
+            (&mut *left[from], &mut *right[0])
+        } else {
+            let (left, right) = all.split_at_mut(from);
+            (&mut *right[0], &mut *left[to])
+        };
+        to.merge_from(from).unwrap();
+    }
+    let [a, b, c] = &mut devices;
+    // Two orders of the same merges.
+    a.merge_from(b).unwrap();
+    a.merge_from(c).unwrap();
+    c.merge_from(b).unwrap();
+    c.merge_from(a).unwrap();
+    b.merge_from(c).unwrap();
+    assert!(a.root().is_some());
+    assert_eq!(a.root(), c.root());
+    assert_eq!(a.root(), b.root());
+    let everything = Query::default();
+    assert_eq!(
+        a.begin().query("things", &everything).unwrap(),
+        b.begin().query("things", &everything).unwrap()
+    );
+}
+
+#[test]
+fn changes_since_the_bookmark_bring_another_store_up_to_date() {
+    let (mut laptop, mut phone) = (open("changes-laptop", "laptop"), open("changes-phone", "phone"));
+    let mut tx = laptop.begin();
+    for i in 0..200 {
+        tx.insert("todos", &format!("t{i:03}"), json!({ "title": format!("todo {i}"), "done": false }))
+            .unwrap();
+    }
+    tx.commit().unwrap();
+    // With no bookmark, the changes are every record.
+    let all = laptop.changes_since_bookmark("phone").unwrap();
+    assert_eq!(all.len(), 200);
+    phone.merge(&all).unwrap();
+    assert_eq!(phone.root(), laptop.root());
+    laptop.bookmark("phone").unwrap();
+    assert_eq!(laptop.changes_since_bookmark("phone").unwrap(), []);
+
+    let mut tx = laptop.begin();
+    tx.update("todos", "t007", json!({ "done": true })).unwrap();
+    tx.delete("todos", "t100").unwrap();
+    tx.insert("notes", "n1", json!({ "body": "new" })).unwrap();
+    tx.commit().unwrap();
+    let changes = laptop.changes_since_bookmark("phone").unwrap();
+    let changed: Vec<String> = changes
+        .iter()
+        .map(|change| format!("{}/{}", change.collection, change.id))
+        .collect();
+    assert_eq!(changed, ["notes/n1", "todos/t007", "todos/t100"]);
+
+    // Applied twice and out of order, the result is the same.
+    let reversed: Vec<_> = changes.iter().rev().cloned().collect();
+    phone.merge(&reversed).unwrap();
+    phone.merge(&changes).unwrap();
+    assert_eq!(phone.root(), laptop.root());
+}
+
+#[test]
+fn a_copy_that_lost_what_it_was_sent_is_sent_everything_again() {
+    let mut laptop = open("resend-laptop", "laptop");
+    let (mut phone, mut tablet) = (open("resend-phone", "phone"), open("resend-tablet", "tablet"));
+    let mut tx = laptop.begin();
+    for i in 0..50 {
+        tx.insert("todos", &format!("t{i:02}"), json!({ "title": format!("todo {i}") }))
+            .unwrap();
+    }
+    tx.commit().unwrap();
+    // A bookmark for each copy the laptop sends to: the tablet is sent to later, and misses nothing.
+    phone.merge(&laptop.changes_since_bookmark("phone").unwrap()).unwrap();
+    laptop.bookmark("phone").unwrap();
+    let mut tx = laptop.begin();
+    tx.insert("todos", "late", json!({ "title": "after the phone was sent to" }))
+        .unwrap();
+    tx.commit().unwrap();
+    tablet.merge(&laptop.changes_since_bookmark("tablet").unwrap()).unwrap();
+    laptop.bookmark("tablet").unwrap();
+    assert_eq!(tablet.root(), laptop.root());
+    assert_eq!(laptop.changes_since_bookmark("phone").unwrap().len(), 1);
+    assert_eq!(laptop.changes_since_bookmark("tablet").unwrap(), []);
+
+    // The phone is replaced by an empty one. The laptop's bookmark still says it holds 50 records.
+    let mut phone = open("resend-phone-again", "phone");
+    phone.merge(&laptop.changes_since_bookmark("phone").unwrap()).unwrap();
+    laptop.bookmark("phone").unwrap();
+    // Their roots tell them apart, and forgetting the bookmark sends everything.
+    assert_ne!(phone.root(), laptop.root());
+    laptop.forget_bookmark("phone").unwrap();
+    let all = laptop.changes_since_bookmark("phone").unwrap();
+    assert_eq!(all.len(), 51);
+    phone.merge(&all).unwrap();
+    laptop.bookmark("phone").unwrap();
+    assert_eq!(phone.root(), laptop.root());
+    assert_eq!(
+        laptop.changes_since_bookmark("tablet").unwrap(),
+        [],
+        "the tablet's bookmark is as it was"
+    );
+}
+
+#[test]
+fn a_merge_reports_the_records_it_changed() {
+    let (mut laptop, mut phone) = (open("changed-laptop", "laptop"), open("changed-phone", "phone"));
+    let names = |changed: Vec<Changed>| -> Vec<String> {
+        let names = changed.iter().map(|record| format!("{}/{}", record.collection, record.id));
+        names.collect()
+    };
+    let mut tx = laptop.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
+    tx.insert("todos", "t2", json!({ "title": "Ship" })).unwrap();
+    tx.insert("notes", "n1", json!({ "body": "new" })).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(names(phone.merge_from(&mut laptop).unwrap()), ["notes/n1", "todos/t1", "todos/t2"]);
+    assert_eq!(names(phone.merge_from(&mut laptop).unwrap()), [] as [&str; 0]);
+
+    laptop.bookmark("phone").unwrap();
+    let mut tx = laptop.begin();
+    tx.update("todos", "t1", json!({ "done": true })).unwrap();
+    tx.delete("todos", "t2").unwrap();
+    tx.commit().unwrap();
+    let mut tx = phone.begin();
+    tx.update("notes", "n1", json!({ "body": "newer" })).unwrap();
+    tx.commit().unwrap();
+
+    // The phone's own edit is not something the merge changed, and a change sent twice counts once.
+    let mut changes = laptop.changes_since_bookmark("phone").unwrap();
+    changes.extend(changes.clone());
+    assert_eq!(names(phone.merge(&changes).unwrap()), ["todos/t1", "todos/t2"]);
+    assert_eq!(names(phone.merge(&changes).unwrap()), [] as [&str; 0]);
+    assert_eq!(names(laptop.merge_from(&mut phone).unwrap()), ["notes/n1"]);
+    assert_eq!(phone.root(), laptop.root());
+}
+
+#[test]
+fn a_record_has_exactly_one_encoding() {
+    let text = "live\ndone 7.phone false\ntitle 3.laptop {\"a\":1,\"b\":[1.5,\"x y\"]}";
+    assert_eq!(encode(&decode(text).unwrap()), text);
+    assert_eq!(encode(&decode("deleted").unwrap()), "deleted");
+    for other_spelling in [
+        "live\ntitle 3.laptop {\"b\":1,\"a\":1}",     // keys out of order
+        "live\ntitle 3.laptop { \"a\": 1 }",          // spaces
+        "live\ntitle 3.laptop 1e2",                   // another spelling of 100.0
+        "live\ntitle 03.laptop 1",                    // a padded counter
+        "live\ntitle 3.laptop 1\ndone 7.phone false", // fields out of order
+        "live\ntitle 3.laptop 1\ntitle 4.laptop 2",   // a field twice
+        "live\ntitle 3 1",
+        "live\n",
+        "deleted\n",
+        "gone",
+    ] {
+        assert!(matches!(decode(other_spelling), Err(Error::Damaged(_))), "{other_spelling:?}");
+    }
+}
+
+#[test]
+fn a_suspended_transaction_resumes_with_its_writes_until_something_else_commits() {
+    let mut db = open("suspend", "laptop");
+    let mut tx = db.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk" })).unwrap();
+    let suspended = tx.suspend();
+    // Nothing reached the database, which is free for other reads meanwhile.
+    assert_eq!(db.begin().state("todos", "t1").unwrap(), State::Absent);
+
+    let mut tx = db.resume(suspended).unwrap();
+    tx.update("todos", "t1", json!({ "done": true })).unwrap();
+    let suspended = tx.suspend();
+    let mut tx = db.resume(suspended).unwrap();
+    assert_eq!(
+        tx.get("todos", "t1").unwrap(),
+        json!({ "title": "Buy milk", "done": true }).as_object().cloned()
+    );
+    tx.commit().unwrap();
+    assert!(db.begin().get("todos", "t1").unwrap().is_some());
+
+    // Dropped, a suspended transaction writes nothing.
+    let mut tx = db.begin();
+    tx.delete("todos", "t1").unwrap();
+    drop(tx.suspend());
+    assert!(db.begin().get("todos", "t1").unwrap().is_some());
+
+    // One the database has moved on from is refused, not applied to a tree it was not built on.
+    let mut tx = db.begin();
+    tx.insert("todos", "t2", json!({})).unwrap();
+    let stale = tx.suspend();
+    let mut tx = db.begin();
+    tx.insert("todos", "t3", json!({})).unwrap();
+    tx.commit().unwrap();
+    assert!(matches!(db.resume(stale), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn a_store_in_memory_ends_up_as_one_on_disk_does() {
+    let (mut disk, mut memory) = (open("memory-twin", "laptop"), Db::in_memory("laptop").unwrap());
+    // Many commits, so slots are freed and reused.
+    for db in [&mut disk, &mut memory] {
+        for i in 0..300 {
+            let mut tx = db.begin();
+            tx.insert("todos", &format!("t{i:03}"), json!({ "title": format!("todo {i}"), "done": false }))
+                .unwrap();
+            if i % 3 == 0 {
+                tx.delete("todos", &format!("t{:03}", i / 2)).unwrap();
+            }
+            tx.commit().unwrap();
+        }
+    }
+    assert!(memory.root().is_some());
+    assert_eq!(memory.root(), disk.root());
+    let everything = Query::parse(&json!({})).unwrap();
+    assert_eq!(
+        memory.begin().query("todos", &everything).unwrap(),
+        disk.begin().query("todos", &everything).unwrap()
+    );
+}
+
+#[test]
+fn collections_are_listed_by_name_whatever_they_hold() {
+    let mut db = Db::in_memory("laptop").unwrap();
+    assert_eq!(db.begin().collections().unwrap(), Vec::<String>::new());
+
+    let mut tx = db.begin();
+    // Names that sort differently as names than as the start of a key, and one inside another.
+    for collection in ["todos", "a", "a.b", "a0", "lists"] {
+        for i in 0..300 {
+            tx.insert(collection, &format!("r{i:03}"), json!({ "n": i })).unwrap();
+        }
+    }
+    tx.insert("emptied", "only", json!({})).unwrap();
+    tx.delete("emptied", "only").unwrap();
+    // A transaction sees its own writes.
+    assert_eq!(tx.collections().unwrap(), ["a", "a.b", "a0", "emptied", "lists", "todos"]);
+    tx.commit().unwrap();
+    assert_eq!(db.begin().collections().unwrap(), ["a", "a.b", "a0", "emptied", "lists", "todos"]);
+}
+
+#[test]
+fn bookmarks_are_listed_until_forgotten() {
+    let mut db = Db::in_memory("laptop").unwrap();
+    assert_eq!(db.bookmarks(), Vec::<String>::new());
+    let mut tx = db.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk" })).unwrap();
+    tx.commit().unwrap();
+
+    db.bookmark("phone").unwrap();
+    db.bookmark("desktop").unwrap();
+    db.bookmark("phone").unwrap();
+    assert_eq!(db.bookmarks(), ["desktop", "phone"]);
+
+    db.forget_bookmark("phone").unwrap();
+    assert_eq!(db.bookmarks(), ["desktop"]);
+}
+
+#[test]
+fn stamps_say_which_write_each_field_holds() {
+    let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
+    let mut tx = laptop.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
+    tx.commit().unwrap();
+    phone.merge_from(&mut laptop).unwrap();
+    let mut tx = phone.begin();
+    tx.update("todos", "t1", json!({ "done": true })).unwrap();
+    tx.commit().unwrap();
+    laptop.merge_from(&mut phone).unwrap();
+
+    let stamps = laptop.begin().stamps("todos", "t1").unwrap().unwrap();
+    let written_by = |field: &str| (stamps[field].counter, stamps[field].device.as_str());
+    assert_eq!(written_by("title"), (1, "laptop"));
+    assert_eq!(written_by("done"), (2, "phone"));
+
+    let mut tx = laptop.begin();
+    tx.delete("todos", "t1").unwrap();
+    assert_eq!(tx.stamps("todos", "t1").unwrap(), None);
+    assert_eq!(tx.stamps("todos", "missing").unwrap(), None);
+}
+
+#[test]
+fn deleted_ids_are_listed_apart_from_queries() {
+    let mut db = Db::in_memory("laptop").unwrap();
+    let mut tx = db.begin();
+    for i in 0..10 {
+        tx.insert("todos", &format!("t{i}"), json!({ "n": i })).unwrap();
+    }
+    tx.insert("lists", "l1", json!({})).unwrap();
+    tx.delete("lists", "l1").unwrap();
+    for i in [1, 4, 7, 8] {
+        tx.delete("todos", &format!("t{i}")).unwrap();
+    }
+    tx.commit().unwrap();
+
+    let mut tx = db.begin();
+    assert_eq!(tx.deleted_ids("todos", None).unwrap(), ["t1", "t4", "t7", "t8"]);
+    assert_eq!(tx.deleted_ids("todos", Some(2)).unwrap(), ["t1", "t4"]);
+    assert_eq!(tx.query("todos", &Query::default()).unwrap().len(), 6);
+}
+
+#[test]
+fn a_database_opens_from_another_ones_bytes() {
+    let mut db = open("bytes-source", "laptop");
+    let mut tx = db.begin();
+    for i in 0..500 {
+        tx.insert("todos", &format!("t{i:03}"), json!({ "title": format!("todo {i}") }))
+            .unwrap();
+    }
+    tx.commit().unwrap();
+    db.bookmark("phone").unwrap();
+
+    let bytes = db.to_bytes().unwrap();
+    assert_eq!(db.size_bytes().unwrap(), bytes.len() as u64);
+    let mut copy = Db::from_bytes(bytes, "editor").unwrap();
+    assert_eq!(copy.root(), db.root());
+    assert_eq!(copy.bookmarks(), ["phone"]);
+    copy.verify().unwrap();
+
+    // The copy is its own database: writing to it leaves the source as it was.
+    let mut tx = copy.begin();
+    tx.update("todos", "t000", json!({ "title": "changed" })).unwrap();
+    tx.commit().unwrap();
+    assert_ne!(copy.root(), db.root());
+
+    assert!(matches!(
+        Db::from_bytes(b"not a database".to_vec(), "editor"),
+        Err(starlingdb::Error::Damaged(_))
+    ));
+}
+
+/// A change to `items/a` that sets one field, as another store might send it.
+fn change_of(field: &str, counter: u64, device: &str) -> Change {
+    let stamp = Stamp {
+        counter,
+        device: device.into(),
+    };
+    let field = (field.to_owned(), Field { stamp, value: json!(1) });
+    Change {
+        collection: "items".into(),
+        id: "a".into(),
+        record: Record::Live(BTreeMap::from([field])),
+    }
+}
+
+#[test]
+fn a_merge_refuses_names_that_could_not_be_read_back() {
+    let mut db = Db::in_memory("laptop").unwrap();
+    for (field, device) in [("a b", "phone"), ("", "phone"), ("a\nb", "phone"), ("a", "my phone"), ("a", "")] {
+        assert!(
+            matches!(db.merge(&[change_of(field, 1, device)]), Err(Error::Invalid(_))),
+            "{field:?} from {device:?}"
+        );
+    }
+    assert!(decode("live\n 1.phone 1").is_err());
+    assert!(decode("live\na 1. 1").is_err());
+    assert_eq!(db.begin().state("items", "a").unwrap(), State::Absent);
+}
+
+#[test]
+fn a_record_at_the_last_counter_refuses_updates() {
+    let mut db = Db::in_memory("laptop").unwrap();
+    db.merge(&[change_of("n", u64::MAX, "phone")]).unwrap();
+    let mut tx = db.begin();
+    assert!(matches!(tx.update("items", "a", json!({ "n": 2 })), Err(Error::Invalid(_))));
+    assert_eq!(tx.get("items", "a").unwrap().unwrap()["n"], json!(1));
+}

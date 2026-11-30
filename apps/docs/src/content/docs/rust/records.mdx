@@ -1,0 +1,150 @@
+---
+title: Records and queries
+description: How to write, read, filter, sort and count records with StarlingDB in Rust.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../snippet";
+import source from "../../../../../../packages/core/examples/guide_records.rs?raw";
+
+This page lists every way to write and read records in Rust. If you have not opened a database
+yet, start with the [quickstart](/rust/quickstart/).
+
+## Define a record type
+
+<Code code={region(source, "record")} lang="rust" />
+
+The struct is stored the way serde serializes it. Serde attributes such as
+`#[serde(rename = "…")]` and `#[serde(default)]` work as usual.
+
+The derive adds one function for each field, such as `Todo::done()`. You use these functions to
+name fields in writes and queries.
+
+:::caution
+The database does not check stored records against the struct. A record that came from an older
+version of your app might not fit it. A read that finds such a record returns an error that names
+the record.
+:::
+
+## Choose an ID
+
+You choose the ID of each record. Which kind of ID to use depends on the record:
+
+- **Use a random ID for an ordinary record,** such as a to-do or a note. The
+  [`uuid`](https://docs.rs/uuid) crate makes one. Two copies then never create the same ID.
+- **Use a fixed ID for a record that every copy must share,** such as your app's settings, or a
+  record that has an ID in another system. If two copies each create the record, the two merge
+  into one, field by field.
+
+<Code code={region(source, "ids")} lang="rust" />
+
+## Write records
+
+<Code code={region(source, "writes")} lang="rust" />
+
+| Call | What it does |
+| --- | --- |
+| `insert` | Creates a record. It fails if the ID is in use or was deleted. |
+| `update` | Changes the fields you give and keeps the others. |
+| `delete` | Deletes the record. |
+
+Changes are saved when you call `commit`. If you drop the transaction without calling `commit`,
+nothing is saved.
+
+:::caution
+You cannot reuse the ID of a deleted record, on this copy or on any other copy.
+:::
+
+You cannot remove a field from a record. An `Option` field that you set to `None` is stored as
+`null`.
+
+Names have these limits:
+
+- A field name must not be empty and must not contain spaces or other whitespace.
+- A collection name and an ID must not be empty and must not contain `/`.
+
+## Check whether a record exists
+
+`get` returns `None` when a record was never created and also when it was deleted. Use `state` to
+tell these apart. A state is `Live`, `Deleted` or `Absent`.
+
+<Code code={region(source, "state")} lang="rust" />
+
+## Filter records
+
+Build a filter from the field functions, and pass it to `filter`. A filter can test only the
+top-level fields of a record, not fields nested inside an object.
+
+<Code code={region(source, "where")} lang="rust" />
+
+The tests you can use depend on the type of the field. The compiler rejects a test that does not
+fit.
+
+| Test | Field types | Records it matches |
+| --- | --- | --- |
+| `eq` | Booleans, numbers, strings | The field equals the value. |
+| `ne` | Booleans, numbers, strings | The field holds a different value. Records without the field do not match. |
+| `is_in` | Booleans, numbers, strings | The field equals any value in the list. |
+| `lt`, `lte`, `gt`, `gte` | Numbers, strings | The field is within the limits. |
+| `starts_with`, `ends_with`, `includes` | Strings | The field starts with, ends with or holds the text. The tests are case-sensitive. |
+| `contains` | `Vec` | The array includes the value. |
+| `is_null` | `Option` | The field holds `null`. |
+
+Combine filters with `and` and `or`.
+
+A number in a filter must have the same type as the field. For a `u32` field, write `2u32`, not `2`.
+
+## Sort and page results
+
+Without `order_by`, records come back in order of their IDs.
+
+With `order_by`, records are sorted by the field you name, then by ID. Records are left out when
+the field is missing, or when it holds an array or an object.
+
+To sort by several fields, add each with `then_by`. Records are sorted by the first field, and
+records equal in it by the next. Each field has its own direction, and IDs follow the direction of
+the last. Records are left out when any of the fields is missing or holds an array or an object.
+
+Use `offset` and `limit` to get one page of results. Use `count` to get the total number of
+matches.
+
+<Code code={region(source, "order")} lang="rust" />
+
+## Count records by a field
+
+`count_by` groups the matching records by the value of one field, and counts each group.
+
+<Code code={region(source, "count_by")} lang="rust" />
+
+## Use JSON without a struct
+
+You do not need a struct. The transaction also reads and writes `serde_json` values directly. A
+query is then a JSON object, with the same form as in
+[TypeScript](/typescript/records/#filter-records).
+
+<Code code={region(source, "json")} lang="rust" />
+
+## Performance
+
+StarlingDB has no indexes. This affects how fast each call is:
+
+- `get` is fast at any size, because it reads one record directly.
+- `run`, `count` and `count_by` read every record in the collection.
+- A query with a `limit` and no `order_by` stops reading when it has enough records.
+
+The [home page](/#speed-compared-with-sqlite) shows timings for 100,000 records.
+
+## Limits
+
+StarlingDB does not have:
+
+- joins
+- sums, averages, minimums or maximums
+- full-text search, `like` patterns or filters that ignore case
+- filters on fields inside nested objects
+- sorting by fields inside nested objects, or by expressions
+- unique constraints or foreign-key constraints
+- a single call that inserts or updates
+
+There are no constraints because a constraint could not survive a merge. Two copies could each
+make a change that is valid alone but breaks the rule when combined.

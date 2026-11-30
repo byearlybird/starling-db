@@ -1,0 +1,81 @@
+---
+title: Quickstart
+description: Add StarlingDB to a web app. Open a database, write and read records, and merge two copies.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../snippet";
+import source from "../../../../snippets/quickstart.ts?raw";
+import page from "../../../../snippets/page.ts?raw";
+
+This page shows you how to use StarlingDB in a web app. You will open a database, write and read
+records, and merge two copies of the data.
+
+## Before you start
+
+You need a web app built with a bundler that supports web workers, such as Vite.
+
+StarlingDB is in alpha. Its file format and its API can still change.
+
+## 1. Install the package
+
+```bash
+npm install starlingdb
+```
+
+## 2. Start a worker
+
+Your database code must run in a dedicated worker. A dedicated worker is a script that one page
+starts and that runs in the background. Browsers allow the file access that StarlingDB needs
+only there.
+
+<Code code={region(page, "worker")} lang="ts" title="main.ts" />
+
+## 3. Open a database
+
+Put the rest of the code on this page in the worker.
+
+<Code code={region(source, "open")} lang="ts" title="db-worker.ts" />
+
+`open` takes two names:
+
+- **The file name.** The browser keeps the file in storage that is private to your site. Every tab
+  of your app that opens the same file name shares one database.
+- **The device name.** It identifies this copy of the data when copies merge. Use a different name
+  on each device, such as a random ID that you create once and store. Use the same name every time
+  you open this copy. [Merging](/merging/#choose-a-device-name) explains why.
+
+The type in angle brackets is your schema. It lists each collection and the type of its records.
+TypeScript then checks your collection names, your records and your queries against it.
+
+## 4. Write records
+
+A record is a JSON object. Each record has an ID that you choose, and belongs to a named
+collection. You do not need to create a collection first.
+
+For most records, use a random ID. [Choose an ID](/typescript/records/#choose-an-id) explains when
+to use a fixed one.
+
+<Code code={region(source, "write")} lang="ts" />
+
+## 5. Read records
+
+Read one record by its ID with `get`. Find records with `query`.
+
+<Code code={region(source, "read")} lang="ts" />
+
+## 6. Merge two copies
+
+Any two copies of a database can merge. In this example the second copy is a database in memory.
+In your app, it would be on another device, and you would send the changes to it as JSON.
+
+<Code code={region(source, "merge")} lang="ts" />
+
+The bookmark records what you have sent to the phone. The next time you ask for changes, you get
+only the records that changed after the bookmark.
+
+## Next steps
+
+- [Records and queries](/typescript/records/) lists every way to write, filter and sort records.
+- [Merging](/merging/) explains how copies merge and how to keep them in sync.
+- [Files](/files/) explains where the data is stored and when a write is safe.

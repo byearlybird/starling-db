@@ -1,0 +1,445 @@
+// A Merkle search tree: the tree for a set of keys has one canonical shape, so its root hash depends
+// only on the keys and values it holds, never on the order they were written in. Two stores holding
+// the same records have the same root, and `diff` finds what differs without reading what does not.
+//
+// Keys compare as UTF-8 bytes.
+use std::cell::OnceCell;
+use std::rc::Rc;
+
+use crate::Result;
+use crate::hash::{Hash, hash_of, key_level, write_hex};
+use crate::text::{Text, escape_into};
+
+/// A byte range of the file and the commit that wrote it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Placed {
+    pub offset_bytes: u64,
+    pub size_bytes: u64,
+    pub born_seq: u64,
+}
+
+/// What is stored where.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Pointer {
+    pub hash: Hash,
+    pub at: Placed,
+}
+
+/// A child: a node on disk, or one a transaction made, by its index there. New nodes are hashed
+/// once, at commit, rather than on every put that rewrites them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ref {
+    Stored(Pointer),
+    New(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum BlobRef {
+    Stored(Pointer),
+    /// A blob the transaction made, by its hash.
+    New(Hash),
+}
+
+impl BlobRef {
+    pub fn hash(&self) -> Hash {
+        match self {
+            BlobRef::Stored(pointer) => pointer.hash,
+            BlobRef::New(hash) => *hash,
+        }
+    }
+}
+
+/// A value's hash is kept beside it, as every hash of its node needs it. It is worked out once,
+/// when first asked for: a node read only to look up or list its values never hashes them.
+#[derive(Clone, Debug)]
+pub enum Value {
+    Inline(Text, OnceCell<Hash>),
+    Blob(BlobRef),
+}
+
+impl Value {
+    pub fn hash(&self) -> Hash {
+        match self {
+            Value::Inline(text, hash) => *hash.get_or_init(|| value_hash(text)),
+            Value::Blob(blob) => blob.hash(),
+        }
+    }
+}
+
+pub fn value_hash(value: &str) -> Hash {
+    hash_of(&[b"B ", value.as_bytes()])
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub key: Text,
+    pub value: Value,
+}
+
+/// `children[i]` holds the keys between `entries[i - 1]` and `entries[i]`: one more child than entries.
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub level: u32,
+    pub entries: Vec<Entry>,
+    pub children: Vec<Option<Ref>>,
+}
+
+pub trait NodeIo {
+    fn load(&mut self, node: Ref) -> Result<Rc<Node>>;
+    /// `node`, loaded from `at`, to change into its replacement. A node the transaction made has no
+    /// other parent and is replaced for good, so it is handed over rather than copied.
+    fn edit(&mut self, at: Ref, node: Rc<Node>) -> Node;
+    fn save(&mut self, node: Node) -> Ref;
+}
+
+/// The text a node's hash covers: `<level> <child> (<key> <value> <child>)+`, where a child is a hash
+/// or `-`, a value is its hash, and keys are escaped. Each value is hashed once, on its own, which
+/// keeps this text short. A node is hashed again whenever one of its records changes, and its other
+/// values need not be read again. Slot locations are left out, so equal trees hash equally in every
+/// file. `new_hash` gives the hash of a node the transaction made.
+fn write_hashed_text(node: &Node, out: &mut Vec<u8>, new_hash: &dyn Fn(usize) -> Hash) {
+    let write_child = |out: &mut Vec<u8>, child: &Option<Ref>| match child {
+        None => out.push(b'-'),
+        Some(Ref::Stored(pointer)) => write_hex(&pointer.hash, out),
+        Some(Ref::New(index)) => write_hex(&new_hash(*index), out),
+    };
+    out.extend_from_slice(node.level.to_string().as_bytes());
+    out.push(b' ');
+    write_child(out, &node.children[0]);
+    for (entry, child) in node.entries.iter().zip(&node.children[1..]) {
+        out.push(b' ');
+        escape_into(&entry.key, out);
+        out.push(b' ');
+        write_hex(&entry.value.hash(), out);
+        out.push(b' ');
+        write_child(out, child);
+    }
+}
+
+pub fn node_hash(node: &Node, new_hash: &dyn Fn(usize) -> Hash) -> Hash {
+    let mut text = Vec::with_capacity(256);
+    write_hashed_text(node, &mut text, new_hash);
+    hash_of(&[b"N ", &text])
+}
+
+/// A node read from disk has only stored refs.
+pub fn stored_node_hash(node: &Node) -> Hash {
+    node_hash(node, &|index| panic!("a stored node points at new node {index}"))
+}
+
+/// How many entries sort before `key`: the index of the gap `key` belongs in.
+fn gap_index(entries: &[Entry], key: &str) -> usize {
+    entries.partition_point(|entry| &*entry.key < key)
+}
+
+pub fn get(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<Option<Value>> {
+    let mut current = tree;
+    while let Some(node_ref) = current {
+        let node = io.load(node_ref)?;
+        let i = gap_index(&node.entries, key);
+        if let Some(entry) = node.entries.get(i).filter(|entry| &*entry.key == key) {
+            return Ok(Some(entry.value.clone()));
+        }
+        current = node.children[i];
+    }
+    Ok(None)
+}
+
+/// A walk over the entries with `lower <= key < upper`, in key order; a `None` bound is open. It
+/// loads each node only on reaching it, so a reader that stops early reads no further. The tree
+/// must not be written to during the walk.
+pub struct Cursor {
+    /// What is left to visit, next on top.
+    pending: Vec<Pending>,
+    lower: Option<Box<str>>,
+    upper: Option<Box<str>>,
+}
+
+enum Pending {
+    Tree(Ref),
+    Entry(Entry),
+}
+
+impl Cursor {
+    pub fn new(tree: Option<Ref>, lower: Option<&str>, upper: Option<&str>) -> Cursor {
+        Cursor {
+            pending: tree.into_iter().map(Pending::Tree).collect(),
+            lower: lower.map(Into::into),
+            upper: upper.map(Into::into),
+        }
+    }
+
+    pub fn next(&mut self, io: &mut impl NodeIo) -> Result<Option<Entry>> {
+        loop {
+            let node = match self.pending.pop() {
+                None => return Ok(None),
+                Some(Pending::Entry(entry)) => {
+                    if self.upper.as_deref().is_some_and(|upper| &*entry.key >= upper) {
+                        self.pending.clear(); // everything left sorts after this entry
+                        return Ok(None);
+                    }
+                    return Ok(Some(entry));
+                }
+                Some(Pending::Tree(node)) => io.load(node)?,
+            };
+            let lower = self.lower.as_deref();
+            for i in (0..node.children.len()).rev() {
+                let entry = node.entries.get(i); // every key in child i sorts below this one
+                if let Some(entry) = entry
+                    && lower.is_none_or(|lower| &*entry.key >= lower)
+                {
+                    self.pending.push(Pending::Entry(entry.clone()));
+                }
+                let child_below_range = matches!((lower, entry), (Some(lower), Some(entry)) if &*entry.key <= lower);
+                if let (false, Some(child)) = (child_below_range, node.children[i]) {
+                    self.pending.push(Pending::Tree(child));
+                }
+            }
+        }
+    }
+}
+
+/// A key whose value differs between two trees; `None` where a tree lacks the key.
+pub struct Difference {
+    pub key: Text,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+}
+
+/// Which of the two trees `diff` is reading; they may live in different stores.
+#[derive(Clone, Copy)]
+pub enum Side {
+    Before,
+    After,
+}
+
+/// What is left of a tree to compare: subtrees not yet opened, and entries.
+enum Item {
+    Tree(Pointer),
+    Entry(Entry),
+}
+
+enum Front {
+    Tree(Pointer),
+    Key(Text),
+    Done,
+}
+
+fn front(stack: &[Item]) -> Front {
+    match stack.last() {
+        None => Front::Done,
+        Some(Item::Tree(pointer)) => Front::Tree(*pointer),
+        Some(Item::Entry(entry)) => Front::Key(entry.key.clone()),
+    }
+}
+
+/// Replaces the node on top of the stack with its contents, first child on top.
+fn expand(stack: &mut Vec<Item>, node: &Node) {
+    stack.pop();
+    for i in (0..node.children.len()).rev() {
+        if let Some(entry) = node.entries.get(i) {
+            stack.push(Item::Entry(entry.clone()));
+        }
+        match node.children[i] {
+            None => {}
+            Some(Ref::Stored(child)) => stack.push(Item::Tree(child)),
+            Some(Ref::New(_)) => unreachable!("stored nodes point only at stored nodes"),
+        }
+    }
+}
+
+fn pop_value(stack: &mut Vec<Item>) -> Value {
+    match stack.pop() {
+        Some(Item::Entry(entry)) => entry.value,
+        _ => unreachable!("the front was an entry"),
+    }
+}
+
+/// Every key whose value differs between two stored trees, in key order. Each side is a stack of
+/// what is left to compare; when both fronts are subtrees with the same hash, both are dropped
+/// unread. That is what makes the cost follow the size of the difference, not the size of the trees.
+pub fn diff(
+    load: &mut dyn FnMut(Side, Pointer) -> Result<Rc<Node>>,
+    before: Option<Pointer>,
+    after: Option<Pointer>,
+) -> Result<Vec<Difference>> {
+    let mut left: Vec<Item> = before.into_iter().map(Item::Tree).collect();
+    let mut right: Vec<Item> = after.into_iter().map(Item::Tree).collect();
+    let mut differences = Vec::new();
+    loop {
+        match (front(&left), front(&right)) {
+            (Front::Done, Front::Done) => return Ok(differences),
+            (Front::Tree(a), Front::Tree(b)) => {
+                if a.hash == b.hash {
+                    left.pop();
+                    right.pop();
+                    continue;
+                }
+                let (node_a, node_b) = (load(Side::Before, a)?, load(Side::After, b)?);
+                // Open the taller subtree. At equal levels open both, so their children line up.
+                if node_a.level >= node_b.level {
+                    expand(&mut left, &node_a);
+                }
+                if node_b.level >= node_a.level {
+                    expand(&mut right, &node_b);
+                }
+            }
+            (Front::Tree(a), _) => expand(&mut left, &*load(Side::Before, a)?),
+            (_, Front::Tree(b)) => expand(&mut right, &*load(Side::After, b)?),
+            (Front::Key(key), Front::Key(other)) if key == other => {
+                let (before, after) = (pop_value(&mut left), pop_value(&mut right));
+                if before.hash() != after.hash() {
+                    differences.push(Difference {
+                        key,
+                        before: Some(before),
+                        after: Some(after),
+                    });
+                }
+            }
+            // The smaller key is in one tree only: the other's front is already past it.
+            (Front::Key(key), Front::Key(other)) if *key > *other => differences.push(Difference {
+                key: other,
+                before: None,
+                after: Some(pop_value(&mut right)),
+            }),
+            (Front::Key(key), _) => differences.push(Difference {
+                key,
+                before: Some(pop_value(&mut left)),
+                after: None,
+            }),
+            (Front::Done, Front::Key(key)) => differences.push(Difference {
+                key,
+                before: None,
+                after: Some(pop_value(&mut right)),
+            }),
+        }
+    }
+}
+
+// ---- writes: each returns the new tree's root, saving only the nodes it changed ----
+//
+// Each operation loads its way down, then edits and saves its way back up; nothing is loaded after
+// the first edit, so a failed load leaves the tree as it was.
+
+pub fn put(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, value: Value) -> Result<Ref> {
+    let level = key_level(&key);
+    let Some(tree_ref) = tree else {
+        return Ok(io.save(Node {
+            level,
+            entries: vec![Entry { key, value }],
+            children: vec![None, None],
+        }));
+    };
+    let node = io.load(tree_ref)?;
+    if level > node.level {
+        drop(node); // so that split can edit it rather than copy it
+        // The new key outranks this whole subtree: it becomes the parent of the subtree's two halves.
+        let (left, right) = split(io, tree, &key)?;
+        return Ok(io.save(Node {
+            level,
+            entries: vec![Entry { key, value }],
+            children: vec![left, right],
+        }));
+    }
+    let i = gap_index(&node.entries, &key);
+    if level < node.level {
+        let child = put(io, node.children[i], key, value)?;
+        let mut updated = io.edit(tree_ref, node);
+        updated.children[i] = Some(child);
+        return Ok(io.save(updated));
+    }
+    if node.entries.get(i).is_some_and(|entry| entry.key == key) {
+        let mut updated = io.edit(tree_ref, node);
+        updated.entries[i] = Entry { key, value };
+        return Ok(io.save(updated));
+    }
+    // Same level, new key: it lands between two entries and cuts the child in that gap in two.
+    let (left, right) = split(io, node.children[i], &key)?;
+    let mut updated = io.edit(tree_ref, node);
+    updated.entries.insert(i, Entry { key, value });
+    updated.children.splice(i..=i, [left, right]);
+    Ok(io.save(updated))
+}
+
+pub fn remove(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<Option<Ref>> {
+    let Some(tree_ref) = tree else { return Ok(None) };
+    let node = io.load(tree_ref)?;
+    let i = gap_index(&node.entries, key);
+
+    if node.entries.get(i).is_some_and(|entry| &*entry.key == key) {
+        // The gaps either side of the removed key become one, so their subtrees are joined.
+        let joined = join(io, node.children[i], node.children[i + 1])?;
+        let mut updated = io.edit(tree_ref, node);
+        if updated.entries.len() == 1 {
+            return Ok(joined);
+        }
+        updated.entries.remove(i);
+        updated.children.splice(i..=i + 1, [joined]);
+        return Ok(Some(io.save(updated)));
+    }
+
+    let child = node.children[i];
+    let updated_child = remove(io, child, key)?;
+    if updated_child == child {
+        return Ok(tree);
+    }
+    let mut updated = io.edit(tree_ref, node);
+    updated.children[i] = updated_child;
+    Ok(Some(io.save(updated)))
+}
+
+/// The trees of the keys below and above `key`, which must not be in the tree.
+fn split(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<(Option<Ref>, Option<Ref>)> {
+    let Some(tree_ref) = tree else { return Ok((None, None)) };
+    let node = io.load(tree_ref)?;
+    let i = gap_index(&node.entries, key);
+    let (left, right) = split(io, node.children[i], key)?;
+    let mut node = io.edit(tree_ref, node);
+    let right_entries = node.entries.split_off(i);
+    let mut right_children = vec![right];
+    right_children.extend(node.children.drain(i + 1..));
+    node.children[i] = left;
+    // A half with no keys at this level is not a node of its own: its subtree stands in for it.
+    let level = node.level;
+    let left = if node.entries.is_empty() { left } else { Some(io.save(node)) };
+    let right = if right_entries.is_empty() {
+        right
+    } else {
+        Some(io.save(Node {
+            level,
+            entries: right_entries,
+            children: right_children,
+        }))
+    };
+    Ok((left, right))
+}
+
+/// One tree holding the keys of both; every key in `a` sorts before every key in `b`.
+fn join(io: &mut impl NodeIo, a: Option<Ref>, b: Option<Ref>) -> Result<Option<Ref>> {
+    let (Some(a_ref), Some(b_ref)) = (a, b) else { return Ok(a.or(b)) };
+    let left = io.load(a_ref)?;
+    let right = io.load(b_ref)?;
+    let left_last = left.children.len() - 1;
+
+    if left.level > right.level {
+        drop(right); // so that the join below can edit it rather than copy it
+        let last = join(io, left.children[left_last], b)?;
+        let mut updated = io.edit(a_ref, left);
+        updated.children[left_last] = last;
+        return Ok(Some(io.save(updated)));
+    }
+    if left.level < right.level {
+        drop(left);
+        let first = join(io, a, right.children[0])?;
+        let mut updated = io.edit(b_ref, right);
+        updated.children[0] = first;
+        return Ok(Some(io.save(updated)));
+    }
+    let middle = join(io, left.children[left_last], right.children[0])?;
+    let mut joined = io.edit(a_ref, left);
+    let right = io.edit(b_ref, right);
+    joined.children[left_last] = middle;
+    joined.entries.extend(right.entries);
+    joined.children.extend(right.children.into_iter().skip(1));
+    Ok(Some(io.save(joined)))
+}

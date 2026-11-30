@@ -1,0 +1,16 @@
+[package]
+name = "starlingdb-derive"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+description = "The Collection derive of starlingdb"
+homepage = "https://starlingdb.dev"
+repository = "https://github.com/byearlybird/starling-db"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = "2"
