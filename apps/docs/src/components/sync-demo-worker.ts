@@ -1,8 +1,8 @@
 // The landing page's demo: two StarlingDB databases in memory, standing in for two devices. They
 // use memory rather than OPFS files, so a change to the alpha's file format cannot leave a visitor
 // with files that no longer open. The page sends one request at a time and gets back what both
-// hold. While "online", every request ends with the two exchanging their changes, as two devices
-// would over a network.
+// hold. While "online", every request ends with the two syncing, as two devices would over a
+// network.
 import { openInMemory, type SharedDb } from "starlingdb";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
@@ -28,14 +28,9 @@ const opened: Promise<Record<DeviceName, Db>> = Promise.all([
 
 let online = true;
 
-/** Each sends the other what it has written since they last met. */
+/** The laptop asks and the phone answers: each ends with the records the other held. */
 async function sync(laptop: Db, phone: Db): Promise<void> {
-  const fromLaptop = await laptop.changesSinceBookmark("phone");
-  const fromPhone = await phone.changesSinceBookmark("laptop");
-  await phone.merge(fromLaptop);
-  await laptop.merge(fromPhone);
-  await laptop.bookmark("phone");
-  await phone.bookmark("laptop");
+  await laptop.sync((request) => phone.answerSync(request));
 }
 
 async function seed(laptop: Db): Promise<void> {
@@ -91,8 +86,7 @@ async function handle(request: DemoRequest): Promise<DemoReply> {
   };
 }
 
-// One request at a time: a write that came between a sync's reading of the changes and its
-// bookmark would never be sent.
+// One request at a time, so each reply shows the two devices as that request left them.
 let last: Promise<void> = Promise.resolve();
 onmessage = (event: MessageEvent<DemoRequest>) => {
   last = last

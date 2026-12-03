@@ -3,13 +3,14 @@
 // Every write, local or merged in, goes through the merge rule in records.rs. The tree stores
 // nothing about this device. So two stores that have merged each other's records hold the same
 // tree and the same root hash, whatever order the writes and merges happened in.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use serde_json::Value as Json;
 
 use crate::file::File;
 use crate::hash::Hash;
-use crate::mst;
+use crate::mst::{self, Node, Pointer};
 use crate::query::{self, Direction, Filter, Query, Scalar};
 use crate::records::{self, Field, Record, Stamp, Values};
 use crate::slots::{SlotStore, Suspended, Transaction};
@@ -155,46 +156,58 @@ impl Db {
         Ok(changed)
     }
 
-    /// Remembers the current records under `name`, for `changes_since_bookmark` to compare with
-    /// later. Keep one bookmark for each copy this one sends its changes to. Setting a bookmark
-    /// again moves it.
-    pub fn bookmark(&mut self, name: &str) -> Result<()> {
-        if name.is_empty() {
-            return Err(Error::Invalid("a bookmark's name may not be empty".into()));
+    /// Every record, in key order, as another store needs them to merge: for a backup, or to check
+    /// one copy against another. It reads the whole tree.
+    pub fn changes(&mut self) -> Result<Vec<Change>> {
+        let mut changes = Vec::new();
+        self.changes_after(None, &mut |change| {
+            changes.push(change);
+            Ok(true)
+        })?;
+        Ok(changes)
+    }
+
+    /// Every node of the tree the records are held in, by hash. See `sync.rs`.
+    pub(crate) fn node_pointers(&mut self) -> Result<HashMap<Hash, Pointer>> {
+        self.store.node_pointers()
+    }
+
+    /// The node at `pointer`, as another copy needs it to compare trees. See `sync.rs`.
+    pub(crate) fn summary(&mut self, pointer: &Pointer) -> Result<String> {
+        self.store.summary(pointer)
+    }
+
+    /// The keys whose records differ between this tree and another copy's. See `SlotStore::diff_remote`.
+    pub(crate) fn diff_remote(
+        &mut self,
+        local: &HashMap<Hash, Pointer>,
+        remote_root: Option<Hash>,
+        fetched: &HashMap<Hash, Rc<Node>>,
+    ) -> Result<Vec<mst::Difference>> {
+        self.store.diff_remote(local, remote_root, fetched)
+    }
+
+    /// The record stored under the tree key `key`, as another store needs it to merge.
+    pub(crate) fn change_at(&mut self, key: &str) -> Result<Option<Change>> {
+        let text = self.store.begin().get(key)?;
+        text.map(|text| change_from(key, &text)).transpose()
+    }
+
+    /// The records after the tree key `after`, or from the first if `None`, in key order,
+    /// as another store needs them to merge. `take` is asked of each in turn, and the walk stops at
+    /// the first it refuses, which is left out. Returns whether the walk reached the end.
+    pub(crate) fn changes_after(&mut self, after: Option<&str>, take: &mut dyn FnMut(Change) -> Result<bool>) -> Result<bool> {
+        let mut tx = self.store.begin();
+        let mut cursor = tx.cursor(after, None);
+        while let Some((key, text)) = tx.next(&mut cursor)? {
+            if Some(&*key) == after {
+                continue;
+            }
+            if !take(change_from(&key, &text)?)? {
+                return Ok(false);
+            }
         }
-        self.store.keep(name)
-    }
-
-    /// Removes the bookmark `name`, so the next `changes_since_bookmark` gives every record. Use it
-    /// to send a copy everything again when what it holds is in doubt. Also use it for a copy you
-    /// no longer send to: its bookmark would otherwise take space in the file.
-    pub fn forget_bookmark(&mut self, name: &str) -> Result<()> {
-        self.store.forget(name)
-    }
-
-    /// The names of the bookmarks that are set, in order.
-    pub fn bookmarks(&self) -> Vec<String> {
-        self.store.kept_names()
-    }
-
-    /// Every record written or merged in since the bookmark `name`, or every record if `name` was
-    /// never set. A store that held this one's records at the bookmark needs these to catch up.
-    pub fn changes_since_bookmark(&mut self, name: &str) -> Result<Vec<Change>> {
-        let differences = self.store.changes_since_kept(name)?;
-        differences
-            .into_iter()
-            .map(|difference| {
-                let damaged = |problem: &str| Error::Damaged(format!("{:?} {problem}", difference.key));
-                let (collection, id) = records::parse_record_key(&difference.key).ok_or_else(|| damaged("is not a record key"))?;
-                // Deleting a record changes it to `deleted`; nothing takes a key out of the tree.
-                let record = difference.after.as_ref().ok_or_else(|| damaged("was removed from the tree"))?;
-                Ok(Change {
-                    collection: collection.into(),
-                    id: id.into(),
-                    record: records::parse(record)?,
-                })
-            })
-            .collect()
+        Ok(true)
     }
 
     /// Merges records from another store in one commit: any order, any number of times, the result
@@ -219,7 +232,7 @@ impl Db {
         Ok(changed.into_iter().collect())
     }
 
-    /// Reads the whole file's records and bookmarks and checks them against their hashes: an error
+    /// Reads the whole file's records and checks them against their hashes: an error
     /// says where the file is damaged. Other calls check only what they read, the first time they read it.
     pub fn verify(&self) -> Result<()> {
         self.store.verify()
@@ -249,6 +262,17 @@ impl Scan {
 /// Whether a stored record is live and matches.
 fn selects(filter: Option<&Filter>, text: &str) -> bool {
     !records::is_deleted(text) && filter.is_none_or(|filter| filter.matches(&|field| records::stored_field(text, field)))
+}
+
+fn change_from(key: &str, text: &str) -> Result<Change> {
+    let Some((collection, id)) = records::parse_record_key(key) else {
+        return Err(Error::Damaged(format!("{key:?} is not a record key")));
+    };
+    Ok(Change {
+        collection: collection.into(),
+        id: id.into(),
+        record: records::parse(text)?,
+    })
 }
 
 fn read_record(tx: &mut Transaction, key: &str) -> Result<Option<Record>> {

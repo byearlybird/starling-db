@@ -1,7 +1,7 @@
 // The Rust code of the Merging and Files pages. The documentation site shows the regions, and
 // `cargo test` builds it. Run with `cargo run --example guide_sync`.
 use serde_json::json;
-use starlingdb::{Change, Db, Result, records};
+use starlingdb::{Db, Result, SyncReply, SyncRequest, SyncStep};
 
 fn main() -> Result<()> {
     let dir = std::env::temp_dir().join("starlingdb-guide-sync");
@@ -32,33 +32,36 @@ fn main() -> Result<()> {
     tx.update("todos", "t1", json!({ "done": true }))?;
     tx.commit()?;
 
-    // #region send
-    // On the laptop: get the changes the phone has not received yet, as text you can send.
-    let changes: Vec<Change> = laptop.changes_since_bookmark("phone")?;
-    let sent: Vec<(String, String, String)> = changes
-        .into_iter()
-        .map(|change| (change.collection, change.id, records::encode(&change.record)))
-        .collect();
-    laptop.bookmark("phone")?; // after the phone has received them
-    // #endregion
-
-    // #region receive
-    // On the phone: merge the changes, then update what the user sees.
-    let mut received = Vec::new();
-    for (collection, id, text) in sent {
-        let record = records::decode(&text)?;
-        received.push(Change { collection, id, record });
-    }
-    let changed = phone.merge(&received)?;
-    for record in &changed {
+    // #region sync
+    // The phone asks and the laptop answers. The function takes each request to the other copy
+    // and brings back its answer. The sync returns the records it changed on the phone, and
+    // whether the two now hold the same records: they do, unless one was written to meanwhile.
+    let synced = phone.sync_with(|request| laptop.answer_sync(request))?;
+    for record in &synced.changed {
         println!("read {}/{} again", record.collection, record.id);
     }
+    assert!(synced.same);
     // #endregion
 
-    // #region resend
-    if phone.root() != laptop.root() {
-        laptop.forget_bookmark("phone")?;
-        let _every_record = laptop.changes_since_bookmark("phone")?;
+    // #region answer
+    // Between two machines, each request and its answer travel as JSON. A session keeps what the
+    // phone has learned of the laptop's copy between requests.
+    let mut session = phone.ask_sync()?;
+    loop {
+        let sent: String = session.request().to_json().to_string();
+
+        // On the copy that answers: read the request, and send back the answer.
+        let received = SyncRequest::from_json(&serde_json::from_str(&sent).expect("JSON"))?;
+        let answer: String = laptop.answer_sync(&received)?.to_json().to_string();
+
+        // On the copy that asked: finish with the answer. `step` is `Send` while there is more to
+        // do, then `Same`, or `Differ` if a copy was written to meanwhile: then sync again.
+        let reply = SyncReply::from_json(&serde_json::from_str(&answer).expect("JSON"))?;
+        let (_changed, step) = phone.finish_sync(&mut session, &reply)?;
+        if step != SyncStep::Send {
+            assert_eq!(step, SyncStep::Same);
+            break;
+        }
     }
     // #endregion
 

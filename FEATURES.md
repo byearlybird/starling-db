@@ -21,7 +21,7 @@ than tables and has no SQL. This is what each does.
 | Cursor paging | ❌ | ✅ |
 | Count of matches | ✅ | ✅ |
 | Count grouped by a field | ✅ | ✅ |
-| Listing what the file holds | ✅ collections and bookmarks | ✅ `sqlite_schema` |
+| Listing what the file holds | ✅ collections | ✅ `sqlite_schema` |
 | Export to bytes and open from bytes | ✅ | ✅ serialize and deserialize |
 | Sum, min, max, average | ❌ | ✅ |
 | Joins | ❌ | ✅ |

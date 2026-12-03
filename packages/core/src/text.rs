@@ -85,3 +85,24 @@ pub fn escape_into(text: &str, out: &mut Vec<u8>) {
         }
     }
 }
+
+/// The key `escape_into` wrote, or `None` for text it could not have written.
+pub fn unescape(text: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'%' => out.push(match [bytes.next()?, bytes.next()?] {
+                [b'2', b'5'] => b'%',
+                [b'2', b'0'] => b' ',
+                [b'0', b'A'] => b'\n',
+                [b'0', b'D'] => b'\r',
+                [b'0', b'9'] => b'\t',
+                _ => return None,
+            }),
+            b' ' | b'\n' | b'\r' | b'\t' => return None,
+            _ => out.push(byte),
+        }
+    }
+    String::from_utf8(out).ok()
+}

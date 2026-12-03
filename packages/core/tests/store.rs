@@ -74,7 +74,7 @@ fn updates_reuse_freed_slots_and_survive_reopening() {
     let root = store.root();
     store.close().unwrap();
     // The file stops growing once commits reuse the slots earlier ones freed.
-    assert_eq!(sizes[150], sizes[299]);
+    assert_eq!(sizes[200], sizes[299]);
 
     let mut reopened = SlotStore::open(&path).unwrap();
     assert_eq!(reopened.root(), root);
@@ -121,62 +121,60 @@ fn diff_finds_exactly_the_keys_whose_values_differ() {
 }
 
 #[test]
-fn changes_since_kept_compares_with_the_tree_kept_under_that_name() {
-    let path = temp_path("kept");
-    let mut store = SlotStore::open(&path).unwrap();
-    let mut tx = store.begin();
-    for i in 0..500 {
-        tx.put(&format!("k{i:03}"), "first").unwrap();
-    }
-    tx.commit().unwrap();
-    store.keep("early").unwrap();
-    // Many commits after the bookmark: the kept tree's slots must not be reused under it.
-    for round in 0..50 {
+fn a_tree_elsewhere_is_compared_through_the_summaries_of_the_nodes_it_does_not_share() {
+    let fill = |name: &str, changed: Option<&str>| {
+        let mut store = SlotStore::open(temp_path(name)).unwrap();
         let mut tx = store.begin();
-        tx.put(&format!("k{:03}", round % 5), &format!("round {round}")).unwrap();
-        tx.commit().unwrap();
-        if round == 24 {
-            store.keep("late").unwrap();
+        for i in 0..3000 {
+            // Some values too large to sit in their node: a summary holds only their hashes.
+            tx.put(&format!("k{i:04}"), &"x".repeat(if i % 100 == 0 { 600 } else { 20 }))
+                .unwrap();
         }
-    }
-    let keys_since = |store: &mut SlotStore, name: &str| -> Vec<String> {
-        let changes = store.changes_since_kept(name).unwrap();
-        changes.iter().map(|change| change.key.to_string()).collect()
-    };
-    let changes = store.changes_since_kept("early").unwrap();
-    assert_eq!(keys_since(&mut store, "early"), ["k000", "k001", "k002", "k003", "k004"]);
-    assert!(changes.iter().all(|change| change.before.as_deref() == Some("first")));
-    assert_eq!(changes[4].after.as_deref(), Some("round 49"));
-    // The other name holds another tree: the one of round 24, which round 49 changed in every key again.
-    let changes = store.changes_since_kept("late").unwrap();
-    assert_eq!(changes.len(), 5);
-    assert_eq!(changes[4].before.as_deref(), Some("round 24"));
-    assert_eq!(store.changes_since_kept("never kept").unwrap().len(), 500);
-
-    // Both are still there, and still held against reuse, after reopening.
-    store.close().unwrap();
-    let mut store = SlotStore::open(&path).unwrap();
-    for round in 50..100 {
-        let mut tx = store.begin();
-        tx.put(&format!("k{:03}", 100 + round % 5), &format!("round {round}")).unwrap();
+        if let Some(key) = changed {
+            tx.put(key, "changed").unwrap();
+        }
         tx.commit().unwrap();
+        store
+    };
+    let (mut ours, mut theirs) = (fill("summaries-ours", None), fill("summaries-theirs", Some("k1234")));
+
+    // Every node once, the root among them: about one for every thirty keys.
+    let pointers = ours.node_pointers().unwrap();
+    assert!(pointers.contains_key(&ours.root().unwrap()));
+    assert!((3000 / 45..3000 / 20).contains(&pointers.len()), "{} nodes", pointers.len());
+    // Each summary names its node: it parses to a node of the same hash.
+    for (hash, pointer) in &pointers {
+        let summary = ours.summary(pointer).unwrap();
+        assert_eq!(starlingdb::mst::parse_summary(&summary).unwrap().0, *hash);
     }
-    assert_eq!(keys_since(&mut store, "early").len(), 10);
-    assert_eq!(store.changes_since_kept("late").unwrap()[4].before.as_deref(), Some("round 24"));
-    // Keeping under a name again moves that bookmark and no other.
-    store.keep("early").unwrap();
-    assert_eq!(keys_since(&mut store, "early"), [] as [&str; 0]);
-    assert_eq!(keys_since(&mut store, "late").len(), 10);
-    // Forgetting one leaves nothing kept under it, and the other as it was.
-    store.forget("early").unwrap();
-    store.forget("never kept").unwrap();
-    assert_eq!(keys_since(&mut store, "early").len(), 500);
-    assert_eq!(keys_since(&mut store, "late").len(), 10);
+
+    // Their nodes that we lack are the few on the path to the key that differs. From their
+    // summaries and our own nodes, the difference is that key alone.
+    let theirs_pointers = theirs.node_pointers().unwrap();
+    let fetched: std::collections::HashMap<_, _> = theirs_pointers
+        .iter()
+        .filter(|(hash, _)| !pointers.contains_key(*hash))
+        .map(|(_, pointer)| {
+            let (hash, node) = starlingdb::mst::parse_summary(&theirs.summary(pointer).unwrap()).unwrap();
+            (hash, std::rc::Rc::new(node))
+        })
+        .collect();
+    assert!((1..8).contains(&fetched.len()), "{} nodes", fetched.len());
+    let differences = ours.diff_remote(&pointers, theirs.root(), &fetched).unwrap();
+    let keys: Vec<&str> = differences.iter().map(|difference| &*difference.key).collect();
+    assert_eq!(keys, ["k1234"]);
+
+    // A node of theirs that is neither sent nor held here is an error, not a wrong answer.
+    assert!(ours.diff_remote(&pointers, theirs.root(), &Default::default()).is_err());
+
+    let mut empty = SlotStore::open(temp_path("summaries-empty")).unwrap();
+    assert!(empty.node_pointers().unwrap().is_empty());
+    assert_eq!(empty.diff_remote(&Default::default(), None, &Default::default()).unwrap().len(), 0);
 }
 
 #[test]
-fn a_forgotten_tree_no_longer_holds_its_slots() {
-    let path = temp_path("forgotten");
+fn replaced_trees_give_their_slots_back() {
+    let path = temp_path("reuse");
     let mut store = SlotStore::open(&path).unwrap();
     let rewrite_all = |store: &mut SlotStore, round: u32| {
         let mut tx = store.begin();
@@ -187,31 +185,16 @@ fn a_forgotten_tree_no_longer_holds_its_slots() {
         tx.commit().unwrap();
     };
     let size = || std::fs::metadata(&path).unwrap().len();
-    rewrite_all(&mut store, 0);
-    store.keep("peer").unwrap();
-    for round in 1..10 {
+    for round in 0..4 {
         rewrite_all(&mut store, round);
     }
-    // While it is kept, the first tree stays in the file beside the ones that come and go.
-    let with_kept_tree = size();
-    store.forget("peer").unwrap();
-    for round in 10..20 {
+    // A slot waits until neither meta on disk reaches it, so the file holds a few trees and no
+    // more. The free list's own slot grows a little as it fills.
+    let settled = size();
+    for round in 4..30 {
         rewrite_all(&mut store, round);
     }
-    assert!(
-        size() <= with_kept_tree,
-        "the file grew from {with_kept_tree} to {} bytes after forgetting",
-        size()
-    );
-    store.keep("peer").unwrap();
-    for round in 20..30 {
-        rewrite_all(&mut store, round);
-    }
-    assert!(
-        size() <= with_kept_tree,
-        "keeping again took more room than the first time: {} bytes",
-        size()
-    );
+    assert!(size() <= settled + settled / 50, "the file grew from {settled} to {} bytes", size());
 }
 
 /// Writes `bytes` over the file at `offset_bytes`, as a bad write would.
@@ -251,10 +234,6 @@ fn verify_finds_damage_that_opening_does_not_read() {
         tx.put(&format!("k{i:04}"), &"x".repeat(if i % 10 == 0 { 600 } else { 50 }))
             .unwrap();
     }
-    tx.commit().unwrap();
-    store.keep("phone").unwrap();
-    let mut tx = store.begin();
-    tx.put("k0007", "changed").unwrap();
     tx.commit().unwrap();
     store.verify().unwrap();
     store.close().unwrap();

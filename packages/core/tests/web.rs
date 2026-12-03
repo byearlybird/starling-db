@@ -80,13 +80,11 @@ fn a_database_in_memory_needs_no_file() -> Test {
 }
 
 #[wasm_bindgen_test]
-fn collections_and_bookmarks_are_listed() -> Test {
+fn collections_are_listed() -> Test {
     let db = in_memory("laptop", Vec::new())?;
     db.insert("todos", "t1", js(r#"{"title":"Buy milk"}"#))?;
     db.insert("lists", "l1", js(r#"{"name":"Home"}"#))?;
-    db.bookmark("phone")?;
     assert_eq!(db.collections()?, ["lists", "todos"]);
-    assert_eq!(db.bookmarks()?, ["phone"]);
     db.close()?;
     Ok(())
 }
@@ -202,12 +200,23 @@ async fn merges_report_the_records_they_changed() -> Test {
     assert_eq!(json(&phone.merge_from(&laptop)?), r#"[{"collection":"todos","id":"t1"}]"#);
     assert_eq!(json(&phone.merge_from(&laptop)?), "[]");
 
-    // The same through changes, which are plain JSON to send between devices.
-    phone.bookmark("laptop")?;
+    // The same through a sync, whose requests and answers are plain JSON to send between devices.
     phone.update("todos", "t1", js(r#"{"done":true}"#))?;
-    let changes = js(&json(&phone.changes_since_bookmark("laptop")?));
-    assert_eq!(json(&laptop.merge(changes)?), r#"[{"collection":"todos","id":"t1"}]"#);
+    let mut session = laptop.ask_sync()?;
+    let mut finished = json(&JsValue::NULL);
+    for _ in 0..4 {
+        let reply = js(&json(&phone.answer_sync(js(&json(&session.request())))?));
+        finished = json(&laptop.finish_sync(&mut session, reply)?);
+        if finished.ends_with(r#""next":"same"}"#) {
+            break;
+        }
+    }
+    assert_eq!(finished, r#"{"changed":[{"collection":"todos","id":"t1"}],"next":"same"}"#);
     assert_eq!(laptop.root(), phone.root());
+
+    // Changes merge in as they are, too: a record in its text encoding.
+    let changes = js(r#"[{"collection":"todos","id":"t2","record":"live\ntitle 1.tablet \"Ship\""}]"#);
+    assert_eq!(json(&laptop.merge(changes)?), r#"[{"collection":"todos","id":"t2"}]"#);
     laptop.close()?;
     phone.close()?;
     Ok(())

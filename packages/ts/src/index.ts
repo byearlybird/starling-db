@@ -30,11 +30,11 @@ import type {
 } from "./starlingdb.js";
 import { memoryFile } from "./memory-file.js";
 import { askSync } from "./sync.js";
-import type { SyncReply, SyncRequest } from "./sync.js";
+import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
 
 export { memoryFile } from "./memory-file.js";
 export { answerSync } from "./sync.js";
-export type { SyncReply, SyncRequest } from "./sync.js";
+export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
 
 /** `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does. */
 export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
@@ -60,25 +60,24 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   /** `run` keeps the file for all of its reads and writes, so no other tab's calls come between them. It must not be async. */
   transaction<R>(run: (tx: Tx<Schema>) => R): Promise<R>;
   write(writes: Write<Schema>[]): Promise<void>;
-  bookmark(name: string): Promise<void>;
-  forgetBookmark(name: string): Promise<void>;
-  /** The names of the bookmarks that are set, in order. */
-  bookmarks(): Promise<string[]>;
   /** The database's whole file: to save elsewhere, or to open with `openInMemory(device, bytes)`. */
   toBytes(): Promise<Uint8Array<ArrayBuffer>>;
   sizeBytes(): Promise<number>;
-  changesSinceBookmark(name: string): Promise<Change[]>;
   merge(changes: Change[]): Promise<Changed[]>;
   /**
-   * Syncs with one other copy, such as a server's: sends it this copy's changes through
-   * `exchange`, which resolves to that copy's `answerSync`, and merges in its answer. Returns the
-   * records the answer changed here, to read again.
+   * Syncs with another copy, such as a server's. `exchange` takes each request to that copy and
+   * resolves to its `answerSync`. Returns `changed`, the records the answers changed here, to read
+   * again, and `same`, whether the two copies ended with the same records.
    *
-   * The two copies then hold the same records, unless this one was written to meanwhile: those
-   * writes go with the next sync. If the copies are found to differ, as after an answer that never
-   * arrived, both send every record once more. This copy's bookmark for the other is "server".
+   * They do, unless one was written to meanwhile: those writes go with the next sync. Neither copy
+   * remembers the other, so a sync that fails partway needs no repair: sync again. Each request
+   * and answer takes at most 512 KB of JSON, but for a record larger than that, which travels alone.
    */
-  sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Changed[]>;
+  sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
+  /** The steps `sync` is made of, for a copy that answers, or one that drives its own sync. See `Db`. */
+  answerSync(request: SyncRequest): Promise<SyncReply>;
+  askSync(): Promise<SyncSession>;
+  finishSync(session: SyncSession, reply: SyncReply): Promise<{ changed: Changed[]; next: SyncRequest | "same" | "differ" }>;
   /** Reads everything in the file and checks it against its hashes; rejects where the file is damaged. */
   verify(): Promise<void>;
   /** Gives up the file for good. Calls made after it reject. */
@@ -227,6 +226,9 @@ function through<Schema extends Collections<Schema>>(
 ): SharedDb<Schema> {
   return {
     sync: (exchange) => askSync(call, exchange),
+    answerSync: (request) => call((db) => db.answerSync(request)),
+    askSync: () => call((db) => db.askSync()),
+    finishSync: (session, reply) => call((db) => db.finishSync(session, reply)),
     insert: (collection, id, values) => call((db) => db.insert(collection, id, values)),
     update: (collection, id, values) => call((db) => db.update(collection, id, values)),
     delete: (collection, id) => call((db) => db.delete(collection, id)),
@@ -241,12 +243,8 @@ function through<Schema extends Collections<Schema>>(
     root: () => call((db) => db.root()),
     transaction: (run) => call((db) => db.transaction(run)),
     write: (writes) => call((db) => db.write(writes)),
-    bookmark: (name) => call((db) => db.bookmark(name)),
-    forgetBookmark: (name) => call((db) => db.forgetBookmark(name)),
-    bookmarks: () => call((db) => db.bookmarks()),
     toBytes: () => call((db) => db.toBytes()),
     sizeBytes: () => call((db) => db.sizeBytes()),
-    changesSinceBookmark: (name) => call((db) => db.changesSinceBookmark(name)),
     merge: (changes) => call((db) => db.merge(changes)),
     verify: () => call((db) => db.verify()),
     close,

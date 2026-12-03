@@ -76,13 +76,23 @@ try {
   log("t3 after merging", phone.state("todos", "t3"));
   log("roots equal", phone.root() === laptop.root());
 
-  // ---- merging across the network: changes are plain JSON ----
-  laptop.bookmark("phone");
+  // ---- syncing across the network: requests and answers are plain JSON ----
   laptop.insert("todos", "t4", { title: "Call Sam", list: "home", done: false });
-  const changes = laptop.changesSinceBookmark("phone");
-  log("changes to send", changes);
-  phone.merge(JSON.parse(JSON.stringify(changes)));
-  log("roots equal after changes", phone.root() === laptop.root());
+  const overTheNetwork = (json) => JSON.parse(JSON.stringify(json));
+  const session = phone.askSync();
+  let request = session.request();
+  for (;;) {
+    log("the phone asks with", request);
+    const reply = overTheNetwork(laptop.answerSync(overTheNetwork(request)));
+    log("the laptop answers with", reply);
+    // `next` is the next request while there is more to do, then "same" (or "differ": sync again).
+    const { changed, next } = phone.finishSync(session, reply);
+    log("this step changed", changed);
+    if (typeof next === "string") break;
+    request = next;
+  }
+  session.free();
+  log("roots equal after syncing", phone.root() === laptop.root());
 
   // ---- the file outlives the handle: close, open again, read ----
   const rootBefore = laptop.root();

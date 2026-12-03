@@ -25,10 +25,10 @@ use wasm_bindgen::prelude::*;
 
 use crate::db::{Change, Changed, Db, State, Tx};
 use crate::file::{File, FileSystemSyncAccessHandle};
-use crate::hash::{hex, parse_hex};
+use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
 use crate::slots::Suspended;
-use crate::sync::{Asked, SyncReply, SyncRequest, Synced};
+use crate::sync::{SyncReply, SyncRequest, SyncSession, SyncStep};
 use crate::{Error, Result};
 
 struct Inner {
@@ -47,6 +47,21 @@ const DECLARATIONS: &str = include_str!("wasm.d.ts");
 #[wasm_bindgen(js_name = Db, skip_typescript)]
 pub struct WasmDb {
     inner: Rc<RefCell<Inner>>,
+}
+
+/// One sync on the asking copy, between `askSync` and its last `finishSync`. It holds what this copy
+/// has learned of the other's tree, and nothing of its own file.
+#[wasm_bindgen(js_name = SyncSession, skip_typescript)]
+pub struct WasmSyncSession {
+    session: SyncSession,
+}
+
+#[wasm_bindgen(js_class = SyncSession)]
+impl WasmSyncSession {
+    /// The request to send next.
+    pub fn request(&self) -> JsValue {
+        to_js(&self.session.request().to_json())
+    }
 }
 
 /// What a `transaction` function is given. It works only until that function returns.
@@ -352,37 +367,14 @@ impl WasmDb {
         merge().map(|changed| changed_to_js(&changed)).map_err(thrown)
     }
 
-    /// Remembers the current records under `name`, for `changesSinceBookmark` to compare with later.
-    pub fn bookmark(&self, name: &str) -> std::result::Result<(), JsError> {
-        self.db().and_then(|mut db| db.bookmark(name)).map_err(thrown)
-    }
-
-    /// Removes the bookmark `name`, so `changesSinceBookmark` next gives every record.
-    #[wasm_bindgen(js_name = forgetBookmark)]
-    pub fn forget_bookmark(&self, name: &str) -> std::result::Result<(), JsError> {
-        self.db().and_then(|mut db| db.forget_bookmark(name)).map_err(thrown)
-    }
-
-    /// The names of the bookmarks that are set, in order.
-    pub fn bookmarks(&self) -> std::result::Result<Vec<String>, JsError> {
-        self.db().map(|db| db.bookmarks()).map_err(thrown)
-    }
-
     /// Reads everything in the file and checks it against its hashes; throws where it is damaged.
     pub fn verify(&self) -> std::result::Result<(), JsError> {
         self.db().and_then(|db| db.verify()).map_err(thrown)
     }
 
-    /// Every record written or merged in since the bookmark `name`, as `{ collection, id, record }` with
-    /// the record in its text encoding: plain JSON, to send to another database's `merge`.
-    #[wasm_bindgen(js_name = changesSinceBookmark)]
-    pub fn changes_since_bookmark(&self, name: &str) -> std::result::Result<JsValue, JsError> {
-        let changes = self.db().and_then(|mut db| db.changes_since_bookmark(name)).map_err(thrown)?;
-        Ok(to_js(&Json::Array(changes.iter().map(Change::to_json).collect())))
-    }
-
-    /// Merges changes from another database in one commit: any order, any number of times. Returns
-    /// the records it changed here as `{ collection, id }`.
+    /// Merges changes from another database in one commit: any order, any number of times. A
+    /// change is `{ collection, id, record }`, the record in its text encoding. Returns the records it
+    /// changed here as `{ collection, id }`.
     pub fn merge(&self, changes: JsValue) -> std::result::Result<JsValue, JsError> {
         let merge = || {
             let Json::Array(changes) = from_js(&changes, "changes")? else {
@@ -394,8 +386,9 @@ impl WasmDb {
         merge().map(|changed| changed_to_js(&changed)).map_err(thrown)
     }
 
-    /// Answers a sync request, `{ device, changes, resend }`, from a copy that syncs with this one:
-    /// merges in its changes and returns `{ changes, root }`, the changes it lacks.
+    /// Answers a sync request from another copy: merges in the records it brings, then answers
+    /// with what it asks for, within 512 KB of JSON. The answer is `{ root, nodes, changes, after, gone }`,
+    /// each part but the root left out when empty.
     #[wasm_bindgen(js_name = answerSync)]
     pub fn answer_sync(&self, request: JsValue) -> std::result::Result<JsValue, JsError> {
         let answer = || {
@@ -405,48 +398,32 @@ impl WasmDb {
         answer().map(|reply| to_js(&reply.to_json())).map_err(thrown)
     }
 
-    /// The first half of a sync with the copy this one syncs with: `{ request, root }`, the request
-    /// to send it and the root to give `finishSync` with its answer.
+    /// Starts a sync with another copy. Send `session.request()` there, and finish with its answer.
+    /// Each request and answer takes at most 512 KB of JSON.
     #[wasm_bindgen(js_name = askSync)]
-    pub fn ask_sync(&self, resend: bool) -> std::result::Result<JsValue, JsError> {
-        let asked = self.db().and_then(|mut db| db.ask_sync(resend)).map_err(thrown)?;
-        let mut json = json!({ "request": asked.request.to_json() });
-        if let Some(root) = &asked.root {
-            json["root"] = hex(root).into();
-        }
-        Ok(to_js(&json))
+    pub fn ask_sync(&self) -> std::result::Result<WasmSyncSession, JsError> {
+        let asked = self.db().and_then(|mut db| db.ask_sync());
+        asked.map(|session| WasmSyncSession { session }).map_err(thrown)
     }
 
-    /// The second half: merges in `reply`, the answer to what `askSync` gave as `asked`, and
-    /// returns `{ changed, synced }`, the records it changed here and "same", "written" or "differ".
+    /// Merges in `reply`, the answer to `session.request()`, and returns `{ changed, next }`: the
+    /// records it changed here, and the next request to send and finish the same way, or "same" or
+    /// "differ".
     #[wasm_bindgen(js_name = finishSync)]
-    pub fn finish_sync(&self, asked: JsValue, reply: JsValue) -> std::result::Result<JsValue, JsError> {
-        let finish = || {
-            let asked = from_js(&asked, "what askSync returned")?;
-            let root = match &asked["root"] {
-                Json::Null => None,
-                root => Some(
-                    root.as_str()
-                        .and_then(|root| parse_hex(root.as_bytes()))
-                        .ok_or_else(|| Error::Invalid("what askSync returned has a root that is not one".into()))?,
-                ),
-            };
-            let asked = Asked {
-                request: SyncRequest::from_json(&asked["request"])?,
-                root,
-            };
+    pub fn finish_sync(&self, session: &mut WasmSyncSession, reply: JsValue) -> std::result::Result<JsValue, JsError> {
+        let mut finish = || {
             let reply = SyncReply::from_json(&from_js(&reply, "a sync reply")?)?;
-            self.db()?.finish_sync(&asked, &reply)
+            self.db()?.finish_sync(&mut session.session, &reply)
         };
-        let (changed, synced) = finish().map_err(thrown)?;
-        let synced = match synced {
-            Synced::Same => "same",
-            Synced::Written => "written",
-            Synced::Differ => "differ",
+        let (changed, step) = finish().map_err(thrown)?;
+        let next = match step {
+            SyncStep::Send => to_js(&session.session.request().to_json()),
+            SyncStep::Same => "same".into(),
+            SyncStep::Differ => "differ".into(),
         };
         let result = js_sys::Object::new();
         js_sys::Reflect::set(&result, &"changed".into(), &changed_to_js(&changed)).expect("a plain object takes any property");
-        js_sys::Reflect::set(&result, &"synced".into(), &synced.into()).expect("a plain object takes any property");
+        js_sys::Reflect::set(&result, &"next".into(), &next).expect("a plain object takes any property");
         Ok(result.into())
     }
 

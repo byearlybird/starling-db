@@ -35,7 +35,6 @@ server.close();
 const again = new Db(diskFile(path), "server");
 again.verify();
 assert.equal(again.root(), await laptop.root());
-assert.deepEqual(again.bookmarks(), ["laptop"]);
 again.close();
 
 // Many processes open one file at the same instant: one gets it, whether or not a lock was left

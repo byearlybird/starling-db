@@ -101,24 +101,49 @@ export type Write<Schema> = {
 /** A record as another database's `merge` takes it, in its text encoding. */
 export type Change = { collection: string; id: string; record: string };
 
-/** What a copy sends the one it syncs with: `Db.askSync` makes it, and `Db.answerSync` answers it. */
+/**
+ * What a copy sends the one it syncs with: `SyncSession.request()` gives each, and `Db.answerSync`
+ * answers it. Every part is optional, and each request and answer takes at most 512 KB, but for
+ * a record larger than that, which travels alone. Plain JSON.
+ */
 export type SyncRequest = {
-  /** The asking copy's device name, which names its bookmark in the copy that answers. */
-  device: string;
-  changes: Change[];
-  /** The copies were found to differ, so both send every record: `changes` is all of the device's. */
-  resend: boolean;
-};
-
-/** What `Db.answerSync` answers a request with. */
-export type SyncReply = {
-  changes: Change[];
-  /** The answering copy's root after it merged the request. The asking copy's root must now equal it. Left out when the answering copy holds no records. */
+  /** The asking copy's root, in the first request. If the answering copy's differs, its answer starts with the summary of its root. */
   root?: string;
+  /** Nodes of the answering copy's tree whose summaries are wanted: 32 hex characters each, in one string. */
+  nodes?: string;
+  /** Records wanted, by their keys in the tree. */
+  keys?: string[];
+  /** Records sent, for the answering copy to merge in first. */
+  changes?: Change[];
+  /** Asks for every record after this key, in key order, as many as fit: "" from the first. */
+  after?: string;
 };
 
-/** What `Db.askSync` gives: the request to send, and the root it was read at, for `Db.finishSync`. */
-export type Asked = { request: SyncRequest; root?: string };
+/** What `Db.answerSync` answers a request with. Each part but `root` is left out when empty. Plain JSON. */
+export type SyncReply = {
+  /** The answering copy's root as it answers: `null` when it holds no records. */
+  root: string | null;
+  /** Summaries of the nodes asked for, as many as fit: each node's keys and the hashes of its values and children. */
+  nodes?: string[];
+  /** The records asked for, as many as fit. */
+  changes?: Change[];
+  /** When not every record after `after` fit: the key of the last one sent, to ask after next. */
+  after?: string;
+  /** The answering copy no longer holds something asked for: it was written to meanwhile. */
+  gone?: boolean;
+};
+
+/**
+ * One sync on the asking copy, from `Db.askSync` to the `finishSync` that returns "same" or
+ * "differ". It holds what this copy has learned of the other's tree, and nothing of its own file,
+ * so the database may be written to between steps.
+ */
+export class SyncSession {
+  private constructor();
+  /** The request to send now. */
+  request(): SyncRequest;
+  free(): void;
+}
 
 /** A record a merge changed in this database, to read again. Its collection may be one the schema lacks. */
 export type Changed = { collection: string; id: string };
@@ -197,19 +222,6 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   write(writes: Write<Schema>[]): void;
   /** Merges in every record of another open database that differs from this one's, and returns the records it changed here. */
   mergeFrom(other: Db<Schema>): Changed[];
-  /**
-   * Remembers the current records under `name`, for `changesSinceBookmark` to compare with later.
-   * Each name is a bookmark of its own: keep one for each copy this one sends its changes to.
-   */
-  bookmark(name: string): void;
-  /**
-   * Removes the bookmark `name`, so `changesSinceBookmark` next gives every record: for sending a
-   * copy everything again when what it holds is in doubt, and for a copy that will not be sent to
-   * any more, whose bookmark would otherwise hold space in the file.
-   */
-  forgetBookmark(name: string): void;
-  /** The names of the bookmarks that are set, in order. */
-  bookmarks(): string[];
   /** The database's whole file: to save elsewhere, or to open with `new Db(memoryFile(bytes), device)`. */
   toBytes(): Uint8Array<ArrayBuffer>;
   /** How large the database's file is. */
@@ -220,35 +232,26 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * elsewhere waits to be found.
    */
   verify(): void;
-  /**
-   * Every record written or merged in since the bookmark `name`, or every record if it was never
-   * set: plain JSON, to send to another database's `merge`.
-   */
-  changesSinceBookmark(name: string): Change[];
   /** Merges changes from another database in one commit: any order, any number of times. Returns the records it changed here. */
   merge(changes: Change[]): Changed[];
   /**
-   * Answers a request from a copy that syncs with this one: merges in its changes and returns the
-   * ones it lacks. It sets the bookmark named for the device as it makes the answer. If the answer
-   * never arrives, the device finds at its next sync that its root differs, and asks with `resend`.
-   *
-   * `request.device` names a bookmark here, and each bookmark takes space in the file. So take the
-   * name from what the server knows of who is asking, not from the request, or check the request's
-   * name against that.
+   * Answers a request from a copy that syncs with this one: merges in the records it brings, then
+   * answers with the nodes and records it asks for, as much as fits in 512 KB. Nothing is kept
+   * about who asked, so any copy may ask at any time, and a request or an answer that is lost
+   * needs no repair.
    */
   answerSync(request: SyncRequest): SyncReply;
   /**
-   * The first half of a sync with the copy this one syncs with: the request to send it, holding
-   * what this copy has changed since its bookmark "server", or every record with `resend`.
+   * Starts a sync with another copy: send `session.request()` there, and finish with its answer.
+   * Each request and answer takes at most 512 KB of JSON.
    */
-  askSync(resend: boolean): Asked;
+  askSync(): SyncSession;
   /**
-   * The second half: merges in `reply`, the answer to `asked`, and returns the records it changed
-   * here and how the copies stand. "same": this copy holds what the other did. "written": this
-   * copy was written to since `askSync`, so ask again the same way. "differ": a bookmark claims
-   * more than the other copy holds, so ask again with `resend`.
+   * Merges in `reply`, the answer to `session.request()`, and returns the records it changed here
+   * and what is left to do. A request: send it, and finish with its answer the same way. "same":
+   * both hold the same records. "differ": one of them was written to while they synced, so ask again.
    */
-  finishSync(asked: Asked, reply: SyncReply): { changed: Changed[]; synced: "same" | "written" | "differ" };
+  finishSync(session: SyncSession, reply: SyncReply): { changed: Changed[]; next: SyncRequest | "same" | "differ" };
   /** Flushes and releases the file, so it can be opened again. The object cannot be used after. */
   close(): void;
 }

@@ -8,8 +8,6 @@ export type Doc = Found<Untyped[string]>;
 
 export type Sidebar = {
   collections: { name: string; count: number }[];
-  /** How many changes each bookmark's copy has not been sent. */
-  bookmarks: { name: string; unsent: number }[];
   sizeBytes: number;
   root: string | undefined;
 };
@@ -76,14 +74,9 @@ export function showSidebar(sidebar: HTMLElement, data: Sidebar, selected: strin
     if (name === selected) button.setAttribute("aria-current", "true");
     return el("li", {}, [button]);
   });
-  const bookmarks = data.bookmarks.map(({ name, unsent }) =>
-    el("li", { className: "sde-item" }, [el("span", {}, [name]), el("span", {}, [unsent === 0 ? "up to date" : `${unsent} to send`])]),
-  );
   sidebar.replaceChildren(
     el("h2", { className: "sde-label" }, ["Collections"]),
     el("ul", {}, collections.length > 0 ? collections : [el("li", { className: "sde-none" }, ["None yet"])]),
-    el("h2", { className: "sde-label" }, ["Bookmarks"]),
-    el("ul", {}, bookmarks.length > 0 ? bookmarks : [el("li", { className: "sde-none" }, ["None set"])]),
     el("h2", { className: "sde-label" }, ["File"]),
     el("ul", {}, [
       el("li", { className: "sde-item" }, [el("span", {}, ["Size"]), el("span", {}, [formatBytes(data.sizeBytes)])]),

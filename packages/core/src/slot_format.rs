@@ -10,8 +10,7 @@
 //     blob payload:          the value's UTF-8 bytes
 //     free list payload:     ready groups, each <size> <count> <offset>…;
 //                            replaced batches, each <commit> <count> (<size> <offset> <born>)…;
-//                            retired batches, the same;
-//                            kept roots, each <name> <commit> <pointer>
+//                            retired batches, the same
 //   pointer:                 0 (none)  |  1 <hash: 16 bytes> <offset> <size> <born>
 //   text:                    <byte length> <UTF-8 bytes>
 use std::cell::OnceCell;
@@ -20,7 +19,7 @@ use std::rc::Rc;
 
 use crate::hash::{Hash, hash_of};
 use crate::mst::{BlobRef, Entry, Node, Placed, Pointer, Ref, Value, stored_node_hash, value_hash};
-use crate::slots::{Batch, Check, Content, FreeLists, Kept, Meta, Stored, add_ready};
+use crate::slots::{Batch, Check, Content, FreeLists, Meta, Stored, add_ready};
 use crate::text::Text;
 use crate::{Error, Result};
 
@@ -77,10 +76,6 @@ impl<'a> Reader<'a> {
             }
         }
         None
-    }
-    fn text(&mut self) -> Option<&'a str> {
-        let length = self.varint()? as usize;
-        std::str::from_utf8(self.raw(length)?).ok()
     }
     /// Where a text's bytes are, for `Text::slice` to share rather than copy.
     fn text_range(&mut self) -> Option<Range<usize>> {
@@ -185,12 +180,6 @@ fn free_list_bytes(free: &FreeLists) -> Vec<u8> {
             }
         }
     }
-    varint(&mut out, free.kept.len() as u64);
-    for Kept { name, seq, root } in &free.kept {
-        text(&mut out, name);
-        varint(&mut out, *seq);
-        pointer(&mut out, Some(root));
-    }
     out
 }
 
@@ -217,13 +206,8 @@ fn read_free_lists(input: &mut Reader) -> Option<FreeLists> {
             batches.push(Batch { seq, slots });
         }
     }
-    for _ in 0..input.varint()? {
-        free.kept.push(Kept {
-            name: input.text()?.into(),
-            seq: input.varint()?,
-            root: input.pointer()??,
-        });
-    }
+    // A file written when a free list also held kept roots has them after this. They are left
+    // unread, and the slots they held are reused like any others.
     Some(free)
 }
 

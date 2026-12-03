@@ -4,11 +4,12 @@
 //
 // Keys compare as UTF-8 bytes.
 use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::Result;
 use crate::hash::{Hash, hash_of, key_level, write_hex};
 use crate::text::{Text, escape_into};
+use crate::{Error, Result};
 
 /// A byte range of the file and the commit that wrote it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -314,6 +315,121 @@ pub fn diff(
             }),
         }
     }
+}
+
+// ---- comparing with a tree that is somewhere else ----
+//
+// A node's hash covers its keys, its values and its children's hashes. So a copy that holds a node
+// with some hash holds every record under that node, exactly as they are here. Another copy's tree
+// is compared with this one's a node at a time: each node it sends is the text its hash covers,
+// and a node of its tree whose hash this copy also holds need not be sent at all.
+
+/// Where a node of another copy's tree is: nowhere in this file.
+const ELSEWHERE: Placed = Placed {
+    offset_bytes: 0,
+    size_bytes: 0,
+    born_seq: 0,
+};
+
+/// A node as another copy needs it to compare trees: the text its hash covers. Values appear only
+/// as their hashes, so a node's summary is short however large its records.
+pub fn summary(node: &Node) -> String {
+    let mut text = Vec::with_capacity(256);
+    write_hashed_text(node, &mut text, &|index| panic!("a stored node points at new node {index}"));
+    String::from_utf8(text).expect("keys are UTF-8 and the rest is ASCII")
+}
+
+/// The hash of the node `summary` describes, and the node, with each value standing for its hash
+/// and each child for a node elsewhere. `None` for text that `summary` could not have written.
+pub fn parse_summary(text: &str) -> Option<(Hash, Node)> {
+    let child = |word: &str| -> Option<Option<Ref>> {
+        if word == "-" {
+            return Some(None);
+        }
+        let hash = crate::hash::parse_hex(word.as_bytes())?;
+        Some(Some(Ref::Stored(elsewhere(hash))))
+    };
+    let mut words = text.split(' ');
+    let level = words.next()?.parse().ok()?;
+    let mut node = Node {
+        level,
+        entries: Vec::new(),
+        children: vec![child(words.next()?)?],
+    };
+    while let Some(key) = words.next() {
+        let key = crate::text::unescape(key)?;
+        let value = crate::hash::parse_hex(words.next()?.as_bytes())?;
+        node.entries.push(Entry {
+            key: key.as_str().into(),
+            value: Value::Blob(BlobRef::New(value)),
+        });
+        node.children.push(child(words.next()?)?);
+    }
+    let sorted = node.entries.windows(2).all(|pair| *pair[0].key < *pair[1].key);
+    let hash = hash_of(&[b"N ", text.as_bytes()]);
+    // Only the one spelling of each node, so that its text and its hash name each other.
+    (!node.entries.is_empty() && sorted && stored_node_hash(&node) == hash).then_some((hash, node))
+}
+
+/// Every node of a stored tree, by hash. A node's children are named in it, so the nodes at the
+/// bottom, which are most of them, are found unread.
+pub fn node_pointers(load: &mut dyn FnMut(Pointer) -> Result<Rc<Node>>, root: Option<Pointer>) -> Result<HashMap<Hash, Pointer>> {
+    let mut found: HashMap<Hash, Pointer> = root.iter().map(|root| (root.hash, *root)).collect();
+    let mut stack: Vec<Pointer> = root.into_iter().collect();
+    while let Some(pointer) = stack.pop() {
+        let node = load(pointer)?;
+        for child in node.children.iter().flatten() {
+            let Ref::Stored(child) = child else {
+                unreachable!("stored nodes point only at stored nodes")
+            };
+            found.insert(child.hash, *child);
+            // A child holds keys of a lower level, and a node of level 0 has no children.
+            if node.level > 1 {
+                stack.push(*child);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// A pointer to the root of another copy's tree, for `diff`.
+pub fn elsewhere(hash: Hash) -> Pointer {
+    Pointer { hash, at: ELSEWHERE }
+}
+
+/// The nodes of another copy's tree, from `root` down a level at a time, that are neither held here
+/// (`local`, from `node_pointers`) nor `fetched` from the other copy yet.
+///
+/// A tree holds each key once, so no two of its nodes are the same. Summaries that name one node
+/// twice are refused: they are no tree, and walking them could take time without end.
+pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Hash, Rc<Node>>) -> Result<Vec<Hash>> {
+    let mut missing = Vec::new();
+    let mut seen = HashSet::new();
+    let mut level = vec![root];
+    while !level.is_empty() {
+        let mut below = Vec::new();
+        for hash in level {
+            if !seen.insert(hash) {
+                return Err(Error::Invalid(format!(
+                    "the other copy's tree holds node {} twice",
+                    crate::hash::hex(&hash)
+                )));
+            }
+            if local.contains_key(&hash) {
+                continue; // held here, and so is everything under it
+            }
+            let Some(node) = fetched.get(&hash) else {
+                missing.push(hash);
+                continue;
+            };
+            below.extend(node.children.iter().flatten().map(|child| match child {
+                Ref::Stored(child) => child.hash,
+                Ref::New(_) => unreachable!("a summary names its children by hash"),
+            }));
+        }
+        level = below;
+    }
+    Ok(missing)
 }
 
 // ---- writes: each returns the new tree's root, saving only the nodes it changed ----

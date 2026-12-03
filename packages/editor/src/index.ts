@@ -1,4 +1,4 @@
-// An editor for a starlingdb database: its collections and bookmarks, and the records of one
+// An editor for a starlingdb database: its collections, and the records of one
 // collection as documents, found with the same `where` and `orderBy` as the API, and edited in place.
 //
 //   import { mount } from "starlingdb-editor";
@@ -159,12 +159,11 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
       return showError(`${file.name} could not be opened: ${messageOf(failure)}`);
     }
     try {
-      // A bookmark the copy never set gives every record it holds.
-      const bookmarks = new Set(await copy.bookmarks());
-      let unset = "starlingdb-editor";
-      while (bookmarks.has(unset)) unset += "-";
-      const changed = await source.db.merge(await copy.changesSinceBookmark(unset));
-      const same = (await source.db.root()) === (await copy.root());
+      // A sync with the copy in memory, which is dropped after: what this database sends it is
+      // lost, and only says whether the copy lacked anything.
+      const copyRoot = await copy.root();
+      const { changed } = await source.db.sync((request) => copy.answerSync(request));
+      const same = (await copy.root()) === copyRoot;
       if (changed.length > 0) {
         if (source.kind === "file") source = { ...source, unsaved: true };
         outdate();
@@ -339,11 +338,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
 async function readSidebar(db: SharedDb): Promise<Sidebar> {
   const collections = [];
   for (const name of await db.collections()) collections.push({ name, count: await db.count(name) });
-  const bookmarks = [];
-  for (const name of await db.bookmarks()) {
-    bookmarks.push({ name, unsent: (await db.changesSinceBookmark(name)).length });
-  }
-  return { collections, bookmarks, sizeBytes: await db.sizeBytes(), root: await db.root() };
+  return { collections, sizeBytes: await db.sizeBytes(), root: await db.root() };
 }
 
 /** The page `view` asks for. What `held` already has for the same collection, search or page is kept, not read. */

@@ -24,7 +24,7 @@ const phone = await openInMemory<Schema>("phone");
 await laptop.insert("todos", "a", { title: "Buy milk", done: false });
 await laptop.sync(exchange);
 // `sync` returns the records that arrived, for the app to show again.
-console.log("arrived on the phone:", await phone.sync(exchange));
+console.log("arrived on the phone:", (await phone.sync(exchange)).changed);
 
 // Each device changes another field of the same record while apart: both changes are kept.
 await laptop.update("todos", "a", { title: "Buy oat milk" });

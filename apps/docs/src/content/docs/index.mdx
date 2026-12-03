@@ -15,15 +15,20 @@ import SyncDemo from "../../components/SyncDemo.astro";
 
 <SyncDemo />
 
-## Merge two copies
+## Sync two copies
 
-Each copy of a database works on its own. To bring another copy up to date, send it your changes:
+Each copy of a database works on its own. To bring two copies up to date, sync them:
 
 ```ts
-const changes = await laptop.changesSinceBookmark("phone"); // plain JSON: send it any way you like
-await phone.merge(changes); // safe to repeat, in any order
-await laptop.bookmark("phone"); // next time, get only what is new
+// On the laptop. Each request is plain JSON: send it any way you like.
+await laptop.sync((request) => sendToPhone(request));
+
+// On the phone, for each request that arrives. Send back what this returns.
+const answer = await phone.answerSync(request);
 ```
+
+Neither copy keeps track of the other. A sync compares what the two hold and sends only the
+records that differ, so it is safe to repeat, and safe to interrupt.
 
 When two copies changed the same record, StarlingDB merges it field by field. A deletion always
 wins. [Merging](/merging/) explains the rules.

@@ -6,11 +6,10 @@
 //   slots             each a node (N), a value too large to sit in its node (B), or the free list (F)
 //
 // A pointer is the hash of what it points at, the byte range of the slot holding it, and the commit
-// that wrote that slot. Nodes point at children and blobs this way, the meta at the root and the
-// free list, and the free list at the kept roots (the sync bookmarks). A node's hash leaves the
-// locations out, so the same records give the same root hash in every file. Opening reads the
-// header, the two metas, their free lists, the root and each kept root; a lookup reads the slots on
-// its path.
+// that wrote that slot. Nodes point at children and blobs this way, and the meta at the root and
+// the free list. A node's hash leaves the locations out, so the same records give the same root
+// hash in every file. Opening reads the header, the two metas, their free lists and the root; a
+// lookup reads the slots on its path.
 //
 // A slot's contents are hashed and checked against its pointer the first time an open store reads
 // it. Hashing is most of what reading a slot costs, so a later read of the same pointer, after the
@@ -22,14 +21,12 @@
 // the nodes they replace go to the free list, tagged with the commit that replaced them. A slot
 // born in commit b and replaced in commit k is in the trees of commits b to k - 1 and no others.
 // It is reusable once neither meta on disk can reach it; a crash may need either meta. That holds
-// when each meta's commit is k or later, and each of its kept roots is from before b or from k on.
-// That is all the bookkeeping; there are no reference counts.
+// when each meta's commit is k or later. That is all the bookkeeping; there are no reference counts.
 //
 // The free list, in an F slot:
 //   ready      slots reusable now, by size
 //   replaced   per commit, the slots it replaced; reusable as above
 //   retired    per commit, that commit's own free list; reusable once no meta on disk is that commit
-//   kept       by name, a root whose tree is held against reuse, and the commit that kept it
 //
 // A commit, in this order:
 //   1. write the new slots and free list, into ready slots or at the end; neither meta on disk
@@ -64,33 +61,12 @@ pub struct Batch {
     pub slots: Vec<Placed>,
 }
 
-/// A root held under a name, so the slots of its tree are not reused: a sync bookmark.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Kept {
-    pub name: String,
-    /// The commit that kept it; a slot replaced after it may still be in the kept tree.
-    pub seq: u64,
-    pub root: Pointer,
-}
-
-/// A meta on disk, as far as freeing slots goes: its commit and the commits whose trees it keeps.
-struct OnDisk {
-    seq: u64,
-    kept_seqs: Vec<u64>,
-}
-
 #[derive(Default, Debug)]
 pub struct FreeLists {
     /// Offsets of reusable slots, by size.
     pub ready: BTreeMap<u64, Vec<u64>>,
     pub replaced: Vec<Batch>,
     pub retired: Vec<Batch>,
-    pub kept: Vec<Kept>,
-}
-
-/// The commits whose trees `kept` holds.
-fn kept_seqs(kept: &[Kept]) -> Vec<u64> {
-    kept.iter().map(|kept| kept.seq).collect()
 }
 
 pub fn add_ready(free: &mut FreeLists, offset_bytes: u64, size_bytes: u64) {
@@ -193,7 +169,7 @@ fn read_slot(file: &File, pointer: &Pointer, kind: &str, check: Check) -> Result
     }
 }
 
-/// The free list a meta points at; a meta with none has nothing free and nothing kept.
+/// The free list a meta points at; a meta with none has nothing free.
 fn read_free(file: &File, pointer: Option<&Pointer>) -> Result<FreeLists> {
     let Some(pointer) = pointer else {
         return Ok(FreeLists::default());
@@ -204,7 +180,7 @@ fn read_free(file: &File, pointer: Option<&Pointer>) -> Result<FreeLists> {
     }
 }
 
-/// The newest meta whose roots and free list are intact, the free list it points at, and both metas.
+/// The newest meta whose root and free list are intact, the free list it points at, and both metas.
 fn newest_intact_commit(file: &File, file_bytes: u64) -> Result<([Option<Meta>; 2], Meta, FreeLists)> {
     let header = slot_format::HEADER;
     let mut metas = [None, None];
@@ -236,7 +212,7 @@ fn newest_intact_commit(file: &File, file_bytes: u64) -> Result<([Option<Meta>; 
                 )));
             }
             let free = read_free(file, meta.free.as_ref())?;
-            for root in free.kept.iter().map(|kept| &kept.root).chain(&meta.root) {
+            if let Some(root) = &meta.root {
                 read_slot(file, root, "N", Check::Contents)?;
             }
             Ok(free)
@@ -297,9 +273,9 @@ pub struct Difference {
 pub struct SlotStore {
     file: File,
     current: Meta,
-    /// The meta in the other slot, if it is the commit before: a crash during the next commit may
-    /// fall back to either.
-    previous: Option<OnDisk>,
+    /// The commit of the meta in the other slot, if it is the commit before: a crash during the
+    /// next commit may fall back to either.
+    previous: Option<u64>,
     end_bytes: u64,
     free: FreeLists,
     /// Slot writes of the commit in progress, made in one pass before it syncs.
@@ -337,13 +313,11 @@ impl SlotStore {
         let file_bytes = file.len_bytes()?;
         let (metas, current, free) = newest_intact_commit(&file, file_bytes)?;
         // The previous commit counts as a crash fallback only if its free list can be read.
-        let previous = metas.iter().flatten().find(|meta| meta.seq + 1 == current.seq).and_then(|meta| {
-            let free = read_free(&file, meta.free.as_ref()).ok()?;
-            Some(OnDisk {
-                seq: meta.seq,
-                kept_seqs: kept_seqs(&free.kept),
-            })
-        });
+        let previous = metas
+            .iter()
+            .flatten()
+            .find(|meta| meta.seq + 1 == current.seq && read_free(&file, meta.free.as_ref()).is_ok())
+            .map(|meta| meta.seq);
         // Drop slots a crash left past the end. The sync below then makes the rest power-safe,
         // the last commit included.
         if file_bytes > current.end_bytes {
@@ -398,28 +372,6 @@ impl SlotStore {
         })
     }
 
-    /// Holds the current root's tree under `name` until another root is kept under it: a sync
-    /// bookmark. Each name holds a tree of its own.
-    pub fn keep(&mut self, name: &str) -> Result<()> {
-        // An empty store has no tree to keep. Forgetting the name gives the same later changes,
-        // since comparing with nothing kept also reports every key.
-        let Some(root) = self.current.root else {
-            return self.forget(name);
-        };
-        if self.free.kept.iter().any(|kept| kept.name == name && kept.root == root) {
-            return Ok(());
-        }
-        self.transition(|store, next| {
-            store.free.kept.retain(|kept| kept.name != name);
-            store.free.kept.push(Kept {
-                name: name.into(),
-                seq: next.seq,
-                root,
-            });
-            Ok(Vec::new())
-        })
-    }
-
     /// Every key whose value differs between this store's tree (`before`) and `other`'s (`after`), in
     /// key order. Subtrees the two stores share are skipped unread.
     pub fn diff_to(&mut self, other: &mut SlotStore) -> Result<Vec<Difference>> {
@@ -454,58 +406,56 @@ impl SlotStore {
         read_at(&self.file, 0, self.file.len_bytes()?)
     }
 
-    /// The names trees are kept under, in order.
-    pub fn kept_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.free.kept.iter().map(|kept| kept.name.clone()).collect();
-        names.sort();
-        names
+    /// Every node of the tree, by hash. It reads the nodes that have children, about one in thirty.
+    pub fn node_pointers(&mut self) -> Result<HashMap<Hash, Pointer>> {
+        let root = self.current.root;
+        mst::node_pointers(&mut |pointer| self.load_node(&pointer), root)
     }
 
-    /// Lets go of the tree kept under `name`, so its slots can be reused. Nothing is then kept
-    /// under it, as if nothing ever had been.
-    pub fn forget(&mut self, name: &str) -> Result<()> {
-        if !self.free.kept.iter().any(|kept| kept.name == name) {
-            return Ok(());
-        }
-        self.transition(|store, _| {
-            store.free.kept.retain(|kept| kept.name != name);
-            Ok(Vec::new())
-        })
+    /// The node at `pointer` as another copy needs it to compare trees: see `mst::summary`.
+    pub fn summary(&mut self, pointer: &Pointer) -> Result<String> {
+        Ok(mst::summary(&*self.load_node(pointer)?))
     }
 
-    /// Every key whose value differs between the tree kept under `name` (`before`) and the current
-    /// one (`after`): every key, if nothing was kept under it.
-    pub fn changes_since_kept(&mut self, name: &str) -> Result<Vec<Difference>> {
-        let kept = self.free.kept.iter().find(|kept| kept.name == name);
-        let (before, after) = (kept.map(|kept| kept.root), self.current.root);
-        let differences = mst::diff(&mut |_, pointer| self.load_node(&pointer), before, after)?;
-        differences
-            .into_iter()
-            .map(|difference| {
-                Ok(Difference {
-                    key: difference.key,
-                    before: difference.before.map(|value| self.stored_value(&value)).transpose()?,
-                    after: difference.after.map(|value| self.stored_value(&value)).transpose()?,
-                })
-            })
-            .collect()
+    /// Every key whose value differs between this store's tree (`before`) and another copy's
+    /// (`after`), whose root is `remote_root`. `fetched` holds that tree's nodes as the other copy
+    /// sent them, and `local` this tree's nodes by hash, from `node_pointers`: a node of the other
+    /// tree that is not in `fetched` must be in `local`, and is read here. The values of `after` are
+    /// only hashes.
+    pub fn diff_remote(
+        &mut self,
+        local: &HashMap<Hash, Pointer>,
+        remote_root: Option<Hash>,
+        fetched: &HashMap<Hash, Rc<Node>>,
+    ) -> Result<Vec<mst::Difference>> {
+        let before = self.current.root;
+        mst::diff(
+            &mut |side, pointer| match side {
+                mst::Side::Before => self.load_node(&pointer),
+                mst::Side::After => match (fetched.get(&pointer.hash), local.get(&pointer.hash)) {
+                    (Some(node), _) => Ok(node.clone()),
+                    (None, Some(here)) => self.load_node(here),
+                    (None, None) => Err(Error::Invalid(format!(
+                        "node {} of the other copy's tree was neither sent nor held here",
+                        hex(&pointer.hash)
+                    ))),
+                },
+            },
+            before,
+            remote_root.map(mst::elsewhere),
+        )
     }
 
-    /// Reads every slot the current commit reaches, kept trees included, from the file, and checks
-    /// each holds what its pointer names. Other reads check only the slots on their path, and each
+    /// Reads every slot the current commit reaches from the file, and checks each holds what its
+    /// pointer names. Other reads check only the slots on their path, and each
     /// only the first time, so damage elsewhere in the file, or to a slot already read, goes unseen
     /// until something asks for it; this finds it all at once.
     pub fn verify(&self) -> Result<()> {
         if let Some(free) = &self.current.free {
             read_slot(&self.file, free, "F", Check::Contents)?;
         }
-        // Trees share the slots they have in common, so check each once.
-        let mut seen = HashSet::new();
-        let mut stack: Vec<Pointer> = self.free.kept.iter().map(|kept| kept.root).chain(self.current.root).collect();
+        let mut stack: Vec<Pointer> = self.current.root.into_iter().collect();
         while let Some(pointer) = stack.pop() {
-            if !seen.insert(pointer) {
-                continue;
-            }
             let Stored::Node(_, node) = read_slot(&self.file, &pointer, "N", Check::Contents)? else {
                 unreachable!("read_slot checked the kind")
             };
@@ -514,9 +464,7 @@ impl SlotStore {
                 Ref::New(_) => unreachable!("stored nodes point only at stored nodes"),
             }));
             for entry in &node.entries {
-                if let Value::Blob(BlobRef::Stored(blob)) = entry.value
-                    && seen.insert(blob)
-                {
+                if let Value::Blob(BlobRef::Stored(blob)) = entry.value {
                     read_slot(&self.file, &blob, "B", Check::Contents)?;
                 }
             }
@@ -650,7 +598,7 @@ impl SlotStore {
             }
             slots.push(pointer.at);
             let node = self.load_node(&pointer)?;
-            // Only a kept tree can still reach a replaced slot; it is checked again if one does.
+            // Nothing reaches a replaced slot, and what next lands in it has not been checked.
             self.checked.remove(&pointer);
             stack.extend(node.children.iter().flatten().map(|child| match child {
                 Ref::Stored(child) => *child,
@@ -669,16 +617,10 @@ impl SlotStore {
     }
 
     /// Moves to `ready` what neither meta on disk can reach any more.
-    fn release_settled(&mut self, current: &OnDisk) {
-        let on_disk = [Some(current), self.previous.as_ref()];
+    fn release_settled(&mut self, current: u64) {
+        let on_disk = [Some(current), self.previous];
         // Born in commit `born` and replaced in commit `replaced`: in the trees of born to replaced - 1.
-        let in_tree_of = |commit: u64, born: u64, replaced: u64| born <= commit && commit < replaced;
-        let reachable = |born: u64, replaced: u64| {
-            on_disk
-                .iter()
-                .flatten()
-                .any(|meta| in_tree_of(meta.seq, born, replaced) || meta.kept_seqs.iter().any(|kept| in_tree_of(*kept, born, replaced)))
-        };
+        let reachable = |born: u64, replaced: u64| on_disk.iter().flatten().any(|commit| born <= *commit && *commit < replaced);
         let mut still_replaced = Vec::new();
         for Batch { seq, slots } in std::mem::take(&mut self.free.replaced) {
             let (waiting, settled): (Vec<Placed>, Vec<Placed>) = slots.into_iter().partition(|slot| reachable(slot.born_seq, seq));
@@ -692,7 +634,7 @@ impl SlotStore {
         self.free.replaced = still_replaced;
         let mut still_retired = Vec::new();
         for batch in std::mem::take(&mut self.free.retired) {
-            if on_disk.iter().flatten().any(|meta| meta.seq == batch.seq) {
+            if on_disk.iter().flatten().any(|commit| *commit == batch.seq) {
                 still_retired.push(batch); // that meta still points at this free list
                 continue;
             }
@@ -722,12 +664,8 @@ impl SlotStore {
 
     fn try_transition(&mut self, step: impl FnOnce(&mut SlotStore, &mut Meta) -> Result<Vec<Placed>>) -> Result<()> {
         let seq = self.current.seq + 1;
-        // Taken before `step`, which may change what is kept.
-        let current = OnDisk {
-            seq: self.current.seq,
-            kept_seqs: kept_seqs(&self.free.kept),
-        };
-        self.release_settled(&current);
+        let current = self.current.seq;
+        self.release_settled(current);
         let mut next = Meta { seq, ..self.current };
         let replaced = step(self, &mut next)?;
         if !replaced.is_empty() {

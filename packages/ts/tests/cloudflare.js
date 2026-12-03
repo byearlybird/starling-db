@@ -57,7 +57,7 @@ try {
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
   await laptop.sync(exchange);
-  assert.deepEqual(await phone.sync(exchange), [{ collection: "todos", id: "a" }]);
+  assert.deepEqual(await phone.sync(exchange), { changed: [{ collection: "todos", id: "a" }], same: true });
   await laptop.sync(exchange);
 
   await laptop.update("todos", "a", { title: "Buy oat milk" });
@@ -80,15 +80,15 @@ try {
   await phone.sync(exchange);
   const root = await phone.root();
   assert.equal(await phone.count("todos"), 502);
-  assert.deepEqual(await call("user-1", "inspect"), { root, bookmarks: ["laptop", "phone"], count: 502 });
+  assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });
   // Another user's object holds another database.
-  assert.deepEqual(await call("user-2", "inspect"), { bookmarks: [], count: 0 });
+  assert.deepEqual(await call("user-2", "inspect"), { count: 0 });
   console.log("devices sync through a Durable Object: passed");
 
   // The runtime is stopped and started: the object opens the file its storage kept.
   await worker.dispose();
   worker = start();
-  assert.deepEqual(await call("user-1", "inspect"), { root, bookmarks: ["laptop", "phone"], count: 502 });
+  assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });
   await phone.update("todos", "b", { done: true });
   await phone.sync(exchange);
   assert.equal((await call("user-1", "inspect")).root, await phone.root());

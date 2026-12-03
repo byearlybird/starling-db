@@ -27,8 +27,8 @@ cargo run --release --example bench_crud 10000 "$(mktemp -d)"    # timings of ev
 ```
 
 `packages/core/tests/simulation.rs` is a deterministic simulation: three copies of a database on disks held in
-memory, with one seeded random number generator deciding every write, merge, late or repeated
-delivery, disk failure and what a crash loses. Each copy is checked against a model after every
+memory, with one seeded random number generator deciding every write, merge, sync request and
+answer, late or repeated delivery, disk failure and what a crash loses. Each copy is checked against a model after every
 step, must come back from every crash holding a state it acknowledged, and all must converge.
 Last, bytes of each file are damaged, and the file must refuse to be read or read back what it
 held. A failing seed is printed, and replays the same way with `SIM_SEED=<seed>`.
@@ -68,11 +68,27 @@ build the package, serve the repository as above and open
 
 ## Syncing through a server
 
-`db.sync(exchange)` syncs a device with one other copy, such as a server's: it sends the device's
-changes through `exchange`, which resolves to that copy's `answerSync(db, request)`, and merges in
-the answer. Requests and answers are plain JSON. Both sides compare roots: when they differ, as
-after an answer that never arrived, each sends the other every record once more. A record written
-on the device while a request is out goes with the next one.
+`db.sync(exchange)` syncs a device with another copy, such as a server's. Neither remembers the
+other between syncs, and the copy that answers keeps nothing between requests. Each request goes
+through `exchange`, which resolves to the other copy's `answerSync(db, request)`. Requests and
+answers are plain JSON. It resolves to `{ changed, same }`: the records the sync changed on the
+device, and whether the two copies ended with the same records, which they do unless one was
+written to meanwhile.
+
+The two compare the trees their records are held in, from the root down. A node's hash covers
+every record under it, so a node the device also holds is skipped with everything below it. The
+device fetches the summaries of the other nodes a level at a time (keys, and the hashes of values
+and children, never the records), works out exactly which records differ, then fetches the other
+copy's version of each and sends its own.
+
+A sync is one request when nothing changed. When one record changed on each side, it is five to
+seven requests and about 25 KB of JSON in all, from 10,000 records to a million, and only those
+records travel (`cargo run --release --example bench_sync <records> <dir>` measures it). Every
+request and answer stays within 512 KB of JSON; what does not fit goes in the next request, and a
+record larger than that travels alone. A
+device with no records skips the comparing and takes every record a page at a time, and a server
+with none is sent every record the same way. A lost answer, a copy the server has never seen and a copy restored from a backup need no
+repair: sync again.
 
 `starlingdb/cloudflare` runs that copy in a Cloudflare Durable Object, one for each user:
 `durableFile(ctx.storage)` is a database's file kept in the object's SQLite storage, in pages of
@@ -124,13 +140,13 @@ Each layer uses only the ones above it. Paths are within `packages/core`.
 | File | What it does |
 | --- | --- |
 | `src/hash.rs`, `src/text.rs` | The hash the tree is built on, and the escaping of the text it hashes |
-| `src/mst.rs` | Merkle search tree: get, range, put, remove, diff |
+| `src/mst.rs` | Merkle search tree: get, range, put, remove, diff, and the node hashes a sync compares |
 | `src/file.rs` | The one file a store lives in, and the only platform-specific code: a file on disk, an OPFS file, or bytes in memory, each behind the `Storage` trait, which the simulation's disk also implements |
-| `src/slots.rs`, `src/slot_format.rs` | The tree's layout in that file: reusable slots, transactions, the kept roots (`SlotStore`) |
+| `src/slots.rs`, `src/slot_format.rs` | The tree's layout in that file: reusable slots and transactions (`SlotStore`) |
 | `src/records.rs` | A record's encoding and the merge rule (pure) |
 | `src/query.rs` | Filters, ordering and counts (pure) |
 | `src/db.rs` | Collections, writes, queries and merging (`Db`) |
-| `src/sync.rs` | The rules by which one copy syncs with another it always syncs with, and their JSON |
+| `src/sync.rs` | The rules by which one copy syncs with another, by comparing the hashes of their trees' nodes, and their JSON |
 | `src/typed.rs`, `../derive` | The same operations checked against a Rust record type, a layer over `Db`, and its `#[derive(Collection)]` |
 | `src/wasm.rs`, `src/wasm.d.ts` | `Db` as a JavaScript class, in the wasm build only, and its TypeScript types |
 

@@ -18,7 +18,7 @@ export class Copy extends DurableObject {
 
   inspect() {
     this.db.verify();
-    return { root: this.db.root(), bookmarks: this.db.bookmarks(), count: this.db.count("todos") };
+    return { root: this.db.root(), count: this.db.count("todos") };
   }
 
   /**

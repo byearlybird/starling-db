@@ -26,8 +26,8 @@ for (const { id, values } of notDone) console.log(id, values.title);
 import { openInMemory } from "starlingdb";
 
 const phone = await openInMemory<{ todos: Todo }>("phone");
-await phone.merge(await db.changesSinceBookmark("phone"));
-await db.bookmark("phone");
+// The phone asks, and this copy answers each request.
+await phone.sync((request) => db.answerSync(request));
 
 console.log((await phone.root()) === (await db.root())); // true: both hold the same records
 // #endregion

@@ -46,7 +46,6 @@ untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
 (db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
 const total: number = db.count("todos", { where: { done: false }, orderBy: { field: "due" }, offset: 50, limit: 25 });
 const names: string[] = db.collections();
-const bookmarked: string[] = db.bookmarks();
 const writer: string | undefined = db.stamps("todos", "t1")?.title?.device;
 const gone: string[] = db.deletedIds("todos", 25);
 const bytes: Uint8Array = db.toBytes();
@@ -58,7 +57,7 @@ db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 }
 const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", { done: false });
 const byList: Map<string | null | undefined, number> = db.countBy("todos", "listID");
 
-const changed: { collection: string; id: string }[] = db.merge(db.changesSinceBookmark("phone"));
+const changed: { collection: string; id: string }[] = db.merge([{ collection: "todos", id: "t1", record: "deleted" }]);
 
 const title: string | undefined = db.transaction((tx) => {
   tx.update("todos", "t1", { done: true });
@@ -138,11 +137,18 @@ untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { field: "at" } 
 
 export { open, byPriority, byList, title };
 
-// The two halves of asking, and the answer between them.
-const asked = db.askSync(false);
-const synced: "same" | "written" | "differ" = db.finishSync(asked, db.answerSync(asked.request)).synced;
-// @ts-expect-error a request names its device
-db.answerSync({ changes: [], resend: false });
+// The steps of asking, and the answer between them.
+const session = db.askSync();
+const next = db.finishSync(session, db.answerSync(session.request())).next;
+const synced: boolean = next === "same" || (next !== "differ" && next.keys !== undefined);
+db.answerSync({ nodes: "", keys: ["todos/t1"] });
+// @ts-expect-error the budget is fixed
+db.askSync(64 * 1024);
+db.answerSync({ changes: [] });
+// @ts-expect-error a request has no such part
+db.answerSync({ device: "laptop" });
+// @ts-expect-error a session is made by askSync, not by hand
+db.finishSync({ request: () => ({}) }, {});
 
 // @ts-expect-error a file must have all six methods
 new DbClass(({ read: () => 0, write: () => 0 }), "server");

@@ -1,7 +1,7 @@
 // Times the database's everyday operations on small JSON records, as JSON on stdout:
 //   cargo run --release --example bench_crud <records> <dir>
 //
-// Use it to compare two builds. Both must be from the build that named bookmarks, or later.
+// Use it to compare two builds. Both must be from the build that syncs by walking the tree, or later.
 use std::time::Instant;
 
 use serde_json::json;
@@ -92,34 +92,40 @@ fn main() -> Result<()> {
     let sorted_ms = time(&mut || db.begin().query("todos", &sorted).map(drop))?;
     let count_ms = time(&mut || db.begin().count("todos", &filter).map(drop))?;
 
-    // The two merges, each bringing a copy 1,000 changed records.
+    // A merge and a sync, each bringing a copy 1,000 changed records, then a sync with nothing new.
     let mut by_file = open(dir, "crud-by-file", "phone")?;
-    let mut by_changes = open(dir, "crud-by-changes", "tablet")?;
+    let mut by_sync = open(dir, "crud-by-sync", "tablet")?;
     by_file.merge_from(&mut db)?;
-    by_changes.merge(&db.changes_since_bookmark("tablet")?)?;
-    db.bookmark("tablet")?;
+    by_sync.sync_with(|request| db.answer_sync(request))?;
     let mut tx = db.begin();
     for version in 0..SMALL_COMMITS {
         tx.update("todos", &id_of(random_index()), json!({ "title": format!("changed {version}") }))?;
     }
     tx.commit()?;
     let merge_from_ms = time(&mut || by_file.merge_from(&mut db).map(drop))?;
-    let mut changes = Vec::new();
-    let changes_ms = time(&mut || {
-        changes = db.changes_since_bookmark("tablet")?;
-        Ok(())
+    // How many requests the sync takes, and how many bytes of JSON go each way.
+    let (mut requests, mut sent_bytes, mut received_bytes) = (0, 0, 0);
+    let sync_ms = time(&mut || {
+        let synced = by_sync.sync_with(|request| {
+            let reply = db.answer_sync(request)?;
+            requests += 1;
+            sent_bytes += request.to_json().to_string().len();
+            received_bytes += reply.to_json().to_string().len();
+            Ok(reply)
+        });
+        synced.map(drop)
     })?;
-    let merge_ms = time(&mut || by_changes.merge(&changes).map(drop))?;
-    let bookmark_ms = time(&mut || db.bookmark("tablet"))?;
+    let in_sync_ms = time(&mut || by_sync.sync_with(|request| db.answer_sync(request)).map(drop))?;
     assert_eq!(by_file.root(), db.root());
-    assert_eq!(by_changes.root(), db.root());
+    assert_eq!(by_sync.root(), db.root());
 
     println!(
         "{}",
         json!({
             "loadMs": load_ms, "insertMs": insert_ms, "updateMs": update_ms, "deleteMs": delete_ms, "getMs": get_ms,
             "queryMs": query_ms, "sortedMs": sorted_ms, "countMs": count_ms,
-            "mergeFromMs": merge_from_ms, "changesMs": changes_ms, "mergeMs": merge_ms, "bookmarkMs": bookmark_ms,
+            "mergeFromMs": merge_from_ms, "syncMs": sync_ms, "syncRequests": requests,
+            "syncSentBytes": sent_bytes, "syncReceivedBytes": received_bytes, "inSyncMs": in_sync_ms,
         })
     );
     Ok(())

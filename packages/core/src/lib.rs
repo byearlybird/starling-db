@@ -7,7 +7,7 @@
 //! - `records`: what a record is, its encoding, and the rule that merges two copies
 //! - `query`: filters, ordering and counts over records
 //! - `db`: collections of records in a store: writes, queries and merging (`Db`)
-//! - `sync`: the rules by which one copy syncs with another it always syncs with, and their JSON
+//! - `sync`: the rules by which one copy syncs with another, by comparing their trees, and their JSON
 //! - `typed`: the same reads, writes and queries, checked against a Rust record type
 //! - `wasm`: `Db` as a JavaScript class, when built for a browser
 pub mod db;
@@ -28,7 +28,7 @@ pub use db::{Change, Changed, Db, Found, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Field, Record, Stamp, Values};
 pub use slots::{SlotStore, Suspended, Transaction};
-pub use sync::{Asked, SyncReply, SyncRequest, Synced};
+pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncSession, SyncStep, Synced};
 pub use text::Text;
 
 #[derive(Debug)]

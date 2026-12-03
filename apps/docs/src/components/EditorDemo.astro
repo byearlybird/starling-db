@@ -52,13 +52,9 @@
         },
       })),
     ]);
-    // The phone last heard from this copy before the writes below, so has some to be sent.
-    await db.bookmark("desktop");
-    await db.bookmark("phone");
     await db.update("todos", "t-0002", { done: true });
     await db.delete("todos", "t-0003");
     await db.insert("todos", "t-0099", { title: "Merge the phone's changes", list: "work", done: false, due: "2026-12-02", tags: [] });
-    await db.bookmark("desktop");
   }
 
   const element = document.querySelector<HTMLElement>("[data-editor-demo]");

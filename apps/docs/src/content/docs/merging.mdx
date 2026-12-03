@@ -18,7 +18,7 @@ like. The result is the same.
 - **Device name:** the name you give a copy when you open it.
 - **Stamp:** a note stored with each field of a record. It holds a counter and the device name of
   the copy that last wrote the field.
-- **Bookmark:** a named marker that records what a copy has already sent to another copy.
+- **Sync:** an exchange between two copies that leaves both with the same records.
 - **Root:** a short code that sums up everything in a database. Two databases with the same records
   have the same root.
 
@@ -65,38 +65,64 @@ You give each copy a device name when you open it. Follow these rules:
 If two copies use the same name, they still end up with the same records after a merge. But when
 their stamps are equal, you cannot predict which change wins.
 
-## Send changes to another copy
+## Sync with another copy
 
-To bring another copy up to date, follow these steps. The examples send from a laptop to a phone.
+A sync is between two copies. One copy asks and the other answers. Afterwards both hold the same
+records. Follow these steps.
 
-1. **On the laptop, get the changes.** Ask for the changes since the bookmark named for the phone.
-   The first time, you get every record.
-2. **Send the changes.** They are plain data. Send them any way you like.
-3. **On the laptop, set the bookmark.** Do this after the phone has received the changes.
-
-<Tabs syncKey="language">
-  <TabItem label="TypeScript">
-    <Code code={region(ts, "send")} lang="ts" />
-  </TabItem>
-  <TabItem label="Rust">
-    <Code code={region(rust, "send")} lang="rust" />
-  </TabItem>
-</Tabs>
-
-4. **On the phone, merge the changes.** The merge returns the records that it changed. Read those
-   records again to update what the user sees.
+1. **On the copy that asks, call sync.** Give it a function that sends a request to the other copy
+   and returns the answer. A request and an answer are plain JSON. Send them any way you like.
+2. **Update what the user sees.** The sync returns the records that it changed. Read those records
+   again. It also returns whether the two copies now hold the same records. They do, unless one
+   of them was written to during the sync: sync again to send the rest.
 
 <Tabs syncKey="language">
   <TabItem label="TypeScript">
-    <Code code={region(ts, "receive")} lang="ts" />
+    <Code code={region(ts, "sync")} lang="ts" />
   </TabItem>
   <TabItem label="Rust">
-    <Code code={region(rust, "receive")} lang="rust" />
+    <Code code={region(rust, "sync")} lang="rust" />
   </TabItem>
 </Tabs>
 
-5. **Repeat in the other direction,** from the phone to the laptop. The two copies then hold the
-   same records.
+3. **On the copy that answers, answer each request.** Pass the request to the database and send
+   back what it returns. A sync makes one request when nothing changed, and a few more otherwise.
+
+<Tabs syncKey="language">
+  <TabItem label="TypeScript">
+    <Code code={region(ts, "answer")} lang="ts" />
+  </TabItem>
+  <TabItem label="Rust">
+    <Code code={region(rust, "answer")} lang="rust" />
+  </TabItem>
+</Tabs>
+
+A server usually answers and each device asks. Two devices can also sync with each other directly.
+
+### What a sync sends
+
+Neither copy keeps a record of the other. Each sync compares what the two copies hold, from the
+top of the tree the records are stored in:
+
+1. The copy that asks sends a short code that stands for all of its records. If the other copy's
+   code is the same, the two hold the same records, and the sync is over.
+2. Otherwise the copy that asks fetches a summary of each part of the other copy's tree that it
+   does not hold itself, a level at a time: the keys, and short codes for the records. It never
+   fetches a part it holds, or anything below one.
+3. From those summaries it works out exactly which records differ. It fetches the other copy's
+   version of each, and sends its own.
+
+So a sync sends the records that changed, and no others. When one record changed on each side, it
+takes five to seven requests and about 25 KB in all, from 10,000 records to a million.
+
+Every request and every answer stays within 512 KB. What does not fit is asked for in the next
+request. A single record larger than 512 KB travels alone, in a request or answer of its own size.
+
+Two cases skip the comparing. A copy with no records takes every record from the other, 512 KB at
+a time. A copy that finds the other has no records sends all of its own the same way.
+
+Because the copy that answers keeps nothing between requests, a sync that fails partway does no
+harm. Sync again. A new copy, or a copy restored from a backup, syncs in the same way as any other.
 
 ### Merge two open databases in Rust
 
@@ -108,23 +134,12 @@ If your Rust program has both databases open, you can merge them directly.
 
 Compare the roots of the two copies. If the roots are equal, the copies hold the same records.
 
-If the roots differ after you have sent changes in both directions, some changes were lost on the
-way. To fix this, remove the bookmark. The next time you ask for changes, you get every record.
-
-<Tabs syncKey="language">
-  <TabItem label="TypeScript">
-    <Code code={region(ts, "resend")} lang="ts" />
-  </TabItem>
-  <TabItem label="Rust">
-    <Code code={region(rust, "resend")} lang="rust" />
-  </TabItem>
-</Tabs>
-
-Also remove a bookmark when you stop sending to a copy. A bookmark uses space in the file.
+After a sync, the roots are equal unless one copy was written to during the sync. Those writes go
+with the next sync.
 
 ## Limits
 
-- **StarlingDB does not send data.** Your app sends the changes between devices.
+- **StarlingDB does not send data.** Your app sends each request and answer between devices.
 - **Deleted records are never fully removed.** The ID of a deleted record stays in the file.
 - **Tabs are not told about writes.** Tabs share one database, but a tab must read again to see
   what another tab wrote.

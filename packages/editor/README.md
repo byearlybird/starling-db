@@ -1,6 +1,6 @@
 # starlingdb-editor
 
-An editor for a starlingdb database, or a file opened from disk: collections, bookmarks, and one
+An editor for a starlingdb database, or a file opened from disk: collections, and one
 collection's records as documents, filtered and sorted with the API's `where` and `orderBy`, and
 edited, added and deleted in place, with another copy merged in. Styled with
 Starling Mono, whose tokens and stylesheet the page must load.

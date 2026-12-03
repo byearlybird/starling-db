@@ -1,7 +1,7 @@
 // Deterministic simulation. Three copies of a database run on disks held in memory. One seeded
 // random number generator decides everything that happens: which copy writes what, which copy
-// merges with which, which bookmarks move or are forgotten, which changes arrive late or twice,
-// and when a disk fails and what it loses. Nothing reads a clock, a real file or a thread. So a
+// merges with which, which copy asks which to sync, which requests and answers arrive late or
+// twice, and when a disk fails and what it loses. Nothing reads a clock, a real file or a thread. So a
 // seed that fails fails the same way every time:
 //
 //   SIM_SEED=1234 cargo test --release --test simulation -- --nocapture    # replay one seed, with a trace
@@ -11,7 +11,7 @@
 // written out again. After every step, the database must answer as its model does. Two copies
 // must have the same root hash exactly when their models hold the same records. After a crash, a
 // database must come back holding a state it acknowledged. That state must be no older than the
-// last one a later sync made durable. At the end, every copy merges with every other, and all
+// last one a later sync made durable. At the end, every copy syncs with every other, and all
 // must hold the same records. Last, the test damages bytes of each file. A damaged file must
 // either say so or read back what it held.
 // Native only: the browser build has tests/web.rs.
@@ -23,7 +23,10 @@ use std::rc::Rc;
 
 use serde_json::{Value as Json, json};
 use starlingdb::file::{File, Storage};
-use starlingdb::{Change, Changed, Db, Error, Field, Found, Query, Record, Stamp, State, Values};
+use starlingdb::{
+    Change, Changed, Db, Error, Field, Found, MIN_SYNC_BUDGET_BYTES, Query, Record, Stamp, State, SyncReply, SyncRequest, SyncSession,
+    SyncStep, Values,
+};
 
 /// SplitMix64: small, and good enough to pick what happens next.
 struct Rng(u64);
@@ -177,8 +180,6 @@ type Records = BTreeMap<Key, Record>;
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Model {
     records: Records,
-    /// The records as of each bookmark, by its name: the device it is kept for.
-    bookmarks: BTreeMap<String, Records>,
 }
 
 const DEVICES: [&str; 3] = ["laptop", "phone", "tablet"];
@@ -233,20 +234,14 @@ fn state_of(records: &Records, key: &Key) -> State {
     }
 }
 
-/// Every record, for a bookmark that was never set.
-fn changes_since_bookmark(model: &Model, name: &str) -> Vec<Change> {
-    let bookmark = model.bookmarks.get(name);
-    let changed = model
-        .records
-        .iter()
-        .filter(|(key, record)| bookmark.and_then(|bookmark| bookmark.get(*key)) != Some(*record));
-    changed
-        .map(|((collection, id), record)| Change {
-            collection: collection.clone(),
-            id: id.clone(),
-            record: record.clone(),
-        })
-        .collect()
+/// Every record as another store needs it to merge, in key order.
+fn changes_of(records: &Records) -> Vec<Change> {
+    let change = |((collection, id), record): (&Key, &Record)| Change {
+        collection: collection.clone(),
+        id: id.clone(),
+        record: record.clone(),
+    };
+    records.iter().map(change).collect()
 }
 
 const COLLECTIONS: [&str; 2] = ["lists", "todos"];
@@ -257,16 +252,15 @@ fn id_name(number: usize) -> String {
 
 /// Whether the database answers as the model does, through everything it can be asked.
 fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
-    for name in DEVICES {
-        let changes = db.changes_since_bookmark(name).map_err(|error| error.to_string())?;
-        let expected = changes_since_bookmark(model, name);
-        if changes != expected {
-            let differing = changes.iter().zip(&expected).find(|(change, expected)| change != expected);
-            return Err(match differing {
-                Some((change, expected)) => format!("since the bookmark {name} it changed {change:?}, expected {expected:?}"),
-                None => format!("{} changes since the bookmark {name}, expected {}", changes.len(), expected.len()),
-            });
-        }
+    // Every record, stamps and all.
+    let changes = db.changes().map_err(|error| error.to_string())?;
+    let expected = changes_of(&model.records);
+    if changes != expected {
+        let differing = changes.iter().zip(&expected).find(|(change, expected)| change != expected);
+        return Err(match differing {
+            Some((change, expected)) => format!("it holds {change:?}, expected {expected:?}"),
+            None => format!("it holds {} records, expected {}", changes.len(), expected.len()),
+        });
     }
     let mut tx = db.begin();
     for collection in COLLECTIONS {
@@ -300,22 +294,17 @@ fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Every record a database holds, stamps and all, read by merging it into an empty one.
-///
-/// `check` sees stamps only on records changed since the bookmark, so it cannot tell two states
-/// apart when a field was rewritten with the value it had and the bookmark then moved.
+/// Every record a database holds, stamps and all.
 fn all_records(db: &mut Db) -> starlingdb::Result<Records> {
-    let mut copy = open(&Rc::new(RefCell::new(Disk::default())), "copy")?;
-    copy.merge_from(db)?;
-    let changes = copy.changes_since_bookmark("never set")?;
+    let changes = db.changes()?;
     Ok(changes
         .into_iter()
         .map(|change| ((change.collection, change.id), change.record))
         .collect())
 }
 
-/// Every record, the changes since each bookmark, and each collection's live records as a query finds them.
-type Snapshot = (Records, Vec<Vec<Change>>, Vec<Vec<Found>>);
+/// Every record, and each collection's live records as a query finds them.
+type Snapshot = (Records, Vec<Vec<Found>>);
 
 fn snapshot_of(model: &Model) -> Snapshot {
     let live = |collection: &str| -> Vec<Found> {
@@ -330,22 +319,17 @@ fn snapshot_of(model: &Model) -> Snapshot {
             })
             .collect()
     };
-    let changes = DEVICES.map(|name| changes_since_bookmark(model, name)).to_vec();
-    (model.records.clone(), changes, COLLECTIONS.map(live).to_vec())
+    (model.records.clone(), COLLECTIONS.map(live).to_vec())
 }
 
 fn read_snapshot(db: &mut Db) -> starlingdb::Result<Snapshot> {
     let records = all_records(db)?;
-    let mut changes = Vec::new();
-    for name in DEVICES {
-        changes.push(db.changes_since_bookmark(name)?);
-    }
     let mut tx = db.begin();
     let mut live = Vec::new();
     for collection in COLLECTIONS {
         live.push(tx.query(collection, &Query::default())?);
     }
-    Ok((records, changes, live))
+    Ok((records, live))
 }
 
 /// Changes some bytes of a file, as a failing drive might, and says what it did.
@@ -444,11 +428,46 @@ impl Replica {
     }
 }
 
+/// One half of a sync between two replicas, on its way. Each names the sync it belongs to and its
+/// step there, as an app pairs each answer with the request it awaits.
+#[derive(Clone)]
+enum Message {
+    /// A request from replica `asker` for replica `answerer`.
+    Request {
+        asker: usize,
+        answerer: usize,
+        sync: u64,
+        step: u64,
+        request: SyncRequest,
+    },
+    /// The answer on its way back.
+    Reply {
+        asker: usize,
+        answerer: usize,
+        sync: u64,
+        step: u64,
+        reply: SyncReply,
+    },
+}
+
+/// A sync replica `asker` is in the middle of, with `answerer`: which one, and which step it waits on.
+struct Syncing {
+    asker: usize,
+    answerer: usize,
+    sync: u64,
+    step: u64,
+    session: SyncSession,
+}
+
 struct World {
     rng: Rng,
     replicas: Vec<Replica>,
-    /// Changes on their way: who to, and what.
-    network: Vec<(usize, Vec<Change>)>,
+    /// Requests and answers on their way.
+    network: Vec<Message>,
+    /// The syncs under way. An answer to any other, or to an earlier step, is one the asker has
+    /// given up waiting for, and it drops it.
+    syncing: Vec<Syncing>,
+    syncs_begun: u64,
     id_count: usize,
     trace: bool,
 }
@@ -641,45 +660,136 @@ fn merge_from(world: &mut World, r: usize, from: usize) {
     settle(world, r, result, next);
 }
 
-/// Replica `r` sends replica `to` its changes since the bookmark it keeps for it, and moves that bookmark.
-fn send(world: &mut World, r: usize, to: usize) {
-    let name = world.replicas[to].device.clone();
-    let changes = world.replicas[r].db().changes_since_bookmark(&name).unwrap();
-    world.network.push((to, changes));
-    let mut next = world.replicas[r].model().clone();
-    next.bookmarks.insert(name.clone(), next.records.clone());
-    let result = world.replicas[r].db().bookmark(&name);
-    settle(world, r, result, next);
+/// Replica `r` asks replica `to` to sync: its first request sets out. A small budget, so that
+/// syncs take several steps, and answers arrive out of order between them.
+fn ask(world: &mut World, r: usize, to: usize) {
+    let session = world.replicas[r].db().ask_sync_within(MIN_SYNC_BUDGET_BYTES).unwrap();
+    world.syncs_begun += 1;
+    let sync = world.syncs_begun;
+    world.network.push(Message::Request {
+        asker: r,
+        answerer: to,
+        sync,
+        step: 0,
+        request: session.request().clone(),
+    });
+    // A replica asking the same one again gives up on the sync before.
+    world.syncing.retain(|syncing| (syncing.asker, syncing.answerer) != (r, to));
+    world.syncing.push(Syncing {
+        asker: r,
+        answerer: to,
+        sync,
+        step: 0,
+        session,
+    });
 }
 
-/// Replica `r` forgets the bookmark it keeps for replica `of`: its next changes for it are every record.
-fn forget(world: &mut World, r: usize, of: usize) {
-    let name = world.replicas[of].device.clone();
-    let mut next = world.replicas[r].model().clone();
-    next.bookmarks.remove(&name);
-    let result = world.replicas[r].db().forget_bookmark(&name);
-    settle(world, r, result, next);
+/// What `changes` make of `records` when merged in.
+fn with_changes(model: &Model, changes: &[Change]) -> Model {
+    let mut next = model.clone();
+    for change in changes {
+        merge_into(&mut next.records, &(change.collection.clone(), change.id.clone()), &change.record);
+    }
+    next
 }
 
-/// Some changes arrive, in no particular order, and now and then stay behind to arrive again.
+/// A request or an answer arrives, in no particular order, and now and then stays behind to arrive
+/// again. Whatever it sets off goes onto the network in turn. Returns the replica it reached.
 fn deliver(world: &mut World) -> Option<usize> {
     if world.network.is_empty() {
         return None;
     }
     let index = world.rng.below(world.network.len());
-    let (to, changes) = if world.rng.chance(25) {
+    let message = if world.rng.chance(25) {
         world.network[index].clone()
     } else {
         world.network.swap_remove(index)
     };
-    let mut next = world.replicas[to].model().clone();
-    for change in &changes {
-        merge_into(&mut next.records, &(change.collection.clone(), change.id.clone()), &change.record);
+    match message {
+        Message::Request {
+            asker,
+            answerer,
+            sync,
+            step,
+            request,
+        } => {
+            // What the request brings is merged in; the rest is only read.
+            let next = with_changes(world.replicas[answerer].model(), &request.changes);
+            let size_before = world.replicas[answerer].db().size_bytes().unwrap();
+            let answer = world.replicas[answerer].db().answer_sync_within(&request, MIN_SYNC_BUDGET_BYTES);
+            if request.changes.is_empty() && answer.is_ok() {
+                let size = world.replicas[answerer].db().size_bytes().unwrap();
+                assert_eq!(size, size_before, "answering a request without records wrote to the file");
+            }
+            let (result, reply) = match answer {
+                Ok(reply) => (Ok(()), Some(reply)),
+                Err(error) => (Err(error), None),
+            };
+            settle(world, answerer, result, next);
+            if let Some(reply) = reply {
+                world.network.push(Message::Reply {
+                    asker,
+                    answerer,
+                    sync,
+                    step,
+                    reply,
+                });
+            }
+            Some(answerer)
+        }
+        Message::Reply {
+            asker,
+            answerer,
+            sync,
+            step,
+            reply,
+        } => {
+            let awaited = |syncing: &Syncing| syncing.sync == sync && syncing.step == step;
+            let Some(index) = world.syncing.iter().position(awaited) else {
+                return None; // late, or twice: the asker no longer waits for it
+            };
+            let mut syncing = world.syncing.swap_remove(index);
+            let next = with_changes(world.replicas[asker].model(), &reply.changes);
+            let (result, step) = match world.replicas[asker].db().finish_sync(&mut syncing.session, &reply) {
+                Ok((changed, step)) => (Ok(changed), Some(step)),
+                Err(error) => (Err(error), None),
+            };
+            let result = check_changed(world, asker, result, &next);
+            settle(world, asker, result, next);
+            if step == Some(SyncStep::Send) {
+                syncing.step += 1;
+                world.network.push(Message::Request {
+                    asker,
+                    answerer,
+                    sync,
+                    step: syncing.step,
+                    request: syncing.session.request().clone(),
+                });
+                world.syncing.push(syncing);
+            }
+            Some(asker)
+        }
     }
-    let result = world.replicas[to].db().merge(&changes);
-    let result = check_changed(world, to, result, &next);
-    settle(world, to, result, next);
-    Some(to)
+}
+
+/// Replicas `r` and `other` sync, with nothing lost or late between them. Each ends holding what
+/// both held.
+fn sync(world: &mut World, r: usize, other: usize) {
+    let next = with_changes(world.replicas[r].model(), &changes_of(&world.replicas[other].model().records));
+    let next_other = with_changes(world.replicas[other].model(), &changes_of(&world.replicas[r].model().records));
+    assert!(next == next_other, "the model's merge is not the same both ways");
+    let mut answering = world.replicas[other].db.take().expect("open");
+    let result = world.replicas[r].db().sync_with(|request| answering.answer_sync(request));
+    let result = result.map(|synced| {
+        assert!(synced.same, "replicas {r} and {other} synced with no write between, and differ");
+        synced.changed
+    });
+    world.replicas[other].db = Some(answering);
+    let result = check_changed(world, r, result, &next);
+    settle(world, r, result, next);
+    settle(world, other, Ok(()), next_other);
+    let roots = [r, other].map(|replica| world.replicas[replica].db().root());
+    assert_eq!(roots[0], roots[1], "replicas {r} and {other} differ after syncing");
 }
 
 /// The databases `written` answer as their models, and root hashes are equal exactly when records are.
@@ -728,6 +838,8 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
         rng,
         replicas,
         network: Vec::new(),
+        syncing: Vec::new(),
+        syncs_begun: 0,
         id_count,
         trace,
     };
@@ -749,18 +861,14 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
                 merge_from(&mut world, r, other);
                 format!("{device} merges from {}", world.replicas[other].device)
             }
-            62..72 => {
-                send(&mut world, r, other);
-                format!("{device} sends {} its changes", world.replicas[other].device)
+            62..70 => {
+                ask(&mut world, r, other);
+                format!("{device} asks {} to sync", world.replicas[other].device)
             }
-            72..74 => {
-                forget(&mut world, r, other);
-                format!("{device} forgets its bookmark for {}", world.replicas[other].device)
-            }
-            74..90 => match deliver(&mut world) {
+            70..90 => match deliver(&mut world) {
                 Some(to) => {
                     written = to;
-                    format!("changes reach {}", world.replicas[to].device)
+                    format!("a request or an answer reaches {}", world.replicas[to].device)
                 }
                 None => "nothing to deliver".into(),
             },
@@ -787,14 +895,14 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
         check_world(&mut world, [written]);
     }
 
-    // Quiet at the end: no more failures, everyone merges with everyone, and all hold the same.
+    // Quiet at the end: no more failures, everyone syncs with everyone, and all hold the same.
     for replica in &mut world.replicas {
         replica.disk.borrow_mut().fails_in = None;
     }
     for _ in 0..2 {
         for r in 0..world.replicas.len() {
-            for from in (0..world.replicas.len()).filter(|from| *from != r) {
-                merge_from(&mut world, r, from);
+            for other in (0..world.replicas.len()).filter(|other| *other != r) {
+                sync(&mut world, r, other);
             }
         }
     }

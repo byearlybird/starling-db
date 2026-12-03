@@ -424,81 +424,30 @@ fn stores_converge_whatever_order_they_merge_in() {
 }
 
 #[test]
-fn changes_since_the_bookmark_bring_another_store_up_to_date() {
+fn every_record_as_changes_brings_another_store_up_to_date() {
     let (mut laptop, mut phone) = (open("changes-laptop", "laptop"), open("changes-phone", "phone"));
     let mut tx = laptop.begin();
-    for i in 0..200 {
-        tx.insert("todos", &format!("t{i:03}"), json!({ "title": format!("todo {i}"), "done": false }))
+    for i in 0..2000 {
+        tx.insert("todos", &format!("t{i:04}"), json!({ "title": format!("todo {i}"), "done": false }))
             .unwrap();
     }
-    tx.commit().unwrap();
-    // With no bookmark, the changes are every record.
-    let all = laptop.changes_since_bookmark("phone").unwrap();
-    assert_eq!(all.len(), 200);
-    phone.merge(&all).unwrap();
-    assert_eq!(phone.root(), laptop.root());
-    laptop.bookmark("phone").unwrap();
-    assert_eq!(laptop.changes_since_bookmark("phone").unwrap(), []);
-
-    let mut tx = laptop.begin();
-    tx.update("todos", "t007", json!({ "done": true })).unwrap();
-    tx.delete("todos", "t100").unwrap();
     tx.insert("notes", "n1", json!({ "body": "new" })).unwrap();
+    tx.delete("todos", "t1000").unwrap();
     tx.commit().unwrap();
-    let changes = laptop.changes_since_bookmark("phone").unwrap();
-    let changed: Vec<String> = changes
-        .iter()
-        .map(|change| format!("{}/{}", change.collection, change.id))
-        .collect();
-    assert_eq!(changed, ["notes/n1", "todos/t007", "todos/t100"]);
+    // Every record, deleted ones too, in key order.
+    let all = laptop.changes();
+    let all = all.unwrap();
+    assert_eq!(all.len(), 2001);
+    let names: Vec<String> = all.iter().map(|change| format!("{}/{}", change.collection, change.id)).collect();
+    assert!(names.is_sorted());
+    assert_eq!(names[0], "notes/n1");
 
     // Applied twice and out of order, the result is the same.
-    let reversed: Vec<_> = changes.iter().rev().cloned().collect();
+    let reversed: Vec<_> = all.iter().rev().cloned().collect();
     phone.merge(&reversed).unwrap();
-    phone.merge(&changes).unwrap();
-    assert_eq!(phone.root(), laptop.root());
-}
-
-#[test]
-fn a_copy_that_lost_what_it_was_sent_is_sent_everything_again() {
-    let mut laptop = open("resend-laptop", "laptop");
-    let (mut phone, mut tablet) = (open("resend-phone", "phone"), open("resend-tablet", "tablet"));
-    let mut tx = laptop.begin();
-    for i in 0..50 {
-        tx.insert("todos", &format!("t{i:02}"), json!({ "title": format!("todo {i}") }))
-            .unwrap();
-    }
-    tx.commit().unwrap();
-    // A bookmark for each copy the laptop sends to: the tablet is sent to later, and misses nothing.
-    phone.merge(&laptop.changes_since_bookmark("phone").unwrap()).unwrap();
-    laptop.bookmark("phone").unwrap();
-    let mut tx = laptop.begin();
-    tx.insert("todos", "late", json!({ "title": "after the phone was sent to" }))
-        .unwrap();
-    tx.commit().unwrap();
-    tablet.merge(&laptop.changes_since_bookmark("tablet").unwrap()).unwrap();
-    laptop.bookmark("tablet").unwrap();
-    assert_eq!(tablet.root(), laptop.root());
-    assert_eq!(laptop.changes_since_bookmark("phone").unwrap().len(), 1);
-    assert_eq!(laptop.changes_since_bookmark("tablet").unwrap(), []);
-
-    // The phone is replaced by an empty one. The laptop's bookmark still says it holds 50 records.
-    let mut phone = open("resend-phone-again", "phone");
-    phone.merge(&laptop.changes_since_bookmark("phone").unwrap()).unwrap();
-    laptop.bookmark("phone").unwrap();
-    // Their roots tell them apart, and forgetting the bookmark sends everything.
-    assert_ne!(phone.root(), laptop.root());
-    laptop.forget_bookmark("phone").unwrap();
-    let all = laptop.changes_since_bookmark("phone").unwrap();
-    assert_eq!(all.len(), 51);
     phone.merge(&all).unwrap();
-    laptop.bookmark("phone").unwrap();
     assert_eq!(phone.root(), laptop.root());
-    assert_eq!(
-        laptop.changes_since_bookmark("tablet").unwrap(),
-        [],
-        "the tablet's bookmark is as it was"
-    );
+    assert_eq!(phone.changes().unwrap(), all);
 }
 
 #[test]
@@ -516,7 +465,6 @@ fn a_merge_reports_the_records_it_changed() {
     assert_eq!(names(phone.merge_from(&mut laptop).unwrap()), ["notes/n1", "todos/t1", "todos/t2"]);
     assert_eq!(names(phone.merge_from(&mut laptop).unwrap()), [] as [&str; 0]);
 
-    laptop.bookmark("phone").unwrap();
     let mut tx = laptop.begin();
     tx.update("todos", "t1", json!({ "done": true })).unwrap();
     tx.delete("todos", "t2").unwrap();
@@ -526,7 +474,7 @@ fn a_merge_reports_the_records_it_changed() {
     tx.commit().unwrap();
 
     // The phone's own edit is not something the merge changed, and a change sent twice counts once.
-    let mut changes = laptop.changes_since_bookmark("phone").unwrap();
+    let mut changes = laptop.changes().unwrap();
     changes.extend(changes.clone());
     assert_eq!(names(phone.merge(&changes).unwrap()), ["todos/t1", "todos/t2"]);
     assert_eq!(names(phone.merge(&changes).unwrap()), [] as [&str; 0]);
@@ -636,23 +584,6 @@ fn collections_are_listed_by_name_whatever_they_hold() {
 }
 
 #[test]
-fn bookmarks_are_listed_until_forgotten() {
-    let mut db = Db::in_memory("laptop").unwrap();
-    assert_eq!(db.bookmarks(), Vec::<String>::new());
-    let mut tx = db.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk" })).unwrap();
-    tx.commit().unwrap();
-
-    db.bookmark("phone").unwrap();
-    db.bookmark("desktop").unwrap();
-    db.bookmark("phone").unwrap();
-    assert_eq!(db.bookmarks(), ["desktop", "phone"]);
-
-    db.forget_bookmark("phone").unwrap();
-    assert_eq!(db.bookmarks(), ["desktop"]);
-}
-
-#[test]
 fn stamps_say_which_write_each_field_holds() {
     let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
     let mut tx = laptop.begin();
@@ -704,13 +635,11 @@ fn a_database_opens_from_another_ones_bytes() {
             .unwrap();
     }
     tx.commit().unwrap();
-    db.bookmark("phone").unwrap();
 
     let bytes = db.to_bytes().unwrap();
     assert_eq!(db.size_bytes().unwrap(), bytes.len() as u64);
     let mut copy = Db::from_bytes(bytes, "editor").unwrap();
     assert_eq!(copy.root(), db.root());
-    assert_eq!(copy.bookmarks(), ["phone"]);
     copy.verify().unwrap();
 
     // The copy is its own database: writing to it leaves the source as it was.

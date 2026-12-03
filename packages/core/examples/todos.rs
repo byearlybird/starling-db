@@ -1,4 +1,4 @@
-// The API in one sitting: two devices write, query and merge. Run with `cargo run --example todos`.
+// The API in one sitting: two devices write, query, merge and sync. Run with `cargo run --example todos`.
 use serde_json::json;
 use starlingdb::{Db, Filter, Query, Result, State};
 
@@ -86,18 +86,18 @@ fn main() -> Result<()> {
     assert_eq!(tx.state("todos", "t3")?, State::Deleted); // the deletion won
     drop(tx);
 
-    // ---- merging without the other file: a bookmark, and the records changed since it ----
-    laptop.bookmark("phone")?;
+    // ---- syncing without the other file: requests and answers, to send however you like ----
     let mut tx = laptop.begin();
     tx.update("todos", "t4", json!({ "done": true }))?;
     tx.commit()?;
 
-    let changes = laptop.changes_since_bookmark("phone")?; // send these however you like
+    // The phone asks and the laptop answers. Each request and answer is plain data with a JSON
+    // form, so the two can be on different machines.
+    let synced = phone.sync_with(|request| laptop.answer_sync(request))?;
     println!(
-        "changed since the bookmark: {:?}",
-        changes.iter().map(|change| &change.id).collect::<Vec<_>>()
+        "the sync changed: {:?}",
+        synced.changed.iter().map(|record| &record.id).collect::<Vec<_>>()
     );
-    phone.merge(&changes)?;
     assert_eq!(phone.root(), laptop.root());
 
     laptop.close()?;

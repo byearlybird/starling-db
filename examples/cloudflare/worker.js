@@ -14,7 +14,7 @@ export class UserDb extends DurableObject {
   // `Db` is synchronous, so nothing comes between a request's merge and its answer.
   db = new Db(durableFile(this.ctx.storage), "server");
 
-  /** One round of sync with one device: `request` is what its `db.sync` sent. */
+  /** One request of a device's sync: `request` is what its `db.sync` sent. */
   sync(request) {
     return answerSync(this.db, request);
   }
@@ -23,8 +23,7 @@ export class UserDb extends DurableObject {
 export default {
   async fetch(request, env) {
     // POST /sync/<user>. Here the user is whoever the path names, which lets anyone read and write
-    // anyone's data: a real server takes the user from a session or a token it has checked, and
-    // the device's name from what it knows of that user's devices.
+    // anyone's data: a real server takes the user from a session or a token it has checked.
     const [, action, user] = new URL(request.url).pathname.split("/");
     if (action !== "sync" || !user || request.method !== "POST") return new Response("not found", { status: 404 });
     const copy = env.USER_DB.get(env.USER_DB.idFromName(user));

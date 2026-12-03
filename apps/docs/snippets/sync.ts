@@ -1,10 +1,8 @@
 // The TypeScript code of the Merging and Files pages, type-checked by `bun run --filter docs check`.
 import { open, openInMemory } from "starlingdb";
-import type { SharedDb } from "starlingdb";
-import type { Change } from "starlingdb/wasm";
+import type { SharedDb, SyncReply, SyncRequest } from "starlingdb";
 
 type Todo = { title: string; done: boolean };
-declare function send(changes: Change[]): Promise<void>;
 declare function refresh(collection: string, id: string): void;
 
 // #region opens
@@ -16,26 +14,22 @@ const db = await open<{ todos: Todo }>("app.starling", "laptop");
 const scratch = await openInMemory<{ todos: Todo }>("laptop");
 // #endregion
 
-// #region send
-// On the laptop: get the changes the phone has not received yet.
-const changes = await db.changesSinceBookmark("phone");
-await send(changes); // plain JSON: send it any way you like
-await db.bookmark("phone"); // after the phone has received them
+// #region sync
+// On the copy that asks. The function sends each request and resolves to its answer.
+// The sync returns the records it changed here: update what the user sees.
+// `same` is false if either copy was written to meanwhile: sync again to send the rest.
+const { changed, same } = await db.sync(async (request) => {
+  const response = await fetch("https://example.com/sync", { method: "POST", body: JSON.stringify(request) });
+  if (!response.ok) throw new Error(`sync failed: ${response.status}`);
+  return response.json();
+});
+for (const { collection, id } of changed) refresh(collection, id);
 // #endregion
 
-// #region receive
-// On the phone: merge the changes, then update what the user sees.
-async function receive(phone: SharedDb<{ todos: Todo }>, changes: Change[]) {
-  const changed = await phone.merge(changes);
-  for (const { collection, id } of changed) refresh(collection, id);
-}
-// #endregion
-
-// #region resend
-async function sendEverything(theirRoot: string | undefined) {
-  if ((await db.root()) === theirRoot) return; // both hold the same records
-  await db.forgetBookmark("phone");
-  await send(await db.changesSinceBookmark("phone")); // now every record
+// #region answer
+// On the copy that answers: pass it each request that arrives, and send back what it returns.
+async function answer(other: SharedDb<{ todos: Todo }>, request: SyncRequest): Promise<SyncReply> {
+  return other.answerSync(request);
 }
 // #endregion
 
@@ -49,4 +43,4 @@ await db.verify(); // rejects with the location of the damage, if there is any
 await db.close();
 // #endregion
 
-export { scratch, receive, sendEverything, copy };
+export { scratch, answer, copy, same };
