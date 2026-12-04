@@ -37,6 +37,7 @@ export { answerSync } from "./sync.js";
 export { generateSecret, sealed } from "./sealed.js";
 export type { SealedDb } from "./sealed.js";
 export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
+export type { Change, Changed, Collections, Found, Query, Stamp, State, Tx, Where, Write } from "./starlingdb.js";
 
 /** `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does. */
 export type SharedDb<Schema extends Collections<Schema> = Untyped> = {

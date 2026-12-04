@@ -39,6 +39,18 @@
         "typescript": "^5",
       },
     },
+    "packages/worker": {
+      "name": "starlingdb-worker",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "latest",
+        "starlingdb": "workspace:*",
+        "typescript": "^5",
+      },
+      "peerDependencies": {
+        "starlingdb": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@astrojs/compiler-binding": ["@astrojs/compiler-binding@0.5.3", "", { "optionalDependencies": { "@astrojs/compiler-binding-android-arm64": "0.5.3", "@astrojs/compiler-binding-darwin-arm64": "0.5.3", "@astrojs/compiler-binding-darwin-x64": "0.5.3", "@astrojs/compiler-binding-linux-arm64-gnu": "0.5.3", "@astrojs/compiler-binding-linux-arm64-musl": "0.5.3", "@astrojs/compiler-binding-linux-x64-gnu": "0.5.3", "@astrojs/compiler-binding-linux-x64-musl": "0.5.3", "@astrojs/compiler-binding-wasm32-wasi": "0.5.3", "@astrojs/compiler-binding-win32-arm64-msvc": "0.5.3", "@astrojs/compiler-binding-win32-x64-msvc": "0.5.3" } }, "sha512-fHG6eWKvnSlV11dUMZSi4AynOGjVbNBgZZc704Hi9DW8WeKtbsS7fJQT3omz1Nba+5mccLQQGAWOQ65cnuNLtg=="],
@@ -694,6 +706,8 @@
     "starlingdb": ["starlingdb@workspace:packages/ts"],
 
     "starlingdb-editor": ["starlingdb-editor@workspace:packages/editor"],
+
+    "starlingdb-worker": ["starlingdb-worker@workspace:packages/worker"],
 
     "std-env": ["std-env@4.3.0", "", {}, "sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag=="],
 

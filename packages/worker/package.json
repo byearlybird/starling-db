@@ -1,0 +1,35 @@
+{
+  "name": "starlingdb-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runs starlingdb in a web worker for you: define a database once, call it from the page",
+  "license": "MPL-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./serve": {
+      "types": "./dist/serve.d.ts",
+      "default": "./dist/serve.js"
+    },
+    "./memory": {
+      "types": "./dist/memory.d.ts",
+      "default": "./dist/memory.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom --allowImportingTsExtensions --types bun tests/worker.test.ts && bun test"
+  },
+  "peerDependencies": {
+    "starlingdb": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "starlingdb": "workspace:*",
+    "typescript": "^5"
+  }
+}
