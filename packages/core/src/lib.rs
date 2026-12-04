@@ -40,13 +40,16 @@ pub enum Error {
     Unusable(String),
     /// The caller asked for something the store cannot do.
     Invalid(String),
+    /// The file is open elsewhere, by this process or another. Nothing is wrong with it: opening
+    /// it again once the other has closed it works.
+    Busy(String),
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Error::Io(error) => write!(f, "{error}"),
-            Error::Damaged(message) | Error::Unusable(message) | Error::Invalid(message) => f.write_str(message),
+            Error::Damaged(message) | Error::Unusable(message) | Error::Invalid(message) | Error::Busy(message) => f.write_str(message),
         }
     }
 }

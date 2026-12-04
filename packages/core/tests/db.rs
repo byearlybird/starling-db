@@ -328,7 +328,8 @@ fn records_survive_reopening() {
 fn a_file_opens_once_at_a_time() {
     let path = temp_path("lock");
     let db = Db::open(&path, "laptop").unwrap();
-    assert!(matches!(Db::open(&path, "laptop"), Err(Error::Invalid(_))));
+    // Its own kind of error, so a caller can tell a file to wait for from one it cannot use.
+    assert!(matches!(Db::open(&path, "laptop"), Err(Error::Busy(_))));
     db.close().unwrap();
     Db::open(&path, "laptop").unwrap();
 }

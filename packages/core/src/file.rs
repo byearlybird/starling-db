@@ -123,9 +123,9 @@ mod native {
 
     impl File {
         /// Opens the file at `path`, creating it empty if there is none, and locks it until it is
-        /// dropped: a second open, from this process or another, is refused rather than left to
-        /// write over this one's commits. The lock is advisory, so it holds off only other opens
-        /// through this library.
+        /// dropped: a second open, from this process or another, is refused as `Error::Busy` rather
+        /// than left to write over this one's commits. The lock is advisory, so it holds off only
+        /// other opens through this library.
         pub fn open(path: impl AsRef<Path>) -> Result<File> {
             let path = path.as_ref();
             let file = std::fs::OpenOptions::new()
@@ -137,7 +137,7 @@ mod native {
             match file.try_lock() {
                 Ok(()) => {}
                 Err(TryLockError::WouldBlock) => {
-                    return Err(Error::Invalid(format!(
+                    return Err(Error::Busy(format!(
                         "{} is already open; a database has one writer",
                         path.display()
                     )));
