@@ -1,0 +1,29 @@
+{
+  "name": "tasks-shared",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "deploy": "vite build && wrangler deploy",
+    "check": "tsc --noEmit && tsc --noEmit -p server"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "starling-mono": "workspace:*",
+    "starlingdb": "workspace:*",
+    "starlingdb-react": "workspace:*",
+    "starlingdb-worker": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.0",
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5",
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
+  }
+}

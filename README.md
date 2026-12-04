@@ -176,6 +176,23 @@ Each layer uses only the ones above it. Paths are within `packages/core`.
 The format of the file is described at the top of `slots.rs` and `slot_format.rs`, and a record's
 at the top of `records.rs`.
 
+## Example apps
+
+Four web apps, a step apart, each a React page with its database in a worker and a Cloudflare
+Worker as its server. Each folder's README says how to run it on your laptop and phone.
+
+| App | Shows |
+| --- | --- |
+| `apps/tasks` | One person's tasks, synced between their devices |
+| `apps/tasks-encrypted` | The same, end-to-end encrypted with `sealed`: the server can't read them |
+| `apps/tasks-shared` | Projects shared between people, with the server deciding who's in each |
+| `apps/tasks-shared-encrypted` | Shared projects, end-to-end encrypted: each project has a secret its members share |
+
+They run their databases with `packages/worker` (`starlingdb-worker`), which starts the worker and
+calls it for them; they reach them from React with `packages/react` (`starlingdb-react`)'s hooks;
+and they're styled with `packages/mono`, the Starling Mono design system as CSS and React
+components.
+
 ## Not here yet
 
 - Durability of the newest commit. A commit survives the app crashing as soon as `commit`
