@@ -85,7 +85,7 @@ export type Query<T> = {
 
 export type Found<T> = { id: string; values: T };
 
-/** When a field was written: the later counter wins a merge, and the device settles ties. */
+/** When a record was written: the later counter wins a merge, and the device settles ties. */
 export type Stamp = { counter: number; device: string };
 
 export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kind: "absent" };
@@ -113,6 +113,12 @@ export type SyncRequest = {
   nodes?: string;
   /** Records wanted, by their keys in the tree. */
   keys?: string[];
+  /**
+   * Records both copies hold and that differ: each key with the first line of the asking copy's
+   * record. The answer brings the other copy's record where that wins, and names the key in
+   * `want` where it does not.
+   */
+  have?: [key: string, head: string][];
   /** Records sent, for the answering copy to merge in first. */
   changes?: Change[];
   /** Asks for every record after this key, in key order, as many as fit: "" from the first. */
@@ -125,8 +131,10 @@ export type SyncReply = {
   root: string | null;
   /** Summaries of the nodes asked for, as many as fit: each node's keys and the hashes of its values and children. */
   nodes?: string[];
-  /** The records asked for, as many as fit. */
+  /** The records asked for, as many as fit. Of those in `have`, only the ones that win. */
   changes?: Change[];
+  /** The keys in `have` whose record on the asking copy wins: it sends them next. */
+  want?: string[];
   /** When not every record after `after` fit: the key of the last one sent, to ask after next. */
   after?: string;
   /** The answering copy no longer holds something asked for: it was written to meanwhile. */
@@ -193,10 +201,10 @@ interface Operations<Schema> {
    */
   collections(): string[];
   /**
-   * The stamp each field of a live record was last written at, or `undefined` if the record is
-   * missing or deleted. A merge keeps, for each field, the write with the later stamp.
+   * The stamp a live record was last written at, or `undefined` if the record is missing or
+   * deleted. A merge keeps the whole record of the copy with the later stamp.
    */
-  stamps<C extends keyof Schema & string>(collection: C, id: string): Record<string, Stamp> | undefined;
+  stamp<C extends keyof Schema & string>(collection: C, id: string): Stamp | undefined;
   /**
    * The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves
    * these out: a deleted record holds nothing to filter or sort by.

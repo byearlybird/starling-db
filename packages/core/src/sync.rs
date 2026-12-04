@@ -7,7 +7,9 @@
 // unread, with everything under it. The asking copy fetches the other nodes, a level at a time,
 // as summaries: the keys and the hashes of the values and children, never the records. Once it has
 // them all, it works out exactly which records differ, as `Db::merge_from` does for two local
-// copies. Then it fetches the other copy's version of those records and sends its own.
+// copies. A record only one copy holds goes to the other. For a record both hold, the asking copy
+// sends the first line of its own, which is all a merge reads (records.rs): the other copy answers
+// with its record if that wins, and asks for the asking copy's if not. So a record travels one way.
 //
 //   let mut session = device.ask_sync()?;                    // on the device
 //   loop {
@@ -26,6 +28,7 @@
 // larger than that: it travels in a message of its own, as large as it is.
 // Two cases skip the comparing: a copy with no records fetches every record a page at a time, and
 // one that finds the other has none sends all of its own the same way.
+use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -65,6 +68,9 @@ pub struct SyncRequest {
     pub nodes: Vec<Hash>,
     /// Records the asking copy wants, by their keys in the tree.
     pub keys: Vec<String>,
+    /// Records both copies hold and that differ: each key with the head of the asking copy's
+    /// record. The answering copy sends its own where that wins, and wants the other where not.
+    pub have: Vec<(String, String)>,
     /// Records the asking copy sends, for the answering copy to merge in first.
     pub changes: Vec<Change>,
     /// Asks for every record after this key in the tree, in key order, as many as fit: `Some("")`
@@ -80,8 +86,11 @@ pub struct SyncReply {
     pub root: Option<Hash>,
     /// Summaries of the nodes asked for, as many as fit, in the order asked.
     pub nodes: Vec<String>,
-    /// Records asked for, as many as fit, in the order asked.
+    /// Records asked for, as many as fit, in the order asked. Of those in `have`, only the ones
+    /// that win over the asking copy's.
     pub changes: Vec<Change>,
+    /// The keys in `have` whose record on the asking copy wins: it sends them next.
+    pub want: Vec<String>,
     /// When the request asked for every record after a key and not all of them fit: the key of the
     /// last one sent, to ask after next.
     pub after: Option<String>,
@@ -137,13 +146,12 @@ enum Phase {
         fetched: HashMap<Hash, Rc<Node>>,
         fetched_bytes: usize,
     },
-    /// The records that differ are known: those left to fetch and to send, in key order. A record
-    /// both copies hold is fetched first, and sent only if this copy's still differs after merging
-    /// in the other's: `check` holds those.
+    /// The records that differ are known, in key order: those only the other copy holds, left to
+    /// `fetch`; those both `have`, left to ask which wins; and those left to `send`.
     Exchange {
         fetch: VecDeque<String>,
+        have: VecDeque<String>,
         send: VecDeque<String>,
-        check: HashSet<String>,
     },
     /// Nothing is left to ask for or to send: the answer in flight tells how the copies stand.
     Settle,
@@ -163,10 +171,6 @@ impl SyncSession {
 
 fn invalid<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(message.into()))
-}
-
-fn json_len(json: &Json) -> usize {
-    serde_json::to_string(json).expect("JSON values serialize").len()
 }
 
 fn string_json_len(text: &str) -> usize {
@@ -218,7 +222,11 @@ impl Room {
     /// `take`, for a record, unless it is not the first thing taken and would leave less than
     /// `keep_bytes`.
     fn take_change(&mut self, change: &Change, keep_bytes: usize) -> bool {
-        let size_bytes = json_len(&change.to_json());
+        // What `Change::to_json` takes as text.
+        let size_bytes = r#"{"collection":,"id":,"record":}"#.len()
+            + string_json_len(&change.collection)
+            + string_json_len(&change.id)
+            + string_json_len(&change.record);
         if self.taken && self.left_bytes.saturating_sub(size_bytes + 1) < keep_bytes {
             return false;
         }
@@ -238,6 +246,19 @@ fn changes_from_json(json: &Json, of: &str) -> Result<Vec<Change>> {
     }
 }
 
+fn have_from_json(json: &Json) -> Result<Vec<(String, String)>> {
+    let pair = |pair: &Json| match pair.as_array()?.as_slice() {
+        [Json::String(key), Json::String(head)] => Some((key.clone(), head.clone())),
+        _ => None,
+    };
+    let pairs = match &json["have"] {
+        Json::Null => return Ok(Vec::new()),
+        Json::Array(pairs) => pairs.iter().map(pair).collect(),
+        _ => None,
+    };
+    pairs.ok_or_else(|| Error::Invalid("a sync request's `have` must be an array of [key, head]".into()))
+}
+
 fn strings_from_json(json: &Json, name: &str, of: &str) -> Result<Vec<String>> {
     let items = match &json[name] {
         Json::Null => return Ok(Vec::new()),
@@ -245,6 +266,18 @@ fn strings_from_json(json: &Json, name: &str, of: &str) -> Result<Vec<String>> {
         _ => None,
     };
     items.ok_or_else(|| Error::Invalid(format!("{of}'s `{name}` must be an array of strings")))
+}
+
+/// Takes `key` out of `queue`, and says whether it was there.
+fn settle(queue: &mut VecDeque<String>, key: &str) -> bool {
+    // Answered in the order asked, so nearly always the first.
+    if queue.front().is_some_and(|first| first == key) {
+        queue.pop_front();
+        return true;
+    }
+    let before = queue.len();
+    queue.retain(|asked| asked != key);
+    queue.len() < before
 }
 
 fn optional_string(json: &Json, name: &str, of: &str) -> Result<Option<String>> {
@@ -281,7 +314,7 @@ fn hashes_from_json(json: &Json, name: &str, of: &str) -> Result<Vec<Hash>> {
 impl Change {
     /// `{ collection, id, record }`, the record in its text encoding.
     pub fn to_json(&self) -> Json {
-        json!({ "collection": self.collection, "id": self.id, "record": records::encode(&self.record) })
+        json!({ "collection": self.collection, "id": self.id, "record": self.record })
     }
 
     pub fn from_json(json: &Json) -> Result<Change> {
@@ -293,8 +326,8 @@ impl Change {
         Ok(Change {
             collection: text("collection")?.into(),
             id: text("id")?.into(),
-            // Checked for its one spelling, as every record from another store is.
-            record: records::decode(text("record")?)?,
+            // Not read here: a merge checks its spelling, as it does every record from another store.
+            record: text("record")?.into(),
         })
     }
 
@@ -304,8 +337,9 @@ impl Change {
 }
 
 impl SyncRequest {
-    /// `{ root, nodes, keys, changes, after }`, leaving out each part that is empty. The root is
-    /// 32 hex characters, and `nodes` is one string of 32 hex characters a hash.
+    /// `{ root, nodes, keys, have, changes, after }`, leaving out each part that is empty. The root
+    /// is 32 hex characters, `nodes` is one string of 32 hex characters a hash, and `have` is an
+    /// array of `[key, head]`.
     pub fn to_json(&self) -> Json {
         let mut json = json!({});
         if let Some(root) = &self.root {
@@ -316,6 +350,9 @@ impl SyncRequest {
         }
         if !self.keys.is_empty() {
             json["keys"] = self.keys.clone().into();
+        }
+        if !self.have.is_empty() {
+            json["have"] = self.have.iter().map(|(key, head)| json!([key, head])).collect();
         }
         if !self.changes.is_empty() {
             json["changes"] = changes_to_json(&self.changes);
@@ -335,6 +372,7 @@ impl SyncRequest {
             root: optional_hash(json, "root", OF)?,
             nodes: hashes_from_json(json, "nodes", OF)?,
             keys: strings_from_json(json, "keys", OF)?,
+            have: have_from_json(json)?,
             changes: changes_from_json(json, OF)?,
             after: optional_string(json, "after", OF)?,
         })
@@ -342,7 +380,7 @@ impl SyncRequest {
 }
 
 impl SyncReply {
-    /// `{ root, nodes, changes, after, gone }`, leaving out each part that is empty but the root,
+    /// `{ root, nodes, changes, want, after, gone }`, leaving out each part that is empty but the root,
     /// which is `null` when the copy holds no records. So no other JSON, such as the body of a
     /// server's error, reads as the answer of a copy with no records.
     pub fn to_json(&self) -> Json {
@@ -352,6 +390,9 @@ impl SyncReply {
         }
         if !self.changes.is_empty() {
             json["changes"] = changes_to_json(&self.changes);
+        }
+        if !self.want.is_empty() {
+            json["want"] = self.want.clone().into();
         }
         if let Some(after) = &self.after {
             json["after"] = after.clone().into();
@@ -379,6 +420,7 @@ impl SyncReply {
             root: optional_hash(json, "root", OF)?,
             nodes: strings_from_json(json, "nodes", OF)?,
             changes: changes_from_json(json, OF)?,
+            want: strings_from_json(json, "want", OF)?,
             after: optional_string(json, "after", OF)?,
             gone,
         })
@@ -438,6 +480,7 @@ impl Db {
             root,
             nodes: Vec::new(),
             changes: Vec::new(),
+            want: Vec::new(),
             after: None,
             gone: false,
         };
@@ -477,6 +520,29 @@ impl Db {
                 break;
             }
             reply.changes.push(change);
+        }
+
+        for (key, theirs) in &request.have {
+            // A record this copy does not hold after all is one it wants.
+            let ours = self.change_at(key)?;
+            let order = ours
+                .as_ref()
+                .and_then(|ours| records::compare_heads(records::head(&ours.record), theirs));
+            // Both, when the heads do not settle it: the two merges do.
+            if order != Some(Ordering::Greater) {
+                if !room.take(string_json_len(key)) {
+                    break;
+                }
+                reply.want.push(key.clone());
+            }
+            if let Some(ours) = ours
+                && order != Some(Ordering::Less)
+            {
+                if !room.take_change(&ours, 0) {
+                    break;
+                }
+                reply.changes.push(ours);
+            }
         }
 
         if let Some(after) = &request.after {
@@ -571,27 +637,26 @@ impl Db {
             }
             Phase::Exchange {
                 mut fetch,
+                mut have,
                 mut send,
-                mut check,
             } => {
-                let asked_for = fetch.len();
+                let mut answered = false;
+                // Before the records: one whose stamp is the same on both copies is wanted and
+                // brought as well.
+                for key in &reply.want {
+                    if settle(&mut have, key) {
+                        answered = true;
+                        send.push_back(key.clone());
+                    }
+                }
                 for change in &reply.changes {
                     let key = change.key()?;
-                    // Answered in the order asked, so nearly always the first.
-                    if fetch.front() == Some(&key) {
-                        fetch.pop_front();
-                    } else {
-                        fetch.retain(|asked| *asked != key);
-                    }
-                    // Merged in already: if this copy's record is now the other's, it has nothing to add.
-                    if check.remove(&key) && self.change_at(&key)?.is_none_or(|ours| ours.record != change.record) {
-                        send.push_back(key);
-                    }
+                    answered |= settle(&mut fetch, &key) | settle(&mut have, &key);
                 }
-                if !asked.keys.is_empty() && fetch.len() == asked_for {
+                if !(asked.keys.is_empty() && asked.have.is_empty()) && !answered {
                     return invalid("a sync reply brings none of the records asked for");
                 }
-                self.exchange(budget_bytes, fetch, send, check)
+                self.exchange(budget_bytes, fetch, have, send)
             }
         }
     }
@@ -662,30 +727,28 @@ impl Db {
         }
 
         let differences = self.diff_remote(&local, Some(root), &fetched)?;
-        let (mut fetch, mut send, mut check) = (VecDeque::new(), VecDeque::new(), HashSet::new());
+        let (mut fetch, mut have, mut send) = (VecDeque::new(), VecDeque::new(), VecDeque::new());
         for difference in differences {
             let key = String::from(&*difference.key);
             match (difference.before.is_some(), difference.after.is_some()) {
-                (true, true) => {
-                    check.insert(key.clone());
-                    fetch.push_back(key);
-                }
+                (true, true) => have.push_back(key),
                 (true, false) => send.push_back(key),
                 (false, _) => fetch.push_back(key),
             }
         }
-        self.exchange(budget_bytes, fetch, send, check)
+        self.exchange(budget_bytes, fetch, have, send)
     }
 
-    /// Asks for the records left to fetch and sends those left to send, as many as fit.
+    /// Asks for the records left to fetch, asks which copy's wins of those both have, and sends
+    /// those left to send, as many as fit.
     fn exchange(
         &mut self,
         budget_bytes: usize,
-        fetch: VecDeque<String>,
+        mut fetch: VecDeque<String>,
+        mut have: VecDeque<String>,
         mut send: VecDeque<String>,
-        check: HashSet<String>,
     ) -> Result<Turn> {
-        if fetch.is_empty() && send.is_empty() {
+        if fetch.is_empty() && have.is_empty() && send.is_empty() {
             return Ok(None);
         }
         let mut room = Room::new(budget_bytes);
@@ -699,8 +762,25 @@ impl Db {
             }
             request.keys.push(key.clone());
         }
+        let mut lost = Vec::new();
+        for key in &have {
+            // A record this copy no longer holds was lost to a crash: it is fetched like any other.
+            let Some(ours) = self.change_at(key)? else {
+                lost.push(key.clone());
+                continue;
+            };
+            let head = records::head(&ours.record);
+            if !room.take(string_json_len(key) + string_json_len(head) + 3) {
+                break;
+            }
+            request.have.push((key.clone(), head.into()));
+        }
+        for key in lost {
+            settle(&mut have, &key);
+            fetch.push_back(key);
+        }
         self.take_sends(&mut send, &mut room, &mut request.changes, 0)?;
-        Ok(Some((Phase::Exchange { fetch, send, check }, request)))
+        Ok(Some((Phase::Exchange { fetch, have, send }, request)))
     }
 
     /// Moves records from the front of `send` into `changes`, while they fit in `room` and leave

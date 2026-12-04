@@ -439,6 +439,11 @@ pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Has
 
 pub fn put(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, value: Value) -> Result<Ref> {
     let level = key_level(&key);
+    put_at(io, tree, key, level, value)
+}
+
+/// `put`, for a key whose level is known: hashed once, not at each node on the way down.
+fn put_at(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, level: u32, value: Value) -> Result<Ref> {
     let Some(tree_ref) = tree else {
         return Ok(io.save(Node {
             level,
@@ -459,7 +464,7 @@ pub fn put(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, value: Value) -> 
     }
     let i = gap_index(&node.entries, &key);
     if level < node.level {
-        let child = put(io, node.children[i], key, value)?;
+        let child = put_at(io, node.children[i], key, level, value)?;
         let mut updated = io.edit(tree_ref, node);
         updated.children[i] = Some(child);
         return Ok(io.save(updated));

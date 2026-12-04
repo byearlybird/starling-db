@@ -64,14 +64,14 @@ test("two devices sync through a server's copy", async () => {
   expect(await laptop.root()).toBe(db.root());
   expect(await phone.root()).toBe(db.root());
 
-  // Each field goes to the other device.
+  // Both write the record once while apart: the phone's is kept whole, as its name sorts later.
   await laptop.update("todos", "a", { title: "Buy oat milk" });
   await phone.update("todos", "a", { done: true });
   await laptop.sync(exchange);
   await phone.sync(exchange);
   await laptop.sync(exchange);
-  expect(await laptop.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
-  expect(await phone.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
+  expect(await laptop.get("todos", "a")).toEqual({ title: "Buy milk", done: true });
+  expect(await phone.get("todos", "a")).toEqual({ title: "Buy milk", done: true });
 
   // With nothing new, one request settles it, and nothing travels either way.
   requests.length = replies.length = 0;
@@ -96,7 +96,7 @@ test("a sync moves what differs, within 512 KB a message", async () => {
   db.update("todos", "t2042", { done: true });
   requests.length = replies.length = 0;
   expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "t2042" }], same: true });
-  expect([sum(requests.map(sent)), sum(replies.map(received))]).toEqual([1, 2]);
+  expect([sum(requests.map(sent)), sum(replies.map(received))]).toEqual([1, 1]);
   expect(await phone.root()).toBe(db.root());
 });
 

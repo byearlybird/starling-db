@@ -46,7 +46,7 @@ untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
 (db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
 const total: number = db.count("todos", { where: { done: false }, orderBy: { field: "due" }, offset: 50, limit: 25 });
 const names: string[] = db.collections();
-const writer: string | undefined = db.stamps("todos", "t1")?.title?.device;
+const writer: string | undefined = db.stamp("todos", "t1")?.device;
 const gone: string[] = db.deletedIds("todos", 25);
 const bytes: Uint8Array = db.toBytes();
 const size: number = db.sizeBytes();

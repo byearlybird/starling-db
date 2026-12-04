@@ -52,8 +52,8 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   ): Promise<Map<Extract<Schema[C][F], Scalar> | undefined, number>>;
   /** The names of the collections anything was ever written to, in order. */
   collections(): Promise<string[]>;
-  /** The stamp each field was last written at; `undefined` if the record is missing or deleted. */
-  stamps<C extends keyof Schema & string>(collection: C, id: string): Promise<Record<string, Stamp> | undefined>;
+  /** The stamp the record was last written at; `undefined` if the record is missing or deleted. */
+  stamp<C extends keyof Schema & string>(collection: C, id: string): Promise<Stamp | undefined>;
   /** The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves these out. */
   deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): Promise<string[]>;
   root(): Promise<string | undefined>;
@@ -238,7 +238,7 @@ function through<Schema extends Collections<Schema>>(
     count: (collection, options) => call((db) => db.count(collection, options)),
     countBy: (collection, field, where) => call((db) => db.countBy(collection, field, where)),
     collections: () => call((db) => db.collections()),
-    stamps: (collection, id) => call((db) => db.stamps(collection, id)),
+    stamp: (collection, id) => call((db) => db.stamp(collection, id)),
     deletedIds: (collection, limit) => call((db) => db.deletedIds(collection, limit)),
     root: () => call((db) => db.root()),
     transaction: (run) => call((db) => db.transaction(run)),

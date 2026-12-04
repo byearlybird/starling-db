@@ -67,7 +67,7 @@ fn main() -> Result<()> {
     tx.commit()?;
 
     let mut tx = phone.begin();
-    tx.update("todos", "t1", json!({ "done": true }))?; // a different field of the same record
+    tx.update("todos", "t1", json!({ "done": true }))?; // the same record: one of the two edits is kept
     tx.update("todos", "t3", json!({ "title": "Book trains" }))?; // a record the laptop deleted
     tx.insert("todos", "t4", json!({ "title": "Call Sam", "list": "home", "done": false }))?;
     tx.commit()?;
@@ -82,7 +82,7 @@ fn main() -> Result<()> {
     assert_eq!(phone.root(), laptop.root());
 
     let mut tx = phone.begin();
-    println!("t1 after merging: {:?}", tx.get("todos", "t1")?); // both edits kept
+    println!("t1 after merging: {:?}", tx.get("todos", "t1")?); // the phone's record, whole
     assert_eq!(tx.state("todos", "t3")?, State::Deleted); // the deletion won
     drop(tx);
 

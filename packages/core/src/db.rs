@@ -1,8 +1,9 @@
 // Collections of records in a slot store: local writes, queries, and merging with another store.
 //
-// Every write, local or merged in, goes through the merge rule in records.rs. The tree stores
-// nothing about this device. So two stores that have merged each other's records hold the same
-// tree and the same root hash, whatever order the writes and merges happened in.
+// A merge keeps, for each ID, whichever copy's record wins by the rule in records.rs, as the text
+// it came in. The tree stores nothing about this device. So two stores that have merged each
+// other's records hold the same tree and the same root hash, whatever order the writes and merges
+// happened in.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -12,7 +13,7 @@ use crate::file::File;
 use crate::hash::Hash;
 use crate::mst::{self, Node, Pointer};
 use crate::query::{self, Direction, Filter, Query, Scalar};
-use crate::records::{self, Field, Record, Stamp, Values};
+use crate::records::{self, Record, Stamp, Values};
 use crate::slots::{SlotStore, Suspended, Transaction};
 use crate::{Error, Result};
 
@@ -37,12 +38,13 @@ pub enum State {
     Absent,
 }
 
-/// A record as another store needs it to merge: whole, with every field's stamp.
+/// A record as another store needs it to merge: whole, in its text encoding. `records::encode`
+/// writes one and `records::decode` reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub collection: String,
     pub id: String,
-    pub record: Record,
+    pub record: String,
 }
 
 /// A record a merge changed in this store.
@@ -52,11 +54,11 @@ pub struct Changed {
     pub id: String,
 }
 
-/// `theirs` merged into `ours`, or `None` if this store already holds all of it.
-fn merged(ours: Option<Record>, theirs: Record) -> Option<Record> {
-    let Some(ours) = ours else { return Some(theirs) };
-    let merged = records::merge(ours.clone(), theirs);
-    (merged != ours).then_some(merged)
+/// Whether a merge puts `theirs`, a record from another store, in the place of `ours`. Refuses a
+/// text this store could not read back.
+fn takes(ours: Option<&str>, theirs: &str) -> Result<bool> {
+    records::decode(theirs)?;
+    Ok(ours.is_none_or(|ours| records::wins(theirs, ours)))
 }
 
 impl Db {
@@ -142,11 +144,10 @@ impl Db {
             let Some((collection, id)) = records::parse_record_key(&difference.key) else {
                 return Err(Error::Damaged(format!("{:?} is not a record key", difference.key)));
             };
-            let ours = difference.before.map(|ours| records::parse(&ours)).transpose()?;
-            let Some(merged) = merged(ours, records::decode(&theirs)?) else {
+            if !takes(difference.before.as_deref(), &theirs)? {
                 continue;
-            };
-            tx.put(&difference.key, &records::encode(&merged))?;
+            }
+            tx.put(&difference.key, &theirs)?;
             changed.push(Changed {
                 collection: collection.into(),
                 id: id.into(),
@@ -218,11 +219,10 @@ impl Db {
         let mut changed = BTreeSet::new();
         for Change { collection, id, record } in changes {
             let key = records::record_key(collection, id)?;
-            records::check(record)?;
-            let Some(merged) = merged(read_record(&mut tx, &key)?, record.clone()) else {
+            if !takes(tx.get(&key)?.as_deref(), record)? {
                 continue;
-            };
-            tx.put(&key, &records::encode(&merged))?;
+            }
+            tx.put(&key, record)?;
             changed.insert(Changed {
                 collection: collection.clone(),
                 id: id.clone(),
@@ -271,12 +271,8 @@ fn change_from(key: &str, text: &str) -> Result<Change> {
     Ok(Change {
         collection: collection.into(),
         id: id.into(),
-        record: records::parse(text)?,
+        record: text.into(),
     })
-}
-
-fn read_record(tx: &mut Transaction, key: &str) -> Result<Option<Record>> {
-    tx.get(key)?.map(|text| records::parse(&text)).transpose()
 }
 
 pub struct Tx<'d> {
@@ -288,60 +284,54 @@ impl Tx<'_> {
     /// Creates a record from a JSON object. An ID already in use, or deleted, is refused.
     pub fn insert(&mut self, collection: &str, id: &str, values: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
-        match read_record(&mut self.tx, &key)? {
-            Some(Record::Live(_)) => return Err(Error::Invalid(format!("{key} already exists"))),
-            Some(Record::Deleted) => return Err(Error::Invalid(format!("{key} was deleted; a deleted ID is never used again"))),
+        match self.tx.get(&key)? {
+            Some(text) if records::is_deleted(&text) => {
+                return Err(Error::Invalid(format!("{key} was deleted; a deleted ID is never used again")));
+            }
+            Some(_) => return Err(Error::Invalid(format!("{key} already exists"))),
             None => {}
         }
-        let fields = self.stamped(values, 1)?;
-        self.tx.put(&key, &records::encode(&Record::Live(fields)))
+        self.write(&key, 1, Values::new(), values)
     }
 
-    /// Sets the fields of a JSON object on a live record, leaving its other fields alone. When two
-    /// stores update different fields of one record, merging keeps both.
+    /// Sets the fields of a JSON object on a live record, leaving its other fields alone. A merge
+    /// keeps one copy's record whole: when two stores update one record, the later stamp's is kept.
     pub fn update(&mut self, collection: &str, id: &str, patch: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
-        let mut fields = match read_record(&mut self.tx, &key)? {
-            Some(Record::Live(fields)) => fields,
-            Some(Record::Deleted) => return Err(Error::Invalid(format!("{key} was deleted"))),
+        let text = match self.tx.get(&key)? {
+            Some(text) if records::is_deleted(&text) => return Err(Error::Invalid(format!("{key} was deleted"))),
+            Some(text) => text,
             None => return Err(Error::Invalid(format!("{key} does not exist"))),
         };
-        // Above every stamp in the record, so this write wins over all this store has seen of it.
+        // Above the record's stamp, so this write wins over all this store has seen of it.
         // Refused at the last counter: one that wrapped around would lose to every write before it.
-        let counter = records::max_counter(&fields)
+        let counter = records::stamp_of(&text)?
+            .counter
             .checked_add(1)
             .ok_or_else(|| Error::Invalid(format!("{key} holds the last counter there is, so it can't be updated")))?;
-        fields.extend(self.stamped(patch, counter)?);
-        self.tx.put(&key, &records::encode(&Record::Live(fields)))
+        self.write(&key, counter, records::stored_values(&text)?, patch)
     }
 
     /// Deletes the record and retires its ID, whether or not this store holds the record yet.
     pub fn delete(&mut self, collection: &str, id: &str) -> Result<()> {
         let key = records::record_key(collection, id)?;
-        self.tx.put(&key, &records::encode(&Record::Deleted))
+        self.tx.put(&key, records::DELETED)
     }
 
-    fn stamped(&self, values: Json, counter: u64) -> Result<BTreeMap<String, Field>> {
-        let Json::Object(values) = values else {
-            return Err(Error::Invalid(format!("a record's values must be a JSON object, not {values}")));
+    /// Stores `values` with the fields of `patch` set on them, stamped as this device's write.
+    fn write(&mut self, key: &str, counter: u64, mut values: Values, patch: Json) -> Result<()> {
+        let Json::Object(patch) = patch else {
+            return Err(Error::Invalid(format!("a record's values must be a JSON object, not {patch}")));
         };
+        for name in patch.keys() {
+            records::check_token(name, "field name")?;
+        }
+        values.extend(patch);
         let stamp = Stamp {
             counter,
             device: self.device.into(),
         };
-        values
-            .into_iter()
-            .map(|(name, value)| {
-                records::check_token(&name, "field name")?;
-                Ok((
-                    name,
-                    Field {
-                        stamp: stamp.clone(),
-                        value,
-                    },
-                ))
-            })
-            .collect()
+        self.tx.put(key, &records::encode(&Record::Live(stamp, values)))
     }
 
     /// `None` for a missing or deleted record.
@@ -360,13 +350,13 @@ impl Tx<'_> {
         })
     }
 
-    /// The stamp each field of a live record was last written at; `None` if the record is missing
-    /// or deleted. A stamp is a counter and the device that wrote: what a merge compares.
-    pub fn stamps(&mut self, collection: &str, id: &str) -> Result<Option<BTreeMap<String, Stamp>>> {
-        Ok(match read_record(&mut self.tx, &records::record_key(collection, id)?)? {
-            Some(Record::Live(fields)) => Some(fields.into_iter().map(|(name, field)| (name, field.stamp)).collect()),
-            Some(Record::Deleted) | None => None,
-        })
+    /// The stamp a live record was last written at; `None` if the record is missing or deleted.
+    /// A stamp is a counter and the device that wrote: what a merge compares.
+    pub fn stamp(&mut self, collection: &str, id: &str) -> Result<Option<Stamp>> {
+        match self.tx.get(&records::record_key(collection, id)?)? {
+            Some(text) if !records::is_deleted(&text) => Ok(Some(records::stamp_of(&text)?)),
+            _ => Ok(None),
+        }
     }
 
     /// The IDs of the collection's deleted records, in order, up to `limit` of them. Queries

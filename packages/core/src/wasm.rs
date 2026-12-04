@@ -118,15 +118,12 @@ fn state(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
     }))
 }
 
-/// `{ <field>: { counter, device } }`, or `undefined` for a record that is missing or deleted.
-fn stamps(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
-    let Some(stamps) = tx.stamps(collection, id)? else {
-        return Ok(JsValue::UNDEFINED);
-    };
-    let stamps = stamps
-        .into_iter()
-        .map(|(field, stamp)| (field, json!({ "counter": stamp.counter, "device": stamp.device })));
-    Ok(to_js(&Json::Object(stamps.collect())))
+/// `{ counter, device }`, or `undefined` for a record that is missing or deleted.
+fn stamp(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
+    Ok(match tx.stamp(collection, id)? {
+        Some(stamp) => to_js(&json!({ "counter": stamp.counter, "device": stamp.device })),
+        None => JsValue::UNDEFINED,
+    })
 }
 
 fn query_options(options: &JsValue) -> Result<Query> {
@@ -326,9 +323,9 @@ impl WasmDb {
         self.read(|tx| tx.collections())
     }
 
-    /// `{ <field>: { counter, device } }`: the stamp each field was last written at.
-    pub fn stamps(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
-        self.read(|tx| stamps(tx, collection, id))
+    /// `{ counter, device }`: the stamp the record was last written at.
+    pub fn stamp(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
+        self.read(|tx| stamp(tx, collection, id))
     }
 
     /// The IDs of the collection's deleted records, in order, up to `limit` of them.
@@ -493,8 +490,8 @@ impl WasmTx {
         self.within(|tx| tx.collections())
     }
 
-    pub fn stamps(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
-        self.within(|tx| stamps(tx, collection, id))
+    pub fn stamp(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
+        self.within(|tx| stamp(tx, collection, id))
     }
 
     #[wasm_bindgen(js_name = deletedIds)]

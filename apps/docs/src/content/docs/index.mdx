@@ -30,8 +30,8 @@ const answer = await phone.answerSync(request);
 Neither copy keeps track of the other. A sync compares what the two hold and sends only the
 records that differ, so it is safe to repeat, and safe to interrupt.
 
-When two copies changed the same record, StarlingDB merges it field by field. A deletion always
-wins. [Merging](/merging/) explains the rules.
+When two copies changed the same record, StarlingDB keeps one copy's record whole. A deletion
+always wins. [Merging](/merging/) explains the rules.
 
 Two databases that hold the same records have the same root, a short code. Compare the roots to
 check that two copies match.
@@ -56,7 +56,7 @@ Unlike SQLite, it stores JSON records and not tables, it has no SQL, and its cop
 | Concurrent readers | No | Yes |
 | In memory | Yes | Yes |
 | In a browser | Yes, with the npm package | Yes, with its WebAssembly build |
-| Merge between copies | Yes, field by field, in any order | No. Its session extension records changes, but you must resolve conflicts |
+| Merge between copies | Yes, record by record, in any order | No. Its session extension records changes, but you must resolve conflicts |
 | A quick check that two copies match | Yes, compare their roots | No |
 
 ## Speed compared with SQLite

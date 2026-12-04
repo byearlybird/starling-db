@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
 use starlingdb::records::{decode, encode};
-use starlingdb::{Change, Changed, Db, Error, Field, Filter, Query, Record, Scalar, Stamp, State};
+use starlingdb::{Change, Changed, Db, Error, Filter, Query, Record, Scalar, Stamp, State};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
@@ -334,40 +334,48 @@ fn a_file_opens_once_at_a_time() {
 }
 
 #[test]
-fn concurrent_edits_merge_per_field_and_deletion_wins() {
+fn concurrent_edits_keep_one_copys_record_whole_and_deletion_wins() {
     let (mut laptop, mut phone) = (open("merge-laptop", "laptop"), open("merge-phone", "phone"));
     let mut tx = laptop.begin();
     tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false, "list": "home" }))
         .unwrap();
     tx.insert("todos", "t2", json!({ "title": "Call Sam" })).unwrap();
+    tx.insert("todos", "t4", json!({ "title": "Ship", "done": false })).unwrap();
     tx.commit().unwrap();
     phone.merge_from(&mut laptop).unwrap();
     assert_eq!(phone.root(), laptop.root());
 
     let mut tx = laptop.begin();
-    tx.update("todos", "t1", json!({ "title": "Buy oat milk", "list": "shop" }))
-        .unwrap();
+    tx.update("todos", "t1", json!({ "title": "Buy oat milk" })).unwrap();
     tx.update("todos", "t1", json!({ "list": "errands" })).unwrap(); // written twice: the later stamp
     tx.delete("todos", "t2").unwrap();
+    tx.update("todos", "t4", json!({ "title": "Ship it" })).unwrap();
     tx.commit().unwrap();
     let mut tx = phone.begin();
     tx.update("todos", "t1", json!({ "done": true, "list": "town" })).unwrap();
     tx.update("todos", "t2", json!({ "title": "Call Sam back" })).unwrap();
     tx.insert("todos", "t3", json!({ "title": "New on the phone" })).unwrap();
+    tx.update("todos", "t4", json!({ "done": true })).unwrap();
     tx.commit().unwrap();
 
     laptop.merge_from(&mut phone).unwrap();
     phone.merge_from(&mut laptop).unwrap();
     assert_eq!(phone.root(), laptop.root());
     let mut tx = phone.begin();
+    // The laptop wrote t1 twice and the phone once: the laptop's record is kept, all of it.
     assert_eq!(
         tx.get("todos", "t1").unwrap(),
-        json!({ "title": "Buy oat milk", "done": true, "list": "errands" })
+        json!({ "title": "Buy oat milk", "done": false, "list": "errands" })
             .as_object()
             .cloned()
     );
     assert_eq!(tx.state("todos", "t2").unwrap(), State::Deleted);
     assert!(tx.get("todos", "t3").unwrap().is_some());
+    // Each wrote t4 once: the device name that sorts later is kept, and the laptop's title is lost.
+    assert_eq!(
+        tx.get("todos", "t4").unwrap(),
+        json!({ "title": "Ship", "done": true }).as_object().cloned()
+    );
 }
 
 #[test]
@@ -484,23 +492,44 @@ fn a_merge_reports_the_records_it_changed() {
 
 #[test]
 fn a_record_has_exactly_one_encoding() {
-    let text = "live\ndone 7.phone false\ntitle 3.laptop {\"a\":1,\"b\":[1.5,\"x y\"]}";
+    let text = "7.phone\ndone false\ntitle {\"a\":1,\"b\":[1.5,\"x y\"]}";
     assert_eq!(encode(&decode(text).unwrap()), text);
     assert_eq!(encode(&decode("deleted").unwrap()), "deleted");
+    assert_eq!(encode(&decode("1.phone").unwrap()), "1.phone"); // no fields
     for other_spelling in [
-        "live\ntitle 3.laptop {\"b\":1,\"a\":1}",     // keys out of order
-        "live\ntitle 3.laptop { \"a\": 1 }",          // spaces
-        "live\ntitle 3.laptop 1e2",                   // another spelling of 100.0
-        "live\ntitle 03.laptop 1",                    // a padded counter
-        "live\ntitle 3.laptop 1\ndone 7.phone false", // fields out of order
-        "live\ntitle 3.laptop 1\ntitle 4.laptop 2",   // a field twice
-        "live\ntitle 3 1",
-        "live\n",
+        "3.laptop\ntitle {\"b\":1,\"a\":1}", // keys out of order
+        "3.laptop\ntitle { \"a\": 1 }",      // spaces
+        "3.laptop\ntitle 1e2",               // another spelling of 100.0
+        "03.laptop\ntitle 1",                // a padded counter
+        "3.laptop\ntitle 1\ndone false",     // fields out of order
+        "3.laptop\ntitle 1\ntitle 2",        // a field twice
+        "3\ntitle 1",
+        "laptop\ntitle 1",
+        "3.laptop\ntitle",
+        "3.laptop\n",
         "deleted\n",
         "gone",
     ] {
         assert!(matches!(decode(other_spelling), Err(Error::Damaged(_))), "{other_spelling:?}");
     }
+}
+
+#[test]
+fn a_merge_keeps_the_winning_record_as_the_text_it_came_in() {
+    let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
+    let change = |record: &str| Change {
+        collection: "items".into(),
+        id: "a".into(),
+        record: record.into(),
+    };
+    let (older, newer, tied) = ("2.phone\nn 1", "3.laptop\nn 2", "3.laptop\nn 3");
+    laptop.merge(&[change(older), change(newer), change(tied)]).unwrap();
+    phone.merge(&[change(tied), change(older), change(newer), change(older)]).unwrap();
+    assert_eq!(laptop.changes().unwrap(), [change(tied)]);
+    assert_eq!(phone.root(), laptop.root());
+    // A deletion wins whatever the stamp, and stays.
+    laptop.merge(&[change("deleted"), change("9.phone\nn 4")]).unwrap();
+    assert_eq!(laptop.changes().unwrap(), [change("deleted")]);
 }
 
 #[test]
@@ -584,26 +613,23 @@ fn collections_are_listed_by_name_whatever_they_hold() {
 }
 
 #[test]
-fn stamps_say_which_write_each_field_holds() {
+fn a_stamp_says_which_write_a_record_holds() {
     let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
     let mut tx = laptop.begin();
     tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
+    assert_eq!(tx.stamp("todos", "t1").unwrap(), Some(stamp(1, "laptop")));
     tx.commit().unwrap();
     phone.merge_from(&mut laptop).unwrap();
     let mut tx = phone.begin();
     tx.update("todos", "t1", json!({ "done": true })).unwrap();
     tx.commit().unwrap();
     laptop.merge_from(&mut phone).unwrap();
-
-    let stamps = laptop.begin().stamps("todos", "t1").unwrap().unwrap();
-    let written_by = |field: &str| (stamps[field].counter, stamps[field].device.as_str());
-    assert_eq!(written_by("title"), (1, "laptop"));
-    assert_eq!(written_by("done"), (2, "phone"));
+    assert_eq!(laptop.begin().stamp("todos", "t1").unwrap(), Some(stamp(2, "phone")));
 
     let mut tx = laptop.begin();
     tx.delete("todos", "t1").unwrap();
-    assert_eq!(tx.stamps("todos", "t1").unwrap(), None);
-    assert_eq!(tx.stamps("todos", "missing").unwrap(), None);
+    assert_eq!(tx.stamp("todos", "t1").unwrap(), None);
+    assert_eq!(tx.stamp("todos", "missing").unwrap(), None);
 }
 
 #[test]
@@ -654,17 +680,20 @@ fn a_database_opens_from_another_ones_bytes() {
     ));
 }
 
-/// A change to `items/a` that sets one field, as another store might send it.
-fn change_of(field: &str, counter: u64, device: &str) -> Change {
-    let stamp = Stamp {
+fn stamp(counter: u64, device: &str) -> Stamp {
+    Stamp {
         counter,
         device: device.into(),
-    };
-    let field = (field.to_owned(), Field { stamp, value: json!(1) });
+    }
+}
+
+/// A change to `items/a` that holds one field, as another store might send it.
+fn change_of(field: &str, counter: u64, device: &str) -> Change {
+    let values = Json::Object([(field.to_owned(), json!(1))].into_iter().collect());
     Change {
         collection: "items".into(),
         id: "a".into(),
-        record: Record::Live(BTreeMap::from([field])),
+        record: encode(&Record::Live(stamp(counter, device), values.as_object().cloned().unwrap())),
     }
 }
 
@@ -672,13 +701,10 @@ fn change_of(field: &str, counter: u64, device: &str) -> Change {
 fn a_merge_refuses_names_that_could_not_be_read_back() {
     let mut db = Db::in_memory("laptop").unwrap();
     for (field, device) in [("a b", "phone"), ("", "phone"), ("a\nb", "phone"), ("a", "my phone"), ("a", "")] {
-        assert!(
-            matches!(db.merge(&[change_of(field, 1, device)]), Err(Error::Invalid(_))),
-            "{field:?} from {device:?}"
-        );
+        assert!(db.merge(&[change_of(field, 1, device)]).is_err(), "{field:?} from {device:?}");
     }
-    assert!(decode("live\n 1.phone 1").is_err());
-    assert!(decode("live\na 1. 1").is_err());
+    assert!(decode("1.phone\n 1").is_err());
+    assert!(decode("1.\na 1").is_err());
     assert_eq!(db.begin().state("items", "a").unwrap(), State::Absent);
 }
 

@@ -124,15 +124,15 @@ export function showDeleteConfirm(item: HTMLElement): void {
   );
 }
 
-/** The card's fields as a form, each with the device and write that last set it. */
-export function showEditForm(item: HTMLElement, values: Untyped[string], stamps: { [field: string]: Stamp }): void {
+/** The card's fields as a form, under the device and write that last set the record. */
+export function showEditForm(item: HTMLElement, values: Untyped[string], stamp: Stamp | undefined): void {
   const rows = Object.entries(values).map(([name, value]) => {
-    const stamp = stamps[name];
-    const row = fieldRow(el("code", {}, [name]), textArea("value", valueText(value), `Value of ${name}`), stampLabel(stamp));
+    const row = fieldRow(el("code", {}, [name]), textArea("value", valueText(value), `Value of ${name}`), el("span", { className: "sde-stamp" }, [""]));
     row.dataset.name = name;
     return row;
   });
   const form = el("form", { className: "sde-edit" }, [
+    stampLabel(stamp),
     ...rows,
     formError(),
     el("div", { className: "sde-edit-actions" }, [
@@ -197,7 +197,7 @@ export function typedFields(form: HTMLElement): FieldText[] {
 function stampLabel(stamp: Stamp | undefined): HTMLElement {
   if (!stamp) return el("span", { className: "sde-stamp" }, [""]);
   // A counter, not a time: stamps hold no clock. A later counter wins a merge.
-  return el("span", { className: "sde-stamp", title: `Last written by ${stamp.device}, at counter ${stamp.counter}` }, [`${stamp.device} #${stamp.counter}`]);
+  return el("span", { className: "sde-stamp", title: `Last written by ${stamp.device}, at counter ${stamp.counter}` }, [`Last written by ${stamp.device} #${stamp.counter}`]);
 }
 
 function fieldRow(name: HTMLElement, value: HTMLElement, stamp: HTMLElement): HTMLElement {

@@ -16,42 +16,46 @@ like. The result is the same.
 
 - **Copy:** one database file that holds your data. A user with a laptop and a phone has two copies.
 - **Device name:** the name you give a copy when you open it.
-- **Stamp:** a note stored with each field of a record. It holds a counter and the device name of
-  the copy that last wrote the field.
+- **Stamp:** a note stored with each record. It holds a counter and the device name of the copy
+  that last wrote the record.
 - **Sync:** an exchange between two copies that leaves both with the same records.
 - **Root:** a short code that sums up everything in a database. Two databases with the same records
   have the same root.
 
 ## Which change wins
 
-StarlingDB applies three rules, in this order:
+StarlingDB applies two rules, in this order:
 
 1. **A deletion always wins.** If any copy deletes a record, the record is deleted on every copy
    after they merge. This is true even if another copy changed the record later.
-2. **Different fields do not conflict.** If one copy changes a record's title and another copy
-   changes its due date, the merged record has both changes.
-3. **For the same field, the higher stamp wins.** The stamp with the higher counter wins. If the
-   counters are equal, the device name that sorts later wins.
+2. **Otherwise the record with the higher stamp wins, whole.** The stamp with the higher counter
+   wins. If the counters are equal, the device name that sorts later wins. The merged record is
+   one copy's record, with all of its fields. Nothing of the other copy's record is kept.
 
-Each time a copy updates a record, it sets the counter of the changed fields to one more than the
-highest counter in that record.
+Each time a copy updates a record, it sets the record's counter to one more than it was.
 
 :::caution
-The counter is not a clock. If two copies change the same field while apart, the winner is the copy
+If two copies change the same record while apart, one copy's changes are lost, even if the two
+changed different fields. If one copy changes a record's title and another copy changes its due
+date, the merged record has only one of those changes.
+:::
+
+:::caution
+The counter is not a clock. If two copies change the same record while apart, the winner is the copy
 that has written to that record more times. It is not always the copy that wrote most recently.
 :::
 
 ## Design your records for merging
 
-- **Put values that change together in one field.** A field that holds an object or an array merges
-  as one value. One copy's whole value wins.
-- **Put values that change separately in separate fields.** Then two copies can change them without
-  a conflict.
+- **Put values that change together in one record.** A record merges as one value. One copy's
+  whole record wins.
+- **Put values that change separately in separate records.** Then two copies can change them
+  without losing either change.
 - **Use `null` to clear a field.** You cannot remove a field from a record.
 - **Do not rely on rules between records.** The only rule that survives a merge is that IDs are
   unique. For example, a record can refer to another record that a different copy has deleted.
-- **Use random IDs for ordinary records.** If two copies insert a record with the same ID, the
-  records merge into one, field by field. Use a fixed ID only when you want that.
+- **Use random IDs for ordinary records.** If two copies insert a record with the same ID, only
+  one of the two records is kept. Use a fixed ID only when you want that.
 
 ## Choose a device name
 
@@ -109,8 +113,9 @@ top of the tree the records are stored in:
 2. Otherwise the copy that asks fetches a summary of each part of the other copy's tree that it
    does not hold itself, a level at a time: the keys, and short codes for the records. It never
    fetches a part it holds, or anything below one.
-3. From those summaries it works out exactly which records differ. It fetches the other copy's
-   version of each, and sends its own.
+3. From those summaries it works out exactly which records differ. A record that only one copy
+   holds goes to the other. For a record that both hold, the two compare stamps, and only the
+   record that wins is sent.
 
 So a sync sends the records that changed, and no others. When one record changed on each side, it
 takes five to seven requests and about 25 KB in all, from 10,000 records to a million.

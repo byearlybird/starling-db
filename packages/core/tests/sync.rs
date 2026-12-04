@@ -124,13 +124,13 @@ fn two_devices_sync_through_a_servers_copy() {
     // With nothing new on either side, one request settles it and nothing travels.
     assert_eq!(sync(&mut phone, &mut server).1.trips, [Trip::default()]);
 
-    // Each field goes to the other device.
+    // Both write the record once while apart: the phone's is kept whole, as its name sorts later.
     update(&mut laptop, "a", json!({ "title": "Buy oat milk" }));
     update(&mut phone, "a", json!({ "done": true }));
     assert_eq!(sync(&mut laptop, &mut server).0, changed(&[]));
-    assert_eq!(sync(&mut phone, &mut server).0, changed(&["a"]));
+    assert_eq!(sync(&mut phone, &mut server).0, changed(&[]));
     assert_eq!(sync(&mut laptop, &mut server).0, changed(&["a"]));
-    let merged = json!({ "title": "Buy oat milk", "done": true });
+    let merged = json!({ "title": "Buy milk", "done": true });
     assert_eq!(laptop.begin().get("todos", "a").unwrap(), merged.as_object().cloned());
     assert_eq!(phone.begin().get("todos", "a").unwrap(), merged.as_object().cloned());
     assert_eq!(laptop.root(), phone.root());
@@ -148,13 +148,12 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
     assert_eq!(laptop.root(), server.root());
 
     // One record changed on each side: only the nodes on the paths to those two records are
-    // fetched. Both records come from the server, as the laptop holds both too, and only the one the
-    // laptop changed goes back.
+    // fetched. Each record travels one way, to the copy whose own lost.
     update(&mut laptop, "t00042", json!({ "done": true }));
     update(&mut server, "t04200", json!({ "done": true }));
     let (arrived, cost) = sync(&mut laptop, &mut server);
     assert_eq!(arrived, changed(&["t04200"]));
-    assert_eq!((cost.sent(), cost.received()), (1, 2));
+    assert_eq!((cost.sent(), cost.received()), (1, 1));
     assert!(cost.nodes() <= 12, "{} nodes", cost.nodes());
     assert!(cost.trips.len() <= 6, "{} requests", cost.trips.len());
     assert!(cost.largest_bytes < 16 * 1024, "{} bytes", cost.largest_bytes);
@@ -173,6 +172,56 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
     assert_eq!(arrived, changed(&[]));
     assert_eq!((cost.sent(), cost.received()), (1, 0));
     assert_eq!(laptop.root(), server.root());
+}
+
+#[test]
+fn a_record_both_copies_changed_travels_one_way_unless_their_stamps_are_the_same() {
+    let (mut server, mut laptop) = (db("server"), db("laptop"));
+    fill(&mut laptop, 100);
+    sync(&mut laptop, &mut server);
+    // The laptop wrote `t00001` twice and the server once, and the other way round for `t00002`.
+    update(&mut laptop, "t00001", json!({ "done": true }));
+    update(&mut laptop, "t00001", json!({ "title": "twice" }));
+    update(&mut server, "t00001", json!({ "title": "once" }));
+    update(&mut server, "t00002", json!({ "done": true }));
+    update(&mut server, "t00002", json!({ "title": "twice" }));
+    update(&mut laptop, "t00002", json!({ "title": "once" }));
+    let (arrived, cost) = sync(&mut laptop, &mut server);
+    assert_eq!(arrived, changed(&["t00002"]));
+    assert_eq!((cost.sent(), cost.received()), (1, 1));
+    assert_eq!(laptop.root(), server.root());
+
+    // Two copies that share a device name can write different records at one stamp. The stamps do
+    // not say which wins, so both travel, and the greater text is kept on both.
+    let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "laptop").unwrap();
+    update(&mut laptop, "t00003", json!({ "title": "here" }));
+    update(&mut twin, "t00003", json!({ "title": "there" }));
+    let (arrived, cost) = sync(&mut laptop, &mut twin);
+    assert_eq!(arrived, changed(&["t00003"]));
+    assert_eq!((cost.sent(), cost.received()), (1, 1));
+    assert_eq!(laptop.root(), twin.root());
+    assert_eq!(laptop.begin().get("todos", "t00003").unwrap().unwrap()["title"], json!("there"));
+    update(&mut laptop, "t00006", json!({ "title": "zebra" }));
+    update(&mut twin, "t00006", json!({ "title": "aardvark" }));
+    let (arrived, cost) = sync(&mut laptop, &mut twin);
+    assert_eq!(arrived, changed(&[]));
+    assert_eq!((cost.sent(), cost.received()), (1, 1));
+    assert_eq!(laptop.root(), twin.root());
+    assert_eq!(twin.begin().get("todos", "t00006").unwrap().unwrap()["title"], json!("zebra"));
+
+    // A deletion wins from either side, whatever the other wrote since.
+    let mut tx = laptop.begin();
+    tx.delete("todos", "t00004").unwrap();
+    tx.commit().unwrap();
+    update(&mut twin, "t00004", json!({ "done": true }));
+    let mut tx = twin.begin();
+    tx.delete("todos", "t00005").unwrap();
+    tx.commit().unwrap();
+    update(&mut laptop, "t00005", json!({ "done": true }));
+    let (arrived, cost) = sync(&mut laptop, &mut twin);
+    assert_eq!(arrived, changed(&["t00005"]));
+    assert_eq!((cost.sent(), cost.received()), (1, 1));
+    assert_eq!(laptop.root(), twin.root());
 }
 
 #[test]
@@ -286,7 +335,8 @@ fn a_copy_never_seen_before_syncs_like_any_other() {
     update(&mut copy, "t00100", json!({ "done": true }));
     let (arrived, cost) = sync(&mut copy, &mut server);
     assert_eq!(arrived, changed(&[]));
-    assert_eq!((cost.sent(), cost.received()), (1, 1));
+    // Only the copy's record travels: the server's older one is not fetched.
+    assert_eq!((cost.sent(), cost.received()), (1, 0));
     assert_eq!(copy.root(), server.root());
 
     // A server restored from nothing is filled again by whichever copy syncs next.
@@ -501,6 +551,7 @@ fn summaries_that_name_a_node_twice_are_refused() {
         root: Some(root),
         nodes: vec![summary],
         changes: Vec::new(),
+        want: Vec::new(),
         after: None,
         gone: false,
     };
@@ -542,7 +593,7 @@ fn requests_and_replies_travel_as_json() {
         sent,
         json!({
             "keys": ["todos/b"],
-            "changes": [{ "collection": "todos", "id": "a", "record": "live\ndone 1.laptop false\ntitle 1.laptop \"Buy milk\"" }],
+            "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ndone false\ntitle \"Buy milk\"" }],
         })
     );
     assert_eq!(&SyncRequest::from_json(&sent).unwrap(), session.request());
@@ -551,7 +602,7 @@ fn requests_and_replies_travel_as_json() {
         reply.to_json(),
         json!({
             "root": starlingdb::hash::hex(&server.root().unwrap()),
-            "changes": [{ "collection": "todos", "id": "b", "record": "live\ndone 1.server false\ntitle 1.server \"Call home\"" }],
+            "changes": [{ "collection": "todos", "id": "b", "record": "1.server\ndone false\ntitle \"Call home\"" }],
         })
     );
     assert_eq!(laptop.finish_sync(&mut session, &reply).unwrap(), (changed(&["b"]), SyncStep::Same));
@@ -574,10 +625,6 @@ fn requests_and_replies_travel_as_json() {
         (json!({ "changes": 7 }), "`changes`"),
         (json!({ "after": 7 }), "`after`"),
         (json!({ "changes": [{ "collection": "todos", "id": "a" }] }), "string `record`"),
-        (
-            json!({ "changes": [{ "collection": "todos", "id": "a", "record": "live\ntitle 1.laptop  1" }] }),
-            "canonical",
-        ),
     ] {
         let refused = SyncRequest::from_json(&bad).unwrap_err().to_string();
         assert!(refused.contains(problem), "{bad}: {refused}");
@@ -595,6 +642,10 @@ fn requests_and_replies_travel_as_json() {
         assert!(SyncReply::from_json(&bad).is_err(), "{bad}");
     }
     assert!(Change::from_json(&json!("a")).is_err());
+    // A record is carried unread, and refused when it is merged in if it is not in its one spelling.
+    let misspelt = json!({ "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
+    let refused = server.answer_sync(&SyncRequest::from_json(&misspelt).unwrap()).unwrap_err();
+    assert!(refused.to_string().contains("canonical"), "{refused}");
     // A budget too small to hold a record is refused, and so is a key that names no record.
     assert!(
         server

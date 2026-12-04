@@ -69,6 +69,16 @@ fn main() -> Result<()> {
         }
         tx.commit()?;
     }
+    // Records large enough that sending one costs more than finding it.
+    let mut tx = server.begin();
+    for i in 0..200 {
+        tx.insert(
+            "notes",
+            &id_of(i),
+            json!({ "title": format!("note {i}"), "body": "y".repeat(20_000) }),
+        )?;
+    }
+    tx.commit()?;
     let device_path = format!("{dir}/sync-device.db");
     std::fs::write(&device_path, server.to_bytes()?)?;
     let mut device = Db::open(&device_path, "device")?;
@@ -89,6 +99,24 @@ fn main() -> Result<()> {
     }
     tx.commit()?;
     measure("1,000 records changed on the server", &mut device, &mut server)?;
+
+    let mut tx = device.begin();
+    for version in 0..1000 {
+        tx.update(
+            "todos",
+            &id_of(random_index()),
+            json!({ "title": format!("changed here {version}") }),
+        )?;
+    }
+    tx.commit()?;
+    measure("1,000 records changed on the device", &mut device, &mut server)?;
+
+    let mut tx = device.begin();
+    for i in 0..100 {
+        tx.update("notes", &id_of(i), json!({ "title": format!("changed here {i}") }))?;
+    }
+    tx.commit()?;
+    measure("100 records of 20 KB changed on the device", &mut device, &mut server)?;
 
     let mut empty = open(dir, "sync-empty", "empty")?;
     measure("a device with no records", &mut empty, &mut server)?;
