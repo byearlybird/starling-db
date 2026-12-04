@@ -106,6 +106,34 @@ export class UserDb extends DurableObject {
 }
 ```
 
+`SyncedObject` is that object written for you, with what a real app adds: a WebSocket that tells
+each device when another changed the copy, and a way to close a database for good. Extend it, and
+send it each device's requests:
+
+```js
+import { SyncedObject } from "starlingdb/cloudflare";
+
+export class UserDb extends SyncedObject {}
+
+// in the Worker, once it knows whose object the request is for:
+return userDb.fetch(request); // a POST is one request of a sync; a WebSocket upgrade hears of changes
+```
+
+| | |
+| --- | --- |
+| `db` | The copy, for methods of your own to read and write. |
+| `fetch(request)` | Answers a device's sync (410 once closed), or accepts its socket. |
+| `sync(request)` | One request of a sync, as a method: `undefined` once closed. |
+| `changed()` | Tells every open socket to sync. Call it after a method of yours writes to `db`. |
+| `accept(...tags)` | Accepts a socket with tags, for a `fetch` of your own that checks who is asking first. |
+| `close()` | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
+
+The copy writes under the name "server", which no device may share. A constructor that calls
+`super(ctx, env, "tasks-server")` gives it another.
+
+It speaks what [starlingdb-worker](packages/worker)'s `sync` option expects of a server. The four
+apps in [`apps/`](apps) use it.
+
 On a server of your own, `starlingdb/node` keeps that copy in a file on disk, under Node or Bun:
 `diskFile(path)` is the file, with a `<path>.lock` beside it while it is open so that no second
 process on the machine opens it too. `Db` is ready on import.

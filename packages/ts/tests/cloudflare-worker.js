@@ -1,7 +1,7 @@
 // The Worker that tests/cloudflare.js runs in the Workers runtime: a Durable Object that holds a
 // server's copy, and checks its file against a model of one.
 import { DurableObject } from "cloudflare:workers";
-import { Db, answerSync, durableFile } from "../dist/cloudflare.js";
+import { Db, SyncedObject, answerSync, durableFile } from "../dist/cloudflare.js";
 import { checkFile } from "./file-model.js";
 
 export class Copy extends DurableObject {
@@ -43,9 +43,26 @@ export class Copy extends DurableObject {
   }
 }
 
+/** `SyncedObject` as an app extends it: with a method of its own that writes to the copy. */
+export class Shared extends SyncedObject {
+  add(id, title) {
+    this.db.insert("todos", id, { title });
+    this.changed();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const [, name, method] = new URL(request.url).pathname.split("/");
+    // A device's own requests go to the object as they are: it answers both a sync and a socket.
+    if (name === "shared" && method === "device") return env.SHARED.get(env.SHARED.idFromName("shared")).fetch(request);
+    if (name === "shared") {
+      try {
+        return Response.json((await env.SHARED.get(env.SHARED.idFromName("shared"))[method](...(await request.json()))) ?? null);
+      } catch (error) {
+        return new Response(String(error), { status: 500 });
+      }
+    }
     const copy = env.COPY.get(env.COPY.idFromName(name));
     try {
       return Response.json(await copy[method](...(await request.json())));

@@ -3,50 +3,22 @@
 //
 // Who may sync a project is the server's to say: the member list lives in the project object's
 // own storage, beside the database rather than in it, so no member can edit it by syncing.
-import { DurableObject } from "cloudflare:workers";
-import { Db, answerSync, durableFile, type SyncRequest } from "starlingdb/cloudflare";
+import { SyncedObject } from "starlingdb/cloudflare";
 import { base64url, personOf } from "./person";
 
 type Env = { HOMES: DurableObjectNamespace<Home>; PROJECTS: DurableObjectNamespace<Project> };
 
-/** A database that devices sync with, and that tells their open sockets when it changed. */
-class Synced extends DurableObject<Env> {
-  db = new Db(durableFile(this.ctx.storage), "server");
-
-  protected answer(request: SyncRequest) {
-    const before = this.db.root();
-    const reply = answerSync(this.db, request);
-    if (this.db.root() !== before) this.poke();
-    return reply;
-  }
-
-  protected poke() {
-    for (const socket of this.ctx.getWebSockets()) socket.send("changed");
-  }
-
-  /** A device's socket, tagged with the person it is for. Hibernatable: the object can sleep while it's open. */
-  protected accept(person: string) {
-    const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server, [person]);
-    return new Response(null, { status: 101, webSocket: client });
-  }
-}
-
 /** A person's home database: `projects` (written by the server only) and `profile` (theirs). */
-export class Home extends Synced {
-  sync(request: SyncRequest) {
-    return this.answer(request);
-  }
-
-  async fetch() {
-    return this.accept("me");
+export class Home extends SyncedObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, "tasks-shared-home"); // the name this copy writes under: no device may share it
   }
 
   /** Puts a project in the person's list, or marks it left. IDs are never reused once deleted, so it's never deleted. */
   setMembership(project: string, member: boolean) {
     if (this.db.get("projects", project)) this.db.update("projects", project, { member });
     else this.db.insert("projects", project, { member });
-    this.poke();
+    this.changed(); // tell the person's devices
   }
 }
 
@@ -55,7 +27,11 @@ export type Member = { person: string; name: string; owner: boolean };
 const INVITE_DAYS = 7;
 
 /** A project's database (`info` and `tasks`), with its member list and invites kept beside it. */
-export class Project extends Synced {
+export class Project extends SyncedObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, "tasks-shared-project"); // the name this copy writes under: no device may share it
+  }
+
   members(): Member[] {
     return this.ctx.storage.kv.get<Member[]>("members") ?? [];
   }
@@ -75,14 +51,12 @@ export class Project extends Synced {
     this.db.insert("info", "project", { name });
   }
 
-  /** One request of a member's sync; `undefined` for anyone else. */
-  sync(person: string, request: SyncRequest) {
-    return this.isMember(person) ? this.answer(request) : undefined;
-  }
-
+  /** A member's sync or socket; 403 for anyone else. The Worker says who it is, in `X-Person`. */
   async fetch(request: Request) {
     const person = request.headers.get("X-Person")!;
-    return this.isMember(person) ? this.accept(person) : new Response("not a member", { status: 403 });
+    if (!this.isMember(person)) return new Response("not a member", { status: 403 });
+    // The socket is tagged with the person, so `remove` can close theirs.
+    return request.headers.get("Upgrade") === "websocket" ? this.accept(person) : super.fetch(request);
   }
 
   /** A new invite code, good for one person, for a week. */
@@ -143,8 +117,7 @@ export default {
     let match: RegExpMatchArray | null;
 
     // The person's home database.
-    if (route === "POST /api/home/sync") return Response.json(await home(person).sync(await request.json()));
-    if (route === "GET /api/home/live" && isSocket) return home(person).fetch(request);
+    if (route === "POST /api/home/sync" || (route === "GET /api/home/live" && isSocket)) return home(person).fetch(request);
 
     // A new project, with the person as its owner.
     if (route === "POST /api/projects") {
@@ -159,11 +132,7 @@ export default {
       const [, id, action, other] = match;
       const stub = project(id);
 
-      if (action === "sync" && request.method === "POST") {
-        const reply = await stub.sync(person, await request.json());
-        return reply ? Response.json(reply) : forbidden();
-      }
-      if (action === "live" && isSocket) {
+      if ((action === "sync" && request.method === "POST") || (action === "live" && isSocket)) {
         const headers = new Headers(request.headers);
         headers.set("X-Person", person);
         return stub.fetch(new Request(request, { headers }));

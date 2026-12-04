@@ -10,6 +10,9 @@
 //     }
 //   }
 //
+// `SyncedObject` is that object written for you, with the sockets that tell devices of a change
+// (see synced-object.ts).
+//
 // On a device, `db.sync((request) => …)` sends each request to that method and resolves to its
 // answer. An object runs one call at a time and `Db` is synchronous, so nothing comes between a
 // request's merge and its answer. `examples/cloudflare` is a whole Worker.
@@ -23,4 +26,5 @@ initSync({ module });
 
 export * from "./server.js";
 export { durableFile } from "./durable-file.js";
+export { SyncedObject } from "./synced-object.js";
 export type { SqlStorage } from "./durable-file.js";

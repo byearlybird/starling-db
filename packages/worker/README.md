@@ -108,6 +108,9 @@ An opener takes one argument at most: several values go in an object. Its option
 | `sync.live` | A WebSocket on which the server says "changed". The library syncs when it opens and on every message, and reconnects when it drops. |
 | `sync.headers` | Sent with every sync request, e.g. `Authorization`. |
 
+On Cloudflare, `SyncedObject` from `starlingdb/cloudflare` is the server's half of `sync`: it
+answers `url`, and is the socket at `live`.
+
 - **`client.open`** returns the database at once. Its calls wait until it's open. Opening a file
   that's open already gives the same handle, which closes when each `open` of it has closed.
 - **An opener is synchronous.** A file name or key that takes work to find, such as one derived

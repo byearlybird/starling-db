@@ -26,7 +26,7 @@ function start() {
       { type: "CompiledWasm", include: ["**/*.wasm"] },
     ],
     compatibilityDate: "2025-01-01",
-    durableObjects: { COPY: { className: "Copy", useSQLite: true } },
+    durableObjects: { COPY: { className: "Copy", useSQLite: true }, SHARED: { className: "Shared", useSQLite: true } },
     durableObjectsPersist: storage,
   });
 }
@@ -85,6 +85,44 @@ try {
   // Another user's object holds another database.
   assert.deepEqual(await call("user-2", "inspect"), { count: 0 });
   console.log("devices sync through a Durable Object: passed");
+
+  // `SyncedObject`: a device syncs by POSTing to it, and hears of changes on a socket.
+  const device = "http://worker/shared/device";
+  const post = async (request) => {
+    const response = await worker.dispatchFetch(device, { method: "POST", body: JSON.stringify(request) });
+    if (!response.ok) throw Object.assign(new Error(await response.text()), { status: response.status });
+    return response.json();
+  };
+  // A real socket, as a browser opens one, to the address the runtime listens at.
+  const live = new URL("/shared/device", await worker.ready);
+  live.protocol = "ws:";
+  const webSocket = new WebSocket(live);
+  const heard = [];
+  webSocket.addEventListener("message", (event) => heard.push(event.data));
+  await new Promise((resolve) => webSocket.addEventListener("open", resolve));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  const tablet = await openInMemory("tablet");
+  await tablet.sync(post); // nothing to say yet: the copy doesn't change, so no one is told
+  await settle();
+  assert.deepEqual(heard, []);
+  await tablet.insert("todos", "t", { title: "From the tablet" });
+  await tablet.sync(post);
+  await call("shared", "add", "s", "From the server"); // a method of the app's own, which calls `changed`
+  await settle();
+  assert.deepEqual(heard, ["changed", "changed"]);
+  await tablet.sync(post);
+  assert.deepEqual(await tablet.get("todos", "s"), { title: "From the server" });
+
+  // Closed: what it held is deleted, a sync is answered 410, and sockets are closed with 4410:
+  // the one that was open, and one opened after. Node's socket waits some seconds for the
+  // connection to drop before it says so.
+  const closeCode = (socket) => new Promise((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
+  const hungUp = closeCode(webSocket);
+  await call("shared", "close");
+  assert.equal(await tablet.sync(post).catch((error) => error.status), 410);
+  assert.deepEqual(await Promise.all([hungUp, closeCode(new WebSocket(live))]), [4410, 4410]);
+  console.log("a SyncedObject syncs, tells its sockets, and closes: passed");
 
   // The runtime is stopped and started: the object opens the file its storage kept.
   await worker.dispose();

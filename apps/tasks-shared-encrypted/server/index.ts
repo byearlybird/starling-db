@@ -4,42 +4,17 @@
 //
 // The one thing it adds to tasks-encrypted's relay is `close`: a project's members close its old
 // relay when they move it to a new secret, to leave someone out.
-import { DurableObject } from "cloudflare:workers";
-import { Db, answerSync, durableFile, type SyncRequest } from "starlingdb/cloudflare";
+import { SyncedObject } from "starlingdb/cloudflare";
 
 type Env = { RELAYS: DurableObjectNamespace<Relay> };
 
-export class Relay extends DurableObject<Env> {
-  db = new Db(durableFile(this.ctx.storage), "server");
-
-  get closed() {
-    return this.ctx.storage.kv.get<boolean>("closed") ?? false;
-  }
-
-  /** One request of a device's `db.sync`; `undefined` once closed. Tells every open socket when it changed the copy here. */
-  sync(request: SyncRequest) {
-    if (this.closed) return undefined;
-    const before = this.db.root();
-    const reply = answerSync(this.db, request);
-    if (this.db.root() !== before) {
-      for (const socket of this.ctx.getWebSockets()) socket.send("changed");
-    }
-    return reply;
-  }
-
-  /** Deletes everything held here, and refuses every sync from now on. */
-  async close() {
-    await this.ctx.storage.deleteAll();
-    this.ctx.storage.kv.put("closed", true);
-    for (const socket of this.ctx.getWebSockets()) socket.close(4410, "closed");
-  }
-
-  /** A device's socket. Hibernatable: the object can sleep while sockets stay open. Once closed, it says so and hangs up. */
-  async fetch() {
-    const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
-    if (this.closed) server.close(4410, "closed");
-    return new Response(null, { status: 101, webSocket: client });
+/**
+ * A sealed database. `SyncedObject` answers each device's sync and tells the others' sockets of a
+ * change; its `close` deletes what's held, and has every device see the database as gone.
+ */
+export class Relay extends SyncedObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, "tasks-shared-encrypted-relay"); // the name this copy writes under: no device may share it
   }
 }
 
@@ -54,16 +29,11 @@ export default {
     if (!key || !ACCESS_KEY.test(key)) return new Response("no access key", { status: 401 });
     const relay = env.RELAYS.get(env.RELAYS.idFromName(key));
 
-    if (url.pathname === "/api/sync" && request.method === "POST") {
-      const reply = await relay.sync(await request.json());
-      return reply ? Response.json(reply) : new Response("closed", { status: 410 });
-    }
+    // A sync is a POST, and the socket an upgrade: the object answers both, and says so once it's closed.
+    if (url.pathname === "/api/sync" || url.pathname === "/api/live") return relay.fetch(request);
     if (url.pathname === "/api/close" && request.method === "POST") {
       await relay.close();
       return new Response(null, { status: 204 });
-    }
-    if (url.pathname === "/api/live" && request.headers.get("Upgrade") === "websocket") {
-      return relay.fetch(request);
     }
     return new Response("not found", { status: 404 });
   },
