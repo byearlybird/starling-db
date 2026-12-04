@@ -240,6 +240,10 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * elsewhere waits to be found.
    */
   verify(): void;
+  /** One record as `merge` takes it, in its text encoding; `undefined` if this database has never held it. */
+  change(collection: string, id: string): Change | undefined;
+  /** Every record as `merge` takes it, in key order. It reads the whole file. */
+  changes(): Change[];
   /** Merges changes from another database in one commit: any order, any number of times. Returns the records it changed here. */
   merge(changes: Change[]): Changed[];
   /**

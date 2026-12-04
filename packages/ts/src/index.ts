@@ -34,6 +34,8 @@ import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
 
 export { memoryFile } from "./memory-file.js";
 export { answerSync } from "./sync.js";
+export { generateSecret, sealed } from "./sealed.js";
+export type { SealedDb } from "./sealed.js";
 export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
 
 /** `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does. */
@@ -64,6 +66,10 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   toBytes(): Promise<Uint8Array<ArrayBuffer>>;
   sizeBytes(): Promise<number>;
   merge(changes: Change[]): Promise<Changed[]>;
+  /** One record as `merge` takes it, in its text encoding; `undefined` if the database has never held it. */
+  change(collection: string, id: string): Promise<Change | undefined>;
+  /** Every record as `merge` takes it, in key order. It reads the whole file. */
+  changes(): Promise<Change[]>;
   /**
    * Syncs with another copy, such as a server's. `exchange` takes each request to that copy and
    * resolves to its `answerSync`. Returns `changed`, the records the answers changed here, to read
@@ -246,6 +252,8 @@ function through<Schema extends Collections<Schema>>(
     toBytes: () => call((db) => db.toBytes()),
     sizeBytes: () => call((db) => db.sizeBytes()),
     merge: (changes) => call((db) => db.merge(changes)),
+    change: (collection, id) => call((db) => db.change(collection, id)),
+    changes: () => call((db) => db.changes()),
     verify: () => call((db) => db.verify()),
     close,
   };

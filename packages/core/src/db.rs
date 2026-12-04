@@ -168,6 +168,12 @@ impl Db {
         Ok(changes)
     }
 
+    /// One record as another store needs it to merge, in its text encoding: `None` if this store
+    /// has never held it. A deleted record is the change that deletes it.
+    pub fn change(&mut self, collection: &str, id: &str) -> Result<Option<Change>> {
+        self.change_at(&records::record_key(collection, id)?)
+    }
+
     /// Every node of the tree the records are held in, by hash. See `sync.rs`.
     pub(crate) fn node_pointers(&mut self) -> Result<HashMap<Hash, Pointer>> {
         self.store.node_pointers()

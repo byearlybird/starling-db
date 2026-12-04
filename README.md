@@ -133,6 +133,29 @@ In Rust, `db.sync_with(|request| …)` and `db.answer_sync(&request)` are the sa
 in `src/sync.rs`. `SyncRequest`, `SyncReply` and `Change` each have a `to_json` and a `from_json`,
 the same JSON in Rust and JavaScript, so a server in one answers a device in the other.
 
+## Syncing end-to-end encrypted
+
+`sealed(app, mirror, secret)` from `starlingdb` syncs a device through a server that holds its
+records sealed, so whoever runs the server cannot read them. The server is the same `answerSync`
+and needs no key, since a merge reads only a record's stamp. The device keeps two databases: `app`
+holds the records in plain text, for queries, and `mirror` holds them sealed with AES-GCM and is
+the copy that syncs. Collections and IDs are hidden too, behind a keyed hash.
+
+```js
+import { generateSecret, open, sealed } from "starlingdb";
+
+const secret = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
+const db = await sealed(await open("app.starling", device), await open("app.sealed", device), secret);
+await db.insert("todos", "t1", { title: "Buy milk", done: false });
+await db.sync(exchange);
+```
+
+The server still sees how many records there are, their sizes, which are deleted, their stamps
+(write counts, and the device name that wrote each last) and when they change: name devices with a
+random ID. Opening the pair compares every record of the two, which reads both files whole.
+Sharing the secret between devices is left to the app. `packages/ts/src/sealed.ts` has the details,
+and `packages/ts/tests/sealed.test.ts` the tests.
+
 ## Where things live
 
 Each layer uses only the ones above it. Paths are within `packages/core`.

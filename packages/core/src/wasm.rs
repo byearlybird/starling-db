@@ -369,6 +369,19 @@ impl WasmDb {
         self.db().and_then(|db| db.verify()).map_err(thrown)
     }
 
+    /// One record as `merge` takes it, `{ collection, id, record }`, or `undefined` if this
+    /// database has never held it.
+    pub fn change(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
+        let change = self.db().and_then(|mut db| db.change(collection, id)).map_err(thrown)?;
+        Ok(change.map_or(JsValue::UNDEFINED, |change| to_js(&change.to_json())))
+    }
+
+    /// Every record as `merge` takes it, in key order. It reads the whole file.
+    pub fn changes(&self) -> std::result::Result<JsValue, JsError> {
+        let changes = self.db().and_then(|mut db| db.changes()).map_err(thrown)?;
+        Ok(to_js(&Json::Array(changes.iter().map(Change::to_json).collect())))
+    }
+
     /// Merges changes from another database in one commit: any order, any number of times. A
     /// change is `{ collection, id, record }`, the record in its text encoding. Returns the records it
     /// changed here as `{ collection, id }`.
