@@ -1,8 +1,10 @@
 # starlingdb
 
-An embedded, single-user database that merges: one file, read and written in-process by one
-writer, whose records merge with any other copy's. Two stores holding the same records have the
-same root hash, and comparing two stores reads only the parts that differ.
+The embedded database for apps and agents. Copies for every user, device, and agent. Write to
+each on its own; merge them in any order.
+
+Each copy is one file, read and written in-process by one writer. Two copies holding the same
+records have the same root hash, and comparing two copies reads only the parts that differ.
 
 Alpha: the file format and the API can still change. `FEATURES.md` compares it with SQLite, and
 the documentation site in `apps/docs` is the guide to using it.

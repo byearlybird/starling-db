@@ -1,7 +1,7 @@
 {
   "name": "@starlingdb/core",
   "version": "0.1.0",
-  "description": "An embedded, single-user database whose copies merge, for browsers",
+  "description": "The embedded database for apps and agents, whose copies merge: in browsers, Node, Bun and Cloudflare",
   "license": "MPL-2.0",
   "homepage": "https://starlingdb.dev",
   "repository": {

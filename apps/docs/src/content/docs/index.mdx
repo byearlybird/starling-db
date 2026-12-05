@@ -1,9 +1,9 @@
 ---
 title: StarlingDB
-description: An embedded, single-user database whose copies merge.
+description: The embedded database for apps and agents.
 template: splash
 hero:
-  tagline: An embedded, single-user database whose copies merge. One file, read and written in-process, in Rust and in the browser.
+  tagline: The embedded database for apps and agents. Copies for every user, device, and agent. Write to each on its own; merge them in any order.
   actions:
     - text: Start in TypeScript
       link: /typescript/quickstart/
@@ -36,9 +36,13 @@ wins. [Merging](/merging/) explains the rules.
 Two databases that hold the same records have the same root, a short code. Compare the roots to
 check that two copies match.
 
+Copies also let several agents work on the same data at once. Give each agent a copy, and merge the
+copies back in any order. [Parallel agents](/agents/) shows how.
+
 ## How it compares with SQLite
 
-Like SQLite, StarlingDB is one file that your app reads and writes directly, with one writer.
+Like SQLite, each copy of a StarlingDB database is one file that your app reads and writes directly,
+with one writer.
 Unlike SQLite, it stores JSON records and not tables, it has no SQL, and its copies merge.
 
 | | StarlingDB | SQLite |

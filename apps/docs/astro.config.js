@@ -16,6 +16,7 @@ export default defineConfig({
           items: ["rust/quickstart", "rust/records", { label: "API on docs.rs", link: "https://docs.rs/starlingdb" }],
         },
         { label: "How it works", items: ["merging", "files"] },
+        { label: "Guides", items: ["agents"] },
         { label: "Tools", items: ["editor"] },
       ],
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starling-db" }],
