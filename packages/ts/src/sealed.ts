@@ -1,6 +1,6 @@
 // End-to-end encrypted sync: a device syncs through a server that holds its records sealed, so
 // whoever runs the server cannot read them. The server is the same `answerSync` as ever and needs
-// no key: a merge reads only a record's first line, its stamp, and keeps the winner whole.
+// no key: a merge compares only the stamp of each field, and keeps the winning field as it came.
 //
 //   const secret = generateSecret();          // 32 bytes, shared by the user's devices, never sent
 //   const db = await sealed(await open<Schema>("app.starling", "laptop"),
@@ -13,23 +13,36 @@
 // cover what it holds, so the copy a server compares with must hold exactly what the server does.
 //
 // In the mirror every record is in one collection, `sealed`, under an ID that is a keyed hash of
-// its collection and ID, so the server learns neither. A live record keeps its stamp and holds one
-// field, `sealed`: AES-GCM of its collection, ID and whole text, bound to its mirror ID and stamp.
-// A deleted record is `deleted` there too, as a merge must see it to let it win.
+// its collection and ID, so the server learns neither. A live record holds each of its fields
+// under a keyed hash of the field's name, with the field's own stamp, so the mirror merges field
+// by field exactly as the app's database does. A field's value is AES-GCM of its name and JSON,
+// bound to the mirror ID, the hashed name and the stamp. One more field, `record`, seals the
+// record's collection and ID. A deleted record is `deleted` there too, as a merge must see it to
+// let it win.
 //
-// The server still sees how many records there are, their sizes, which are deleted, each one's
-// stamp (how many times it was written, and the name of the device that wrote it last) and when
-// they change. Name devices with something that says nothing, such as a random ID.
+// A field seals to the same bytes on every device, every time: its nonce is a keyed hash of what
+// is sealed. Two copies of the mirror hold the same records only if they hold the same bytes, and
+// a write seals its whole record again, the fields it left alone included.
+//
+// The server still sees how many records there are and which are deleted; how many fields each
+// has, and each field's size; each field's stamp (how many times its record was written when it
+// was set, and the name of the device that set it); and when they change. It can tell that two
+// fields are the same field of one record, but not of two. Name devices with something that says
+// nothing, such as a random ID.
 //
 // Writes through the returned database are sealed into the mirror once they commit. One that
 // commits but is not sealed, as when a tab closes between the two, is sealed the next time the
 // pair is opened, when `sealed` compares every record of the two.
 import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index";
-import type { Change, Changed, Collections, Tx, Untyped } from "./starlingdb.js";
+import { recordFields, recordText } from "./starlingdb.js";
+import type { Change, Changed, Collections, RecordField, Tx, Untyped } from "./starlingdb.js";
 
 /** The one collection of the mirror. */
 const SEALED = "sealed";
 const DELETED = "deleted";
+/** The field of a mirror record that seals the record's collection and ID, and the stamp it always holds. */
+const NAME = "record";
+const NAME_STAMP = "0.sealed";
 
 /** `SharedDb`, with `sync` syncing the sealed mirror. The steps of a sync are left out, as they would skip the sealing. */
 export type SealedDb<Schema extends Collections<Schema> = Untyped> = Omit<
@@ -60,46 +73,76 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
   /** Each mirror ID this device has worked out, to the record it stands for: a deletion names no record. */
   const names = new Map<string, { collection: string; id: string }>();
 
+  const hashed = async (name: string) => base64url(new Uint8Array(await crypto.subtle.sign("HMAC", keys.names, utf8(name)), 0, 16));
+
   async function mirrorId(collection: string, id: string): Promise<string> {
-    const tag = await crypto.subtle.sign("HMAC", keys.names, utf8(`${collection}/${id}`));
-    const hid = base64url(new Uint8Array(tag, 0, 16));
+    const hid = await hashed(`${collection}/${id}`);
     names.set(hid, { collection, id });
     return hid;
   }
 
-  async function seal({ collection, id, record }: Change): Promise<Change> {
-    const hid = await mirrorId(collection, id);
-    if (record === DELETED) return { collection: SEALED, id: hid, record };
-    const stamp = head(record);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const payload = utf8(JSON.stringify({ collection, id, record }));
-    const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(`${hid}\n${stamp}`) }, keys.records, payload);
+  /** `text` sealed as the value of the field `name` of mirror record `hid`, written at `stamp`. */
+  async function sealField(hid: string, name: string, stamp: string, text: string): Promise<RecordField> {
+    const additionalData = utf8(`${hid}\n${name}\n${stamp}`);
+    const payload = utf8(text);
+    const nonceOf = new Uint8Array(additionalData.length + 1 + payload.length);
+    nonceOf.set(additionalData);
+    nonceOf.set(payload, additionalData.length + 1);
+    const iv = new Uint8Array(await crypto.subtle.sign("HMAC", keys.nonces, nonceOf), 0, 12);
+    const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData }, keys.records, payload);
     const sealedBytes = new Uint8Array(12 + box.byteLength);
     sealedBytes.set(iv);
     sealedBytes.set(new Uint8Array(box), 12);
-    return { collection: SEALED, id: hid, record: `${stamp}\nsealed ${JSON.stringify(base64(sealedBytes))}` };
+    return { name, stamp, json: JSON.stringify(base64(sealedBytes)) };
+  }
+
+  /** What `sealField` sealed in `field` of mirror record `hid`. */
+  async function openField(hid: string, { name, stamp, json }: RecordField): Promise<string> {
+    const sealedBytes = unbase64(JSON.parse(json));
+    const opened = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: sealedBytes.subarray(0, 12), additionalData: utf8(`${hid}\n${name}\n${stamp}`) },
+      keys.records,
+      sealedBytes.subarray(12),
+    );
+    return new TextDecoder().decode(opened);
+  }
+
+  async function seal({ collection, id, record }: Change): Promise<Change> {
+    const hid = await mirrorId(collection, id);
+    const fields = recordFields(record);
+    if (!fields) return { collection: SEALED, id: hid, record: DELETED };
+    const sealedFields = [await sealField(hid, NAME, NAME_STAMP, `${collection}/${id}`)];
+    for (const { name, stamp, json } of fields) {
+      // A field name holds no whitespace, so the first space ends it.
+      sealedFields.push(await sealField(hid, await hashed(`${collection}/${id}/${name}`), stamp, `${name} ${json}`));
+    }
+    return { collection: SEALED, id: hid, record: recordText(sealedFields) };
   }
 
   /** The app's record a mirror record stands for; `undefined` for a deletion of one this device has never held. */
   async function unseal({ id: hid, record }: Change): Promise<Change | undefined> {
-    if (record === DELETED) {
+    const sealedFields = recordFields(record);
+    if (!sealedFields) {
       const name = names.get(hid);
-      return name && { ...name, record };
+      return name && { ...name, record: DELETED };
     }
-    const stamp = head(record);
-    const line = record.slice(stamp.length + 1);
-    if (!line.startsWith("sealed ")) throw new Error(`mirror record ${hid} is not sealed`);
-    const sealedBytes = unbase64(JSON.parse(line.slice("sealed ".length)));
-    const opened = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: sealedBytes.subarray(0, 12), additionalData: utf8(`${hid}\n${stamp}`) },
-      keys.records,
-      sealedBytes.subarray(12),
-    );
-    const change: Change = JSON.parse(new TextDecoder().decode(opened));
-    if (head(change.record) !== stamp || (await mirrorId(change.collection, change.id)) !== hid) {
-      throw new Error(`mirror record ${hid} does not match what it seals`);
+    const nameField = sealedFields.find((field) => field.name === NAME);
+    if (!nameField) throw new Error(`mirror record ${hid} does not say which record it seals`);
+    const name = await openField(hid, nameField);
+    // Neither a collection nor an ID holds a slash.
+    const [collection, id] = [name.slice(0, name.indexOf("/")), name.slice(name.indexOf("/") + 1)];
+    if ((await mirrorId(collection, id)) !== hid) throw new Error(`mirror record ${hid} does not match what it seals`);
+    const fields: RecordField[] = [];
+    for (const field of sealedFields) {
+      if (field === nameField) continue;
+      const text = await openField(hid, field);
+      const [fieldName, json] = [text.slice(0, text.indexOf(" ")), text.slice(text.indexOf(" ") + 1)];
+      if ((await hashed(`${collection}/${id}/${fieldName}`)) !== field.name) {
+        throw new Error(`mirror record ${hid} does not match what it seals`);
+      }
+      fields.push({ name: fieldName, stamp: field.stamp, json });
     }
-    return change;
+    return { collection, id, record: recordText(fields) };
   }
 
   /** Seals the app's current version of each record into the mirror. */
@@ -134,7 +177,7 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
   }
 
   // Brings the two into agreement. Where a record's stamps differ, each gives its version to the
-  // other and both merges keep the later one, so the rule for which wins lives only in the merge.
+  // other and both merges keep the later fields, so the rule for which wins lives only in the merge.
   const inMirror = new Map((await mirror.changes()).filter((c) => c.collection === SEALED).map((c) => [c.id, c]));
   const toSeal: Change[] = [];
   const toOpen: Change[] = [];
@@ -142,7 +185,7 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     const hid = await mirrorId(change.collection, change.id);
     const theirs = inMirror.get(hid);
     inMirror.delete(hid);
-    if (theirs && head(theirs.record) === head(change.record)) continue;
+    if (theirs && stampsOf(theirs.record) === stampsOf(change.record)) continue;
     toSeal.push(change);
     if (theirs) toOpen.push(theirs);
   }
@@ -212,10 +255,17 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
   };
 }
 
-/** A record's first line: its stamp, or `deleted`. */
-function head(record: string): string {
-  const end = record.indexOf("\n");
-  return end === -1 ? record : record.slice(0, end);
+/**
+ * The stamps a record's fields hold, in order, whichever field holds each; `deleted` for a deleted
+ * record. A write stamps the fields it sets with a stamp no other write has, so two versions of a
+ * record with the same stamps are the same version. It leaves out the field a mirror record adds,
+ * so a record and its mirror record compare equal when they agree.
+ */
+function stampsOf(record: string): string {
+  const fields = recordFields(record);
+  if (!fields) return DELETED;
+  const stamps = fields.filter((field) => field.name !== NAME || field.stamp !== NAME_STAMP).map((field) => field.stamp);
+  return stamps.sort().join(" ");
 }
 
 async function deriveKeys(secret: Uint8Array) {
@@ -225,6 +275,7 @@ async function deriveKeys(secret: Uint8Array) {
   return {
     records: await derive("starlingdb sealed records", { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]),
     names: await derive("starlingdb sealed names", { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]),
+    nonces: await derive("starlingdb sealed nonces", { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]),
   };
 }
 

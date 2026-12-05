@@ -118,6 +118,31 @@ fn main() -> Result<()> {
     tx.commit()?;
     measure("100 records of 20 KB changed on the device", &mut device, &mut server)?;
 
+    // The same records changed on both sides while apart, in different fields.
+    let mut tx = device.begin();
+    for i in 0..1000 {
+        tx.update("todos", &id_of(i), json!({ "done": true }))?;
+    }
+    tx.commit()?;
+    let mut tx = server.begin();
+    for i in 0..1000 {
+        tx.update("todos", &id_of(i), json!({ "title": format!("changed there {i}") }))?;
+    }
+    tx.commit()?;
+    measure("1,000 records changed on both sides", &mut device, &mut server)?;
+
+    let mut tx = device.begin();
+    for i in 0..100 {
+        tx.update("notes", &id_of(i), json!({ "title": format!("changed again {i}") }))?;
+    }
+    tx.commit()?;
+    let mut tx = server.begin();
+    for i in 0..100 {
+        tx.update("notes", &id_of(i), json!({ "pinned": true }))?;
+    }
+    tx.commit()?;
+    measure("100 records of 20 KB changed on both sides", &mut device, &mut server)?;
+
     let mut empty = open(dir, "sync-empty", "empty")?;
     measure("a device with no records", &mut empty, &mut server)?;
     Ok(())

@@ -33,8 +33,8 @@ You choose the ID of each record. Which kind of ID to use depends on the record:
 - **Use a random ID for an ordinary record,** such as a to-do or a note. The
   [`uuid`](https://docs.rs/uuid) crate makes one. Two copies then never create the same ID.
 - **Use a fixed ID for a record that every copy must share,** such as your app's settings, or a
-  record that has an ID in another system. If two copies each create the record, one of the
-  two is kept after they merge.
+  record that has an ID in another system. If two copies each create the record, the two merge
+  into one, field by field.
 
 <Code code={region(source, "ids")} lang="rust" />
 

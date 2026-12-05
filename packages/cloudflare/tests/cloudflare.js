@@ -60,13 +60,13 @@ try {
   assert.deepEqual(await phone.sync(exchange), { changed: [{ collection: "todos", id: "a" }], same: true });
   await laptop.sync(exchange);
 
-  // Both write the record once while apart: the phone's is kept whole, as its name sorts later.
+  // Each writes another field of the record while apart: both changes are kept.
   await laptop.update("todos", "a", { title: "Buy oat milk" });
   await phone.update("todos", "a", { done: true });
   await laptop.sync(exchange);
   await phone.sync(exchange);
   await laptop.sync(exchange);
-  assert.deepEqual(await laptop.get("todos", "a"), { title: "Buy milk", done: true });
+  assert.deepEqual(await laptop.get("todos", "a"), { title: "Buy oat milk", done: true });
   assert.equal(await laptop.root(), await phone.root());
 
   // Enough records to fill many pages of the object's file, then half of them deleted.

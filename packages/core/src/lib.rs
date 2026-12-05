@@ -26,7 +26,7 @@ pub mod wasm;
 
 pub use db::{Change, Changed, Db, Found, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
-pub use records::{Record, Stamp, Values};
+pub use records::{Field, Record, Stamp, Values};
 pub use slots::{SlotStore, Suspended, Transaction};
 pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncSession, SyncStep, Synced};
 pub use text::Text;

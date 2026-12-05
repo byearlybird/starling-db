@@ -55,6 +55,30 @@ test("two devices sync through a server that cannot read their records", async (
   expect(server.collections()).toEqual(["sealed"]);
 });
 
+test("two devices that change different fields of one record while apart keep both changes", async () => {
+  const secret = generateSecret();
+  const { db: server, exchange } = relay();
+  const [laptop, phone] = [await device("laptop", secret), await device("phone", secret)];
+  await laptop.insert("todos", "milk", { title: "Buy milk", done: false });
+  await laptop.sync(exchange);
+  await phone.sync(exchange);
+
+  await laptop.update("todos", "milk", { title: "Buy oat milk" });
+  await phone.update("todos", "milk", { done: true });
+  await laptop.sync(exchange);
+  expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "milk" }], same: true });
+  expect(await laptop.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "milk" }], same: true });
+  for (const db of [laptop, phone]) {
+    expect(await db.get("todos", "milk")).toEqual({ title: "Buy oat milk", done: true });
+    expect(await db.stamps("todos", "milk")).toEqual({ title: { counter: 2, device: "laptop" }, done: { counter: 2, device: "phone" } });
+  }
+  // A sync that follows finds nothing to do: the same record seals to the same bytes on each device.
+  expect(await phone.sync(exchange)).toEqual({ changed: [], same: true });
+  for (const secretText of ["oat milk", "todos", "title", "done"]) {
+    expect(serverHolds(server, secretText)).toBe(false);
+  }
+});
+
 test("a device with another secret cannot read what the server holds", async () => {
   const { exchange } = relay();
   const laptop = await device("laptop", generateSecret());

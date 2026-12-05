@@ -27,6 +27,7 @@ use crate::db::{Change, Changed, Db, State, Tx};
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
+use crate::records::{self, Field, Record, Stamp};
 use crate::slots::Suspended;
 use crate::sync::{SyncReply, SyncRequest, SyncSession, SyncStep};
 use crate::{Error, Result};
@@ -118,12 +119,57 @@ fn state(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
     }))
 }
 
-/// `{ counter, device }`, or `undefined` for a record that is missing or deleted.
-fn stamp(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
-    Ok(match tx.stamp(collection, id)? {
-        Some(stamp) => to_js(&json!({ "counter": stamp.counter, "device": stamp.device })),
-        None => JsValue::UNDEFINED,
-    })
+/// `{ [field]: { counter, device } }`, or `undefined` for a record that is missing or deleted.
+fn stamps(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
+    let Some(stamps) = tx.stamps(collection, id)? else {
+        return Ok(JsValue::UNDEFINED);
+    };
+    let stamps = stamps
+        .into_iter()
+        .map(|(name, stamp)| (name, json!({ "counter": stamp.counter, "device": stamp.device })));
+    Ok(to_js(&Json::Object(stamps.collect())))
+}
+
+/// The fields of a record in its text encoding, each as `{ name, stamp, json }`: the stamp as
+/// `<counter>.<device>` and the value as its JSON text. `undefined` for a deleted record.
+#[wasm_bindgen(js_name = recordFields, skip_typescript)]
+pub fn record_fields(record: &str) -> std::result::Result<JsValue, JsError> {
+    let fields = match records::decode(record).map_err(thrown)? {
+        Record::Deleted => return Ok(JsValue::UNDEFINED),
+        Record::Live(fields) => fields,
+    };
+    let fields = fields
+        .iter()
+        .map(|(name, field)| json!({ "name": name, "stamp": field.stamp.to_string(), "json": field.value.to_string() }));
+    Ok(to_js(&Json::Array(fields.collect())))
+}
+
+/// The text encoding of a live record with these fields, each as `recordFields` gives them.
+#[wasm_bindgen(js_name = recordText, skip_typescript)]
+pub fn record_text(fields: JsValue) -> std::result::Result<String, JsError> {
+    let encode = || {
+        let Json::Array(fields) = from_js(&fields, "a record's fields")? else {
+            return invalid("a record's fields must be an array");
+        };
+        let mut record = std::collections::BTreeMap::new();
+        for field in &fields {
+            let (Some(name), Some(stamp), Some(json)) = (field["name"].as_str(), field["stamp"].as_str(), field["json"].as_str()) else {
+                return invalid("a record's field needs a string `name`, `stamp` and `json`");
+            };
+            let Some(stamp) = Stamp::parse(stamp) else {
+                return invalid("a field's stamp must be <counter>.<device>");
+            };
+            let Ok(value) = serde_json::from_str(json) else {
+                return invalid("a field's json must be JSON text");
+            };
+            record.insert(name.to_owned(), Field { stamp, value });
+        }
+        let text = records::encode(&Record::Live(record));
+        // Refuses a field name or device no store would write.
+        records::check(&text)?;
+        Ok(text)
+    };
+    encode().map_err(thrown)
 }
 
 fn query_options(options: &JsValue) -> Result<Query> {
@@ -323,9 +369,9 @@ impl WasmDb {
         self.read(|tx| tx.collections())
     }
 
-    /// `{ counter, device }`: the stamp the record was last written at.
-    pub fn stamp(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
-        self.read(|tx| stamp(tx, collection, id))
+    /// `{ [field]: { counter, device } }`: the stamp each field was last written at.
+    pub fn stamps(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
+        self.read(|tx| stamps(tx, collection, id))
     }
 
     /// The IDs of the collection's deleted records, in order, up to `limit` of them.
@@ -503,8 +549,8 @@ impl WasmTx {
         self.within(|tx| tx.collections())
     }
 
-    pub fn stamp(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
-        self.within(|tx| stamp(tx, collection, id))
+    pub fn stamps(&self, collection: &str, id: &str) -> std::result::Result<JsValue, JsError> {
+        self.within(|tx| stamps(tx, collection, id))
     }
 
     #[wasm_bindgen(js_name = deletedIds)]

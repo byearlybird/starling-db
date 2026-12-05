@@ -124,13 +124,13 @@ fn two_devices_sync_through_a_servers_copy() {
     // With nothing new on either side, one request settles it and nothing travels.
     assert_eq!(sync(&mut phone, &mut server).1.trips, [Trip::default()]);
 
-    // Both write the record once while apart: the phone's is kept whole, as its name sorts later.
+    // Each writes another field of the record while apart: each field goes to the other device.
     update(&mut laptop, "a", json!({ "title": "Buy oat milk" }));
     update(&mut phone, "a", json!({ "done": true }));
     assert_eq!(sync(&mut laptop, &mut server).0, changed(&[]));
-    assert_eq!(sync(&mut phone, &mut server).0, changed(&[]));
+    assert_eq!(sync(&mut phone, &mut server).0, changed(&["a"]));
     assert_eq!(sync(&mut laptop, &mut server).0, changed(&["a"]));
-    let merged = json!({ "title": "Buy milk", "done": true });
+    let merged = json!({ "title": "Buy oat milk", "done": true });
     assert_eq!(laptop.begin().get("todos", "a").unwrap(), merged.as_object().cloned());
     assert_eq!(phone.begin().get("todos", "a").unwrap(), merged.as_object().cloned());
     assert_eq!(laptop.root(), phone.root());
@@ -148,7 +148,7 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
     assert_eq!(laptop.root(), server.root());
 
     // One record changed on each side: only the nodes on the paths to those two records are
-    // fetched. Each record travels one way, to the copy whose own lost.
+    // fetched. Each record's changed field travels one way, to the copy that lacks it.
     update(&mut laptop, "t00042", json!({ "done": true }));
     update(&mut server, "t04200", json!({ "done": true }));
     let (arrived, cost) = sync(&mut laptop, &mut server);
@@ -175,7 +175,40 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
 }
 
 #[test]
-fn a_record_both_copies_changed_travels_one_way_unless_their_stamps_are_the_same() {
+fn a_record_both_copies_changed_sends_only_the_fields_each_copy_wins() {
+    let (mut server, mut laptop) = (db("server"), db("laptop"));
+    let mut tx = laptop.begin();
+    tx.insert(
+        "todos",
+        "a",
+        json!({ "title": "Buy milk", "done": false, "notes": "x".repeat(1000) }),
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    sync(&mut laptop, &mut server);
+    update(&mut laptop, "a", json!({ "title": "Buy oat milk" }));
+    update(&mut server, "a", json!({ "done": true }));
+
+    let (mut sent, mut received) = (Vec::new(), Vec::new());
+    let synced = laptop
+        .sync_with(|request| {
+            let reply = server.answer_sync(request)?;
+            sent.extend(request.changes.iter().map(|change| change.record.clone()));
+            received.extend(reply.changes.iter().map(|change| change.record.clone()));
+            Ok(reply)
+        })
+        .unwrap();
+    assert!(synced.same);
+    // The notes, which neither changed, stay where they are.
+    assert_eq!(sent, ["2.laptop\ntitle \"Buy oat milk\""]);
+    assert_eq!(received, ["2.server\ndone true"]);
+    assert_eq!(laptop.root(), server.root());
+    let merged = laptop.begin().get("todos", "a").unwrap().unwrap();
+    assert_eq!((&merged["title"], &merged["done"]), (&json!("Buy oat milk"), &json!(true)));
+}
+
+#[test]
+fn a_field_both_copies_changed_travels_one_way_unless_its_stamps_are_the_same() {
     let (mut server, mut laptop) = (db("server"), db("laptop"));
     fill(&mut laptop, 100);
     sync(&mut laptop, &mut server);
@@ -191,8 +224,8 @@ fn a_record_both_copies_changed_travels_one_way_unless_their_stamps_are_the_same
     assert_eq!((cost.sent(), cost.received()), (1, 1));
     assert_eq!(laptop.root(), server.root());
 
-    // Two copies that share a device name can write different records at one stamp. The stamps do
-    // not say which wins, so both travel, and the greater text is kept on both.
+    // Two copies that share a device name can write different values at one stamp. The stamps do
+    // not say which wins, so both records travel, and the greater value is kept on both.
     let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "laptop").unwrap();
     update(&mut laptop, "t00003", json!({ "title": "here" }));
     update(&mut twin, "t00003", json!({ "title": "there" }));
@@ -208,6 +241,16 @@ fn a_record_both_copies_changed_travels_one_way_unless_their_stamps_are_the_same
     assert_eq!((cost.sent(), cost.received()), (1, 1));
     assert_eq!(laptop.root(), twin.root());
     assert_eq!(twin.begin().get("todos", "t00006").unwrap().unwrap()["title"], json!("zebra"));
+
+    // A field tied at one stamp, beside a field that one copy wins: the stamps settle the second,
+    // and the same sync compares again and settles the first.
+    update(&mut laptop, "t00008", json!({ "title": "here" }));
+    update(&mut twin, "t00008", json!({ "title": "there" }));
+    update(&mut twin, "t00008", json!({ "done": true }));
+    assert_eq!(sync(&mut laptop, &mut twin).0, changed(&["t00008"]));
+    assert_eq!(laptop.root(), twin.root());
+    let merged = laptop.begin().get("todos", "t00008").unwrap().unwrap();
+    assert_eq!((&merged["title"], &merged["done"]), (&json!("there"), &json!(true)));
 
     // A deletion wins from either side, whatever the other wrote since.
     let mut tx = laptop.begin();
@@ -335,7 +378,7 @@ fn a_copy_never_seen_before_syncs_like_any_other() {
     update(&mut copy, "t00100", json!({ "done": true }));
     let (arrived, cost) = sync(&mut copy, &mut server);
     assert_eq!(arrived, changed(&[]));
-    // Only the copy's record travels: the server's older one is not fetched.
+    // Only the field the copy changed travels: the server's older record is not fetched.
     assert_eq!((cost.sent(), cost.received()), (1, 0));
     assert_eq!(copy.root(), server.root());
 

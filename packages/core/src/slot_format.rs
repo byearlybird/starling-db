@@ -1,7 +1,7 @@
 // How the slot store's file (slots.rs) is spelled in bytes. Hashes are 16 raw bytes and numbers are
 // varints (7 bits a byte, low first).
 //
-//   "starlingdb 2\n"
+//   "starlingdb 1\n"
 //   meta, 128 bytes, twice:  <body length u8> <body> <first 16 bytes of sha256(body)>, zero padded
 //     body:                  seq, root, free list, end
 //   slot:                    <kind: N, B or F as ASCII> <hash: 16 bytes> <payload length> <payload>, zero padded
@@ -23,8 +23,7 @@ use crate::slots::{Batch, Check, Content, FreeLists, Meta, Stored, add_ready};
 use crate::text::Text;
 use crate::{Error, Result};
 
-// 2: a record holds one stamp, not one a field (records.rs). A file of the first format is refused.
-pub const HEADER: &[u8] = b"starlingdb 2\n";
+pub const HEADER: &[u8] = b"starlingdb 1\n";
 pub const META_BYTES: usize = 128;
 
 fn varint(out: &mut Vec<u8>, mut value: u64) {

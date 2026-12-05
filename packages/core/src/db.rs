@@ -1,9 +1,10 @@
 // Collections of records in a slot store: local writes, queries, and merging with another store.
 //
-// A merge keeps, for each ID, whichever copy's record wins by the rule in records.rs, as the text
-// it came in. The tree stores nothing about this device. So two stores that have merged each
+// A merge keeps, for each field of each record, whichever copy's write wins by the rule in
+// records.rs. The tree stores nothing about this device. So two stores that have merged each
 // other's records hold the same tree and the same root hash, whatever order the writes and merges
 // happened in.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -13,7 +14,7 @@ use crate::file::File;
 use crate::hash::Hash;
 use crate::mst::{self, Node, Pointer};
 use crate::query::{self, Direction, Filter, Query, Scalar};
-use crate::records::{self, Record, Stamp, Values};
+use crate::records::{self, Stamp, Values};
 use crate::slots::{SlotStore, Suspended, Transaction};
 use crate::{Error, Result};
 
@@ -38,8 +39,9 @@ pub enum State {
     Absent,
 }
 
-/// A record as another store needs it to merge: whole, in its text encoding. `records::encode`
-/// writes one and `records::decode` reads it.
+/// A record as another store needs it to merge, in its text encoding. `records::encode` writes
+/// one and `records::decode` reads it. A sync also sends a record as only the fields the other
+/// copy lacks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub collection: String,
@@ -54,11 +56,14 @@ pub struct Changed {
     pub id: String,
 }
 
-/// Whether a merge puts `theirs`, a record from another store, in the place of `ours`. Refuses a
-/// text this store could not read back.
-fn takes(ours: Option<&str>, theirs: &str) -> Result<bool> {
-    records::decode(theirs)?;
-    Ok(ours.is_none_or(|ours| records::wins(theirs, ours)))
+/// What a merge stores in the place of `ours` once `theirs`, a record from another store, is
+/// merged in: `None` to leave it as it is. Refuses a text this store could not read back.
+fn merged<'a>(ours: Option<&str>, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
+    records::check(theirs)?;
+    match ours {
+        Some(ours) => records::merge(ours, theirs),
+        None => Ok(Some(Cow::Borrowed(theirs))),
+    }
 }
 
 impl Db {
@@ -144,10 +149,10 @@ impl Db {
             let Some((collection, id)) = records::parse_record_key(&difference.key) else {
                 return Err(Error::Damaged(format!("{:?} is not a record key", difference.key)));
             };
-            if !takes(difference.before.as_deref(), &theirs)? {
+            let Some(record) = merged(difference.before.as_deref(), &theirs)? else {
                 continue;
-            }
-            tx.put(&difference.key, &theirs)?;
+            };
+            tx.put(&difference.key, &record)?;
             changed.push(Changed {
                 collection: collection.into(),
                 id: id.into(),
@@ -225,10 +230,11 @@ impl Db {
         let mut changed = BTreeSet::new();
         for Change { collection, id, record } in changes {
             let key = records::record_key(collection, id)?;
-            if !takes(tx.get(&key)?.as_deref(), record)? {
+            let ours = tx.get(&key)?;
+            let Some(record) = merged(ours.as_deref(), record)? else {
                 continue;
-            }
-            tx.put(&key, record)?;
+            };
+            tx.put(&key, &record)?;
             changed.insert(Changed {
                 collection: collection.clone(),
                 id: id.clone(),
@@ -297,11 +303,11 @@ impl Tx<'_> {
             Some(_) => return Err(Error::Invalid(format!("{key} already exists"))),
             None => {}
         }
-        self.write(&key, 1, Values::new(), values)
+        self.write(&key, records::LIVE, values)
     }
 
-    /// Sets the fields of a JSON object on a live record, leaving its other fields alone. A merge
-    /// keeps one copy's record whole: when two stores update one record, the later stamp's is kept.
+    /// Sets the fields of a JSON object on a live record, leaving its other fields alone. When two
+    /// stores update different fields of one record, merging keeps both.
     pub fn update(&mut self, collection: &str, id: &str, patch: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
         let text = match self.tx.get(&key)? {
@@ -309,13 +315,7 @@ impl Tx<'_> {
             Some(text) => text,
             None => return Err(Error::Invalid(format!("{key} does not exist"))),
         };
-        // Above the record's stamp, so this write wins over all this store has seen of it.
-        // Refused at the last counter: one that wrapped around would lose to every write before it.
-        let counter = records::stamp_of(&text)?
-            .counter
-            .checked_add(1)
-            .ok_or_else(|| Error::Invalid(format!("{key} holds the last counter there is, so it can't be updated")))?;
-        self.write(&key, counter, records::stored_values(&text)?, patch)
+        self.write(&key, &text, patch)
     }
 
     /// Deletes the record and retires its ID, whether or not this store holds the record yet.
@@ -324,20 +324,19 @@ impl Tx<'_> {
         self.tx.put(&key, records::DELETED)
     }
 
-    /// Stores `values` with the fields of `patch` set on them, stamped as this device's write.
-    fn write(&mut self, key: &str, counter: u64, mut values: Values, patch: Json) -> Result<()> {
+    /// Stores the record `text` with the fields of `patch` set on it, stamped as this device's write.
+    fn write(&mut self, key: &str, text: &str, patch: Json) -> Result<()> {
         let Json::Object(patch) = patch else {
             return Err(Error::Invalid(format!("a record's values must be a JSON object, not {patch}")));
         };
         for name in patch.keys() {
             records::check_token(name, "field name")?;
         }
-        values.extend(patch);
-        let stamp = Stamp {
-            counter,
-            device: self.device.into(),
-        };
-        self.tx.put(key, &records::encode(&Record::Live(stamp, values)))
+        let record = records::patched(text, &patch, self.device).map_err(|error| match error {
+            Error::Invalid(problem) => Error::Invalid(format!("{key}: {problem}")),
+            other => other,
+        })?;
+        self.tx.put(key, &record)
     }
 
     /// `None` for a missing or deleted record.
@@ -356,11 +355,11 @@ impl Tx<'_> {
         })
     }
 
-    /// The stamp a live record was last written at; `None` if the record is missing or deleted.
-    /// A stamp is a counter and the device that wrote: what a merge compares.
-    pub fn stamp(&mut self, collection: &str, id: &str) -> Result<Option<Stamp>> {
+    /// The stamp each field of a live record was last written at; `None` if the record is missing
+    /// or deleted. A stamp is a counter and the device that wrote: what a merge compares.
+    pub fn stamps(&mut self, collection: &str, id: &str) -> Result<Option<BTreeMap<String, Stamp>>> {
         match self.tx.get(&records::record_key(collection, id)?)? {
-            Some(text) if !records::is_deleted(&text) => Ok(Some(records::stamp_of(&text)?)),
+            Some(text) if !records::is_deleted(&text) => Ok(Some(records::stored_stamps(&text)?)),
             _ => Ok(None),
         }
     }

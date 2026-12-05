@@ -76,8 +76,8 @@ written after.
   gives each person a key pair and seals each project's secret to each member's public key, with
   a way to check those keys. That's how Signal and MLS work, and much more than this example.
 - **`members` is what each person said when they joined**, not proof of who's in.
-- **What the server still sees:** how many databases and records there are, their sizes, their
-  stamps, and when they change. See `tasks-encrypted`'s README.
+- **What the server still sees:** how many databases and records there are, how many fields each
+  record has, the fields' sizes and stamps, and when they change. See `tasks-encrypted`'s README.
 - **Your secret is in `localStorage`,** as in `tasks-encrypted`, whose README's "Where the secret
   lives" says what that exposes and what a real app would do. Here it matters more: your home
   holds every project's secret, so whoever reads yours can open all of your projects.

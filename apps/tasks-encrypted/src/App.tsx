@@ -50,8 +50,8 @@ function ServerView({ status }: { status: string }) {
   return (
     <Panel title="What the server sees">
       <p className="app-note">
-        {records.length} records. The first line of each is its stamp, which syncing needs; the rest is sealed with
-        AES-GCM.
+        {records.length} records. Each field keeps its stamp, which syncing needs; its name is hashed and its value
+        is sealed with AES-GCM.
       </p>
       {records.map(({ collection, id, record }) => (
         <pre key={id} className="app-code">

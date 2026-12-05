@@ -34,7 +34,7 @@ than tables and has no SQL. This is what each does.
 | Concurrent readers | ❌ | ✅ |
 | Change notifications | ❌ a merge returns what it changed | ✅ hooks |
 | Full-text search | ❌ | ✅ |
-| Merge between copies | ✅ whole records | ❌ |
+| Merge between copies | ✅ field by field | ❌ |
 | Diff two copies cheaply | ✅ | ❌ |
 | Checksums on stored data | ✅ | ❌ not by default |
 | Checking a whole file for damage | ✅ `verify` | ✅ `PRAGMA integrity_check` |

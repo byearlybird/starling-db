@@ -15,8 +15,8 @@ export type ParsedEdit = { kind: "ok"; changed: Values } | { kind: "error"; mess
 
 /**
  * The fields to update: only those whose value is not the one the form was filled with. The
- * fields left alone are not written, so a change made to them in this copy meanwhile is kept.
- * A copy merged later keeps one copy's record whole: this write, or the other copy's.
+ * fields left alone are not written, so they keep their stamps, and a change made to them
+ * meanwhile, here or in a copy merged later, is kept.
  */
 export function parseEdit(fields: FieldText[]): ParsedEdit {
   const changed: Values = {};

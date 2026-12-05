@@ -90,15 +90,18 @@ fn collections_are_listed() -> Test {
 }
 
 #[wasm_bindgen_test]
-fn a_stamp_and_deleted_ids_are_read() -> Test {
+fn stamps_and_deleted_ids_are_read() -> Test {
     let db = in_memory("laptop", Vec::new())?;
     db.insert("todos", "t1", js(r#"{"title":"Buy milk","done":false}"#))?;
     db.update("todos", "t1", js(r#"{"done":true}"#))?;
     db.insert("todos", "t2", js(r#"{"title":"Ship"}"#))?;
     db.delete("todos", "t2")?;
 
-    assert_eq!(json(&db.stamp("todos", "t1")?), r#"{"counter":2,"device":"laptop"}"#);
-    assert!(db.stamp("todos", "t2")?.is_undefined());
+    assert_eq!(
+        json(&db.stamps("todos", "t1")?),
+        r#"{"done":{"counter":2,"device":"laptop"},"title":{"counter":1,"device":"laptop"}}"#
+    );
+    assert!(db.stamps("todos", "t2")?.is_undefined());
     assert_eq!(db.deleted_ids("todos", None)?, ["t2"]);
     db.close()?;
     Ok(())

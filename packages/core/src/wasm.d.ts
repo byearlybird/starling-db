@@ -85,7 +85,7 @@ export type Query<T> = {
 
 export type Found<T> = { id: string; values: T };
 
-/** When a record was written: the later counter wins a merge, and the device settles ties. */
+/** When a field was written: the later counter wins a merge, and the device settles ties. */
 export type Stamp = { counter: number; device: string };
 
 export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kind: "absent" };
@@ -101,6 +101,15 @@ export type Write<Schema> = {
 /** A record as another database's `merge` takes it, in its text encoding. */
 export type Change = { collection: string; id: string; record: string };
 
+/** One field of a record's text encoding: its stamp as `<counter>.<device>`, and its value as JSON text. */
+export type RecordField = { name: string; stamp: string; json: string };
+
+/** The fields of a record in its text encoding, as a `Change` holds it; `undefined` for a deleted record. */
+export function recordFields(record: string): RecordField[] | undefined;
+
+/** The text encoding of a live record with these fields. */
+export function recordText(fields: RecordField[]): string;
+
 /**
  * What a copy sends the one it syncs with: `SyncSession.request()` gives each, and `Db.answerSync`
  * answers it. Every part is optional, and each request and answer takes at most 512 KB, but for
@@ -114,11 +123,11 @@ export type SyncRequest = {
   /** Records wanted, by their keys in the tree. */
   keys?: string[];
   /**
-   * Records both copies hold and that differ: each key with the first line of the asking copy's
-   * record. The answer brings the other copy's record where that wins, and names the key in
-   * `want` where it does not.
+   * Records both copies hold and that differ: each key with the outline of the asking copy's
+   * record, which is its text without the values. The answer brings the fields the other copy's
+   * record wins, and names in `want` the fields it does not.
    */
-  have?: [key: string, head: string][];
+  have?: [key: string, outline: string][];
   /** Records sent, for the answering copy to merge in first. */
   changes?: Change[];
   /** Asks for every record after this key, in key order, as many as fit: "" from the first. */
@@ -131,10 +140,10 @@ export type SyncReply = {
   root: string | null;
   /** Summaries of the nodes asked for, as many as fit: each node's keys and the hashes of its values and children. */
   nodes?: string[];
-  /** The records asked for, as many as fit. Of those in `have`, only the ones that win. */
+  /** The records asked for, as many as fit. Of those in `have`, only the fields that win. */
   changes?: Change[];
-  /** The keys in `have` whose record on the asking copy wins: it sends them next. */
-  want?: string[];
+  /** The keys in `have` whose record on the asking copy wins some fields, with those fields' names: it sends them next. */
+  want?: [key: string, fields: string[]][];
   /** When not every record after `after` fit: the key of the last one sent, to ask after next. */
   after?: string;
   /** The answering copy no longer holds something asked for: it was written to meanwhile. */
@@ -201,10 +210,10 @@ interface Operations<Schema> {
    */
   collections(): string[];
   /**
-   * The stamp a live record was last written at, or `undefined` if the record is missing or
-   * deleted. A merge keeps the whole record of the copy with the later stamp.
+   * The stamp each field of a live record was last written at, or `undefined` if the record is
+   * missing or deleted. A merge keeps, for each field, the write with the later stamp.
    */
-  stamp<C extends keyof Schema & string>(collection: C, id: string): Stamp | undefined;
+  stamps<C extends keyof Schema & string>(collection: C, id: string): Record<string, Stamp> | undefined;
   /**
    * The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves
    * these out: a deleted record holds nothing to filter or sort by.

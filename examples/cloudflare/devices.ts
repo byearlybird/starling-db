@@ -26,7 +26,7 @@ await laptop.sync(exchange);
 // `sync` returns the records that arrived, for the app to show again.
 console.log("arrived on the phone:", (await phone.sync(exchange)).changed);
 
-// Each device changes the same record while apart: one device's record is kept whole.
+// Each device changes another field of the same record while apart: both changes are kept.
 await laptop.update("todos", "a", { title: "Buy oat milk" });
 await phone.update("todos", "a", { done: true });
 await laptop.sync(exchange);

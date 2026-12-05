@@ -50,7 +50,8 @@ Open the app on your laptop, tap **Add a device**, and scan the code with your p
   The key travels after `#` in the link, which browsers don't send to servers.
 - **Offline:** writes go to the device's database first, so the app works offline. When the
   socket reconnects, the device syncs what it missed and what it wrote meanwhile.
-- **Two devices change the same task:** one device's version of that task is kept whole
+- **Two devices change the same task:** both changes are kept if they are to different fields,
+  such as its title and whether it's done. For the same field, one device's value is kept
   (see "Syncing through a server" in the main README).
 - **Device names:** each browser names itself with a random ID, stored in `localStorage` and
   shared by its tabs, as they share one database file.

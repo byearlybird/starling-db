@@ -64,14 +64,14 @@ test("two devices sync through a server's copy", async () => {
   expect(await laptop.root()).toBe(db.root());
   expect(await phone.root()).toBe(db.root());
 
-  // Both write the record once while apart: the phone's is kept whole, as its name sorts later.
+  // Each field goes to the other device.
   await laptop.update("todos", "a", { title: "Buy oat milk" });
   await phone.update("todos", "a", { done: true });
   await laptop.sync(exchange);
   await phone.sync(exchange);
   await laptop.sync(exchange);
-  expect(await laptop.get("todos", "a")).toEqual({ title: "Buy milk", done: true });
-  expect(await phone.get("todos", "a")).toEqual({ title: "Buy milk", done: true });
+  expect(await laptop.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
+  expect(await phone.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
 
   // With nothing new, one request settles it, and nothing travels either way.
   requests.length = replies.length = 0;

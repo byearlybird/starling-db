@@ -69,7 +69,8 @@ deleted record's ID can't be used again, and they might be invited back.
   key and the name you gave, never the key.
 - **Deleting a task deletes it for everyone, for good:** a deletion beats every write, from any
   device. The app asks first.
-- **Two people change the same task:** one person's version of that task is kept whole.
+- **Two people change the same task:** both changes are kept if they are to different fields.
+  For the same field, one person's value is kept.
 - **Offline:** tasks can be read, added and changed offline. Making, joining and leaving projects,
   and the member list, need the server.
 - **The owner** can't leave: a real app would hand ownership on, or delete the project.

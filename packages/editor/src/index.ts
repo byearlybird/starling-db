@@ -219,7 +219,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
       // Read again, as the card shows what was there when the page was read.
       const state = await source.db.state(collection, id);
       if (state.kind !== "live") return showError(`${id} has been deleted since this page was read. Refresh to see it gone.`);
-      showEditForm(item, state.values, await source.db.stamp(collection, id));
+      showEditForm(item, state.values, (await source.db.stamps(collection, id)) ?? {});
     } catch (failure) {
       showError(messageOf(failure));
     }

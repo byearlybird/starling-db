@@ -25,8 +25,8 @@ use serde_json::{Value as Json, json};
 use starlingdb::file::{File, Storage};
 use starlingdb::records::{decode, encode};
 use starlingdb::{
-    Change, Changed, Db, Error, Found, MIN_SYNC_BUDGET_BYTES, Query, Record, Stamp, State, SyncReply, SyncRequest, SyncSession, SyncStep,
-    Values,
+    Change, Changed, Db, Error, Field, Found, MIN_SYNC_BUDGET_BYTES, Query, Record, Stamp, State, SyncReply, SyncRequest, SyncSession,
+    SyncStep, Values,
 };
 
 /// SplitMix64: small, and good enough to pick what happens next.
@@ -185,17 +185,20 @@ struct Model {
 
 const DEVICES: [&str; 3] = ["laptop", "phone", "tablet"];
 
-/// The merge rule, from its description: a deletion wins; otherwise the whole record goes to the
-/// higher counter, then the greater device, then the greater text.
+/// The merge rule, from its description: a deletion wins; otherwise each field goes to the higher
+/// counter, then the greater device, then the greater value.
 fn merged(ours: Option<&Record>, theirs: &Record) -> Record {
-    let rank = |record: &Record| match record {
-        Record::Deleted => (1, 0, String::new(), String::new()),
-        Record::Live(stamp, _) => (0, stamp.counter, stamp.device.clone(), encode(record)),
+    let (Record::Live(ours), Record::Live(theirs)) = (ours.unwrap_or(theirs), theirs) else {
+        return Record::Deleted;
     };
-    match ours {
-        Some(ours) if rank(ours) >= rank(theirs) => ours.clone(),
-        _ => theirs.clone(),
+    let rank = |field: &Field| (field.stamp.counter, field.stamp.device.clone(), field.value.to_string());
+    let mut fields = ours.clone();
+    for (name, theirs) in theirs {
+        if fields.get(name).is_none_or(|ours| rank(theirs) > rank(ours)) {
+            fields.insert(name.clone(), theirs.clone());
+        }
     }
+    Record::Live(fields)
 }
 
 fn merge_into(records: &mut Records, key: &Key, theirs: &Record) {
@@ -203,19 +206,32 @@ fn merge_into(records: &mut Records, key: &Key, theirs: &Record) {
     records.insert(key.clone(), merged);
 }
 
-fn stamped(values: Values, counter: u64, device: &str) -> Record {
+fn stamped(values: &Values, counter: u64, device: &str) -> BTreeMap<String, Field> {
     let stamp = Stamp {
         counter,
         device: device.into(),
     };
-    Record::Live(stamp, values)
+    values
+        .iter()
+        .map(|(name, value)| {
+            let field = Field {
+                stamp: stamp.clone(),
+                value: value.clone(),
+            };
+            (name.clone(), field)
+        })
+        .collect()
+}
+
+fn values_of(fields: &BTreeMap<String, Field>) -> Values {
+    fields.iter().map(|(name, field)| (name.clone(), field.value.clone())).collect()
 }
 
 fn state_of(records: &Records, key: &Key) -> State {
     match records.get(key) {
         None => State::Absent,
         Some(Record::Deleted) => State::Deleted,
-        Some(Record::Live(_, values)) => State::Live(values.clone()),
+        Some(Record::Live(fields)) => State::Live(values_of(fields)),
     }
 }
 
@@ -253,9 +269,9 @@ fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
         let of_collection = model.records.iter().filter(|((name, _), _)| name == collection);
         let live: Vec<Found> = of_collection
             .filter_map(|((_, id), record)| match record {
-                Record::Live(_, values) => Some(Found {
+                Record::Live(fields) => Some(Found {
                     id: id.clone(),
-                    values: values.clone(),
+                    values: values_of(fields),
                 }),
                 Record::Deleted => None,
             })
@@ -296,9 +312,9 @@ fn snapshot_of(model: &Model) -> Snapshot {
         let of_collection = model.records.iter().filter(|((name, _), _)| name == collection);
         of_collection
             .filter_map(|((_, id), record)| match record {
-                Record::Live(_, values) => Some(Found {
+                Record::Live(fields) => Some(Found {
                     id: id.clone(),
-                    values: values.clone(),
+                    values: values_of(fields),
                 }),
                 Record::Deleted => None,
             })
@@ -581,22 +597,23 @@ fn transact(world: &mut World, r: usize) {
                 let values = random_values(rng);
                 let result = tx.insert(collection, id, Json::Object(values.clone()));
                 if existing.is_none() {
-                    next.records.insert(key.clone(), stamped(values, 1, &device));
+                    next.records.insert(key.clone(), Record::Live(stamped(&values, 1, &device)));
                 }
                 (result, existing.is_none())
             }
             4..=7 => {
                 let values = random_values(rng);
                 let result = tx.update(collection, id, Json::Object(values.clone()));
-                let Some(Record::Live(stamp, mut fields)) = existing else {
+                let Some(Record::Live(mut fields)) = existing else {
                     assert!(
                         matches!(result, Err(Error::Invalid(_))),
                         "{device} updated {key:?}, which is not live"
                     );
                     continue;
                 };
-                fields.extend(values);
-                next.records.insert(key.clone(), stamped(fields, stamp.counter + 1, &device));
+                let counter = fields.values().map(|field| field.stamp.counter).max().unwrap_or(0) + 1;
+                fields.extend(stamped(&values, counter, &device));
+                next.records.insert(key.clone(), Record::Live(fields));
                 (result, true)
             }
             _ => {

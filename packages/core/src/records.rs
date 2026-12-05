@@ -1,16 +1,28 @@
 // What a record is, its one encoding, and the rule that merges two copies of it. Pure.
 //
-// A live record's encoding is its stamp on the first line, then one line per field in name order:
+// Each field of a live record holds the stamp of the write that last set it. The encoding is one
+// stamp on the first line, then one line per field in name order:
 //
 //   7.phone
 //   done false
+//   list @3.laptop "errands"
 //   title "Buy milk"
 //
-// The stamp is `<counter>.<device>`: the write the whole record holds. A field line is
-// `<name> <JSON>`. A deleted record is the single line `deleted`.
+// A stamp is `<counter>.<device>`. The first line is the stamp most of the fields hold, or the
+// highest of those when several are as common. A field line is `<name> <JSON>` for a field that
+// holds that stamp, and `<name> @<stamp> <JSON>` for one that holds another. So a record written
+// in one write spells its stamp once. A live record with no fields is the single line `live`, and
+// a deleted record is the single line `deleted`.
 //
-// A merge keeps one of the two records whole and never builds a third. So everything below the
-// local writes and reads handles a record as its text, unread but for the stamp.
+// Each record has exactly one encoding, so two stores holding the same records hold the same
+// bytes and have the same root hash.
+//
+// A merge picks each field from one of the two records and never reads a value, so everything
+// here but `decode`, `encode` and the reads of values handles a field as the text it came in.
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write;
+
 use serde_json::Value as Json;
 
 use crate::{Error, Result};
@@ -18,17 +30,36 @@ use crate::{Error, Result};
 /// A record's fields as an app reads and writes them.
 pub type Values = serde_json::Map<String, Json>;
 
-/// When a record was written: later counters win, and the device settles ties.
+/// When a field was written: later counters win, and the device settles ties.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Stamp {
     pub counter: u64,
     pub device: String,
 }
 
+impl Stamp {
+    /// Reads a stamp from `<counter>.<device>`, as `Display` writes it.
+    pub fn parse(text: &str) -> Option<Stamp> {
+        parse_stamp(text).map(stamp_from)
+    }
+}
+
+impl std::fmt::Display for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}.{}", self.counter, self.device)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub stamp: Stamp,
+    pub value: Json,
+}
+
 /// A record read out of its text, for code that builds or inspects one. The store keeps the text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
-    Live(Stamp, Values),
+    Live(BTreeMap<String, Field>),
     /// Deleting retires the ID for good, so a deletion keeps winning however late it arrives.
     Deleted,
 }
@@ -71,85 +102,340 @@ fn damaged(text: &str, problem: &str) -> Error {
 
 pub const DELETED: &str = "deleted";
 
+/// A live record with no fields: what an insert or a merge starts from where there is no record.
+pub const LIVE: &str = "live";
+
 pub fn is_deleted(text: &str) -> bool {
     text == DELETED
 }
 
-/// A record's first line: its stamp, or `deleted`. It is all of a record a merge needs to read,
-/// unless two stamps are equal.
-pub fn head(text: &str) -> &str {
-    text.split('\n').next().unwrap_or(text)
-}
+/// A stamp as its text spells it: the counter, and the device still in the text.
+type StampRef<'a> = (u64, &'a str);
 
-/// The counter and device of a live record's head.
-fn stamp_parts(head: &str) -> Option<(u64, &str)> {
-    let (counter, device) = head.split_once('.')?;
+fn parse_stamp(stamp: &str) -> Option<StampRef<'_>> {
+    let (counter, device) = stamp.split_once('.')?;
     Some((counter.parse().ok()?, device))
 }
 
-/// The stamp a live record was written at.
-pub fn stamp_of(text: &str) -> Result<Stamp> {
-    let (counter, device) = stamp_parts(head(text)).ok_or_else(|| damaged(text, "bad stamp"))?;
-    Ok(Stamp {
-        counter,
-        device: device.into(),
+/// One field of a record's text: its name, its stamp, and its JSON unread. An outline's fields
+/// have no JSON.
+#[derive(Clone, Copy, PartialEq)]
+struct Line<'a> {
+    name: &'a str,
+    stamp: StampRef<'a>,
+    json: &'a str,
+}
+
+/// What follows a field's name on its line, as the field's own stamp, if it spells one, and its JSON.
+fn split_stamp(rest: &str) -> (Option<&str>, &str) {
+    match rest.strip_prefix('@') {
+        Some(own) => {
+            let (stamp, json) = own.split_once(' ').unwrap_or((own, ""));
+            (Some(stamp), json)
+        }
+        None => (None, rest),
+    }
+}
+
+/// The fields of a live record's text, or of its outline.
+fn lines(text: &str) -> Result<Vec<Line<'_>>> {
+    let mut rows = text.split('\n');
+    let head = rows.next().unwrap_or(text);
+    let base = if head == LIVE {
+        None
+    } else {
+        Some(parse_stamp(head).ok_or_else(|| damaged(text, "bad stamp"))?)
+    };
+    rows.map(|row| {
+        let (name, rest) = row.split_once(' ').unwrap_or((row, ""));
+        if name.is_empty() {
+            return Err(damaged(text, "bad field line"));
+        }
+        let (own, json) = split_stamp(rest);
+        let stamp = match own {
+            Some(own) => parse_stamp(own),
+            None => base,
+        };
+        let stamp = stamp.ok_or_else(|| damaged(text, "bad stamp"))?;
+        Ok(Line { name, stamp, json })
+    })
+    .collect()
+}
+
+/// The stamp a record's first line spells: the one most of its fields hold, and the highest of
+/// those as common. `None` for a record with no fields.
+fn base_of<'a>(lines: &[Line<'a>]) -> Option<StampRef<'a>> {
+    let first = lines.first()?.stamp;
+    if lines.iter().all(|line| line.stamp == first) {
+        return Some(first);
+    }
+    let mut stamps: Vec<StampRef> = lines.iter().map(|line| line.stamp).collect();
+    stamps.sort_unstable();
+    let (mut most, mut base, mut run) = (0, first, 0);
+    for (index, stamp) in stamps.iter().enumerate() {
+        run = if index > 0 && stamps[index - 1] == *stamp { run + 1 } else { 1 };
+        // Runs are met lowest stamp first, so of two as long the higher is kept.
+        if run >= most {
+            (most, base) = (run, *stamp);
+        }
+    }
+    Some(base)
+}
+
+fn push_stamp(text: &mut String, (counter, device): StampRef) {
+    write!(text, "{counter}.").expect("a string takes any text");
+    text.push_str(device);
+}
+
+/// The one text of a live record with these fields, which are in name order.
+fn text_of(lines: &[Line]) -> String {
+    let Some(base) = base_of(lines) else {
+        return LIVE.into();
+    };
+    let fields_bytes: usize = lines.iter().map(|line| line.name.len() + line.json.len() + 2).sum();
+    let mut text = String::with_capacity(fields_bytes + 32);
+    push_stamp(&mut text, base);
+    for line in lines {
+        text.push('\n');
+        text.push_str(line.name);
+        if line.stamp != base {
+            text.push_str(" @");
+            push_stamp(&mut text, line.stamp);
+        }
+        if !line.json.is_empty() {
+            text.push(' ');
+            text.push_str(line.json);
+        }
+    }
+    text
+}
+
+/// The merge rule: what `ours` becomes when `theirs` is merged in, or `None` if it stays as it is.
+/// A deletion wins over every write. Otherwise each field comes from the higher stamp, and equal
+/// stamps go to the greater value so neither side's view decides. So merging is commutative,
+/// associative and idempotent: copies merge in any order, any number of times, and every store
+/// ends with the same record.
+///
+/// `theirs` may hold only some of a record's fields: the others stay as they are.
+pub fn merge<'a>(ours: &str, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
+    if is_deleted(ours) || ours == theirs {
+        return Ok(None);
+    }
+    if is_deleted(theirs) {
+        return Ok(Some(Cow::Borrowed(theirs)));
+    }
+    let (ours, theirs_lines) = (lines(ours)?, lines(theirs)?);
+    let mut merged = Vec::with_capacity(ours.len().max(theirs_lines.len()));
+    let (mut left, mut right) = (ours.iter().peekable(), theirs_lines.iter().peekable());
+    let (mut kept_ours, mut took_theirs) = (false, false);
+    loop {
+        let order = match (left.peek(), right.peek()) {
+            (None, None) => break,
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (Some(a), Some(b)) => a.name.cmp(b.name),
+        };
+        let (a, b) = (left.next_if(|_| order.is_le()), right.next_if(|_| order.is_ge()));
+        let theirs_wins = match (a, b) {
+            (Some(a), Some(b)) => (b.stamp, b.json) > (a.stamp, a.json),
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        if theirs_wins {
+            took_theirs = true;
+            merged.extend(b);
+        } else {
+            kept_ours |= a != b;
+            merged.extend(a);
+        }
+    }
+    if !took_theirs {
+        return Ok(None);
+    }
+    // Every field is theirs, so the record's one text is theirs too.
+    if !kept_ours {
+        return Ok(Some(Cow::Borrowed(theirs)));
+    }
+    Ok(Some(Cow::Owned(text_of(&merged))))
+}
+
+/// A record without its values: the stamp each field holds, which is all that two copies need to
+/// tell which fields of a record each should send the other. It is the record's text with the
+/// JSON left off each line.
+pub fn outline(text: &str) -> Result<String> {
+    if is_deleted(text) {
+        return Ok(DELETED.into());
+    }
+    let bare: Vec<Line> = lines(text)?.into_iter().map(|line| Line { json: "", ..line }).collect();
+    Ok(text_of(&bare))
+}
+
+/// The part of a record that a copy asked for by naming fields: a deletion whole, otherwise those
+/// fields only.
+pub fn select(text: &str, names: &[String]) -> Result<String> {
+    if is_deleted(text) {
+        return Ok(DELETED.into());
+    }
+    let names: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let kept: Vec<Line> = lines(text)?.into_iter().filter(|line| names.contains(line.name)).collect();
+    Ok(text_of(&kept))
+}
+
+/// What the copy holding a record sends to, and wants from, a copy that holds another version of it.
+#[derive(Debug, PartialEq)]
+pub struct Trade {
+    /// The fields this copy's record wins, as a record of only those; or its deletion.
+    pub send: Option<String>,
+    /// The names of the fields the other copy's record wins. No names asks for a deletion.
+    pub want: Option<Vec<String>>,
+}
+
+/// Compares `ours` with the outline of another copy's record, field by field, by their stamps.
+pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
+    if is_deleted(their_outline) {
+        // Wanted even if ours is deleted too, so that every record asked about is answered.
+        return Ok(Trade {
+            send: None,
+            want: Some(Vec::new()),
+        });
+    }
+    if is_deleted(ours) {
+        return Ok(Trade {
+            send: Some(DELETED.into()),
+            want: None,
+        });
+    }
+    let (ours_lines, theirs) = (lines(ours)?, lines(their_outline)?);
+    let (mut send, mut want) = (Vec::new(), Vec::new());
+    let (mut left, mut right) = (ours_lines.iter().peekable(), theirs.iter().peekable());
+    loop {
+        let order = match (left.peek(), right.peek()) {
+            (None, None) => break,
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (Some(a), Some(b)) => a.name.cmp(b.name),
+        };
+        match (left.next_if(|_| order.is_le()), right.next_if(|_| order.is_ge())) {
+            (Some(a), Some(b)) if a.stamp > b.stamp => send.push(*a),
+            (Some(a), Some(b)) if a.stamp < b.stamp => want.push(b.name.to_owned()),
+            (Some(a), None) => send.push(*a),
+            (None, Some(b)) => want.push(b.name.to_owned()),
+            _ => {}
+        }
+    }
+    if send.is_empty() && want.is_empty() {
+        // The stamps are the same, yet the copies were asked about because the records differ: two
+        // copies wrote under one device name. Both records travel whole, and the merges settle
+        // each field by its value.
+        return Ok(Trade {
+            send: Some(ours.into()),
+            want: Some(theirs.iter().map(|line| line.name.to_owned()).collect()),
+        });
+    }
+    Ok(Trade {
+        send: (!send.is_empty()).then(|| text_of(&send)),
+        want: (!want.is_empty()).then_some(want),
     })
 }
 
-/// How two records' heads stand in a merge: the greater wins. A deletion is above every write.
-/// `None` if either is not a head, or both are the same stamp: then the whole texts decide.
-pub fn compare_heads(a: &str, b: &str) -> Option<std::cmp::Ordering> {
-    use std::cmp::Ordering::*;
-    match (is_deleted(a), is_deleted(b)) {
-        (true, true) => Some(Equal),
-        (true, false) => Some(Greater),
-        (false, true) => Some(Less),
-        (false, false) => Some(stamp_parts(a)?.cmp(&stamp_parts(b)?)).filter(|order| *order != Equal),
+/// A record with the fields of `patch` set on it, each stamped as one write by `device`: above
+/// every stamp in the record, so the write wins over all this store has seen of it. The other
+/// fields keep their stamps and their text. `text` is `LIVE` for a new record.
+pub fn patched(text: &str, patch: &Values, device: &str) -> Result<String> {
+    if text == LIVE && !patch.is_empty() {
+        return Ok(written(patch, device));
     }
+    let old = lines(text)?;
+    // Refused at the last counter: one that wrapped around would lose to every write before it.
+    let counter = old
+        .iter()
+        .map(|line| line.stamp.0)
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| Error::Invalid("the record holds the last counter there is, so it can't be updated".into()))?;
+    // One text per value: serde_json keeps object keys sorted and prints each number one way.
+    let mut jsons = Vec::with_capacity(256);
+    let mut ends = Vec::with_capacity(patch.len());
+    for value in patch.values() {
+        serde_json::to_writer(&mut jsons, value).expect("JSON values serialize");
+        ends.push(jsons.len());
+    }
+    let jsons = std::str::from_utf8(&jsons).expect("serde_json writes UTF-8");
+    let mut start = 0;
+    let mut set = patch.keys().zip(ends).map(|(name, end)| {
+        let line = Line {
+            name,
+            stamp: (counter, device),
+            json: &jsons[start..end],
+        };
+        start = end;
+        line
+    });
+
+    let mut merged = Vec::with_capacity(old.len() + patch.len());
+    let mut kept = old.into_iter().peekable();
+    let mut next = set.next();
+    while let Some(line) = next {
+        while let Some(before) = kept.next_if(|old| old.name < line.name) {
+            merged.push(before);
+        }
+        kept.next_if(|old| old.name == line.name);
+        merged.push(line);
+        next = set.next();
+    }
+    merged.extend(kept);
+    Ok(text_of(&merged))
 }
 
-/// The merge rule: whether `theirs` replaces `ours`. A deletion wins over every write, otherwise
-/// the higher stamp does, and equal stamps go to the greater text so neither side's view decides.
-/// The winner is kept whole, so merging is commutative, associative and idempotent: copies merge in
-/// any order, any number of times, and every store ends with the same record.
-pub fn wins(theirs: &str, ours: &str) -> bool {
-    match compare_heads(head(theirs), head(ours)) {
-        Some(order) => order.is_gt(),
-        None => theirs > ours,
-    }
-}
-
-pub fn encode(record: &Record) -> String {
-    let Record::Live(stamp, values) = record else {
-        return DELETED.into();
-    };
+/// A new record of `values`, all stamped as `device`'s first write: what `patched` makes of them,
+/// written without the steps an insert has no use for, as inserts are most of a first load.
+fn written(values: &Values, device: &str) -> String {
     let mut text = Vec::with_capacity(256);
-    text.extend_from_slice(format!("{}.{}", stamp.counter, stamp.device).as_bytes());
+    text.extend_from_slice(b"1.");
+    text.extend_from_slice(device.as_bytes());
     for (name, value) in values {
         text.push(b'\n');
         text.extend_from_slice(name.as_bytes());
         text.push(b' ');
-        // One text per value: serde_json keeps object keys sorted and prints each number one way.
         serde_json::to_writer(&mut text, value).expect("JSON values serialize");
     }
     String::from_utf8(text).expect("serde_json writes UTF-8")
 }
 
-/// The field lines of a live record's text, each as (name, JSON).
-fn field_lines(text: &str) -> impl Iterator<Item = Result<(&str, &str)>> {
-    text.split('\n')
-        .skip(1)
-        .map(move |line| line.split_once(' ').ok_or_else(|| damaged(text, "bad field line")))
+pub fn encode(record: &Record) -> String {
+    let Record::Live(fields) = record else {
+        return DELETED.into();
+    };
+    let jsons: Vec<String> = fields.values().map(|field| field.value.to_string()).collect();
+    let lines: Vec<Line> = fields
+        .iter()
+        .zip(&jsons)
+        .map(|((name, field), json)| Line {
+            name,
+            stamp: (field.stamp.counter, &field.stamp.device),
+            json,
+        })
+        .collect();
+    text_of(&lines)
 }
 
-/// The values of a live record this store holds, leaving the stamp unread. Everything a store
-/// holds was written by `encode` or passed `decode`, and the slot it sits in is checked against
-/// its hash, so the text is not checked for its spelling again.
+/// The JSON of a field, given what follows its name on its line.
+fn json_of(rest: &str) -> &str {
+    split_stamp(rest).1
+}
+
+/// The values of a live record this store holds, leaving the stamps unread. Everything a store
+/// holds was written here or passed `check`, and the slot it sits in is checked against its hash,
+/// so the text is not checked for its spelling again.
 pub fn stored_values(text: &str) -> Result<Values> {
     let mut values = Values::new();
-    for line in field_lines(text) {
-        let (name, json) = line?;
-        values.insert(name.to_owned(), serde_json::from_str(json).map_err(|_| damaged(text, "bad JSON"))?);
+    for row in text.split('\n').skip(1) {
+        let (name, rest) = row.split_once(' ').ok_or_else(|| damaged(text, "bad field line"))?;
+        values.insert(
+            name.to_owned(),
+            serde_json::from_str(json_of(rest)).map_err(|_| damaged(text, "bad JSON"))?,
+        );
     }
     Ok(values)
 }
@@ -157,24 +443,69 @@ pub fn stored_values(text: &str) -> Result<Values> {
 /// The JSON text of one field of a record this store holds, leaving the other fields unread.
 /// `None` if the record is deleted or has no such field.
 pub fn stored_field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
-    text.split('\n').skip(1).find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+    text.split('\n')
+        .skip(1)
+        .find_map(|row| Some(json_of(row.strip_prefix(name)?.strip_prefix(' ')?)))
 }
 
-/// Reads a record from another store, refusing any text that is not exactly what `encode`
-/// produces, or that holds a field name or device this store would not write. A merge keeps the
-/// text as it came, so it must be one every read here understands.
+/// The stamp each field of a live record this store holds was last written at.
+pub fn stored_stamps(text: &str) -> Result<BTreeMap<String, Stamp>> {
+    let stamps = lines(text)?.into_iter().map(|line| (line.name.to_owned(), stamp_from(line.stamp)));
+    Ok(stamps.collect())
+}
+
+fn stamp_from((counter, device): StampRef) -> Stamp {
+    Stamp {
+        counter,
+        device: device.into(),
+    }
+}
+
+/// Refuses a record from another store whose text is not exactly what this store would write, or
+/// that holds a field name or device this store would not write. A merge keeps each field as the
+/// text it came in, so it must be one every read here understands. A record of only some of its
+/// fields passes, as a sync sends them.
+pub fn check(text: &str) -> Result<()> {
+    if is_deleted(text) {
+        return Ok(());
+    }
+    let lines = lines(text)?;
+    let mut canonical = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        check_token(line.name, "field name")?;
+        check_token(line.stamp.1, "device")?;
+        if index > 0 && lines[index - 1].name >= line.name {
+            return Err(damaged(text, "fields out of order"));
+        }
+        let value: Json = serde_json::from_str(line.json).map_err(|_| damaged(text, "bad JSON"))?;
+        canonical.clear();
+        serde_json::to_writer(&mut canonical, &value).expect("JSON values serialize");
+        if canonical != line.json.as_bytes() {
+            return Err(damaged(text, "not in canonical form"));
+        }
+    }
+    if text_of(&lines) != text {
+        return Err(damaged(text, "not in canonical form"));
+    }
+    Ok(())
+}
+
+/// Reads a record from its text, which is checked as `check` does.
 pub fn decode(text: &str) -> Result<Record> {
+    check(text)?;
     if is_deleted(text) {
         return Ok(Record::Deleted);
     }
-    let (stamp, values) = (stamp_of(text)?, stored_values(text)?);
-    check_token(&stamp.device, "device")?;
-    for name in values.keys() {
-        check_token(name, "field name")?;
+    let mut fields = BTreeMap::new();
+    for line in lines(text)? {
+        let value = serde_json::from_str(line.json).map_err(|_| damaged(text, "bad JSON"))?;
+        fields.insert(
+            line.name.to_owned(),
+            Field {
+                stamp: stamp_from(line.stamp),
+                value,
+            },
+        );
     }
-    let record = Record::Live(stamp, values);
-    if encode(&record) != text {
-        return Err(damaged(text, "not in canonical form"));
-    }
-    Ok(record)
+    Ok(Record::Live(fields))
 }

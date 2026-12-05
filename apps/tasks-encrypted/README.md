@@ -46,9 +46,9 @@ Open the app on your laptop, tap **Add a device**, and scan the code with your p
 - **The server still needs a key to let a device in.** Each device derives an *access key* from
   the secret with HKDF and sends that. It names the relay, so a stranger can't write to it, and
   the secret can't be worked out from it.
-- **What the server still sees:** how many records there are, their sizes, which are deleted,
-  each one's stamp (a write count and the random name of the device that wrote it last), and when
-  they change. The main README's "Syncing end-to-end encrypted" has the details.
+- **What the server still sees:** how many records there are, which are deleted, how many fields
+  each has and their sizes, each field's stamp (a write count and the random name of the device
+  that set it), and when they change. The main README's "Syncing end-to-end encrypted" has the details.
 - **Losing the secret:** it's in each device's `localStorage`. If every device loses it, the tasks
   can't be opened again: the server can't help. A real app would also offer it as a recovery
   phrase to write down.

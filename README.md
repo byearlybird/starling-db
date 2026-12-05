@@ -177,9 +177,10 @@ the same JSON in Rust and JavaScript, so a server in one answers a device in the
 
 `sealed(app, mirror, secret)` from `@starlingdb/core` syncs a device through a server that holds its
 records sealed, so whoever runs the server cannot read them. The server is the same `answerSync`
-and needs no key, since a merge reads only a record's stamp. The device keeps two databases: `app`
-holds the records in plain text, for queries, and `mirror` holds them sealed with AES-GCM and is
-the copy that syncs. Collections and IDs are hidden too, behind a keyed hash.
+and needs no key, since a merge compares only the stamp of each field. The device keeps two
+databases: `app` holds the records in plain text, for queries, and `mirror` holds them with each
+field's value sealed with AES-GCM, and is the copy that syncs. So sealed records merge field by
+field too. Collections, IDs and field names are hidden behind a keyed hash.
 
 ```js
 import { generateSecret, open, sealed } from "@starlingdb/core";
@@ -190,9 +191,10 @@ await db.insert("todos", "t1", { title: "Buy milk", done: false });
 await db.sync(exchange);
 ```
 
-The server still sees how many records there are, their sizes, which are deleted, their stamps
-(write counts, and the device name that wrote each last) and when they change: name devices with a
-random ID. Opening the pair compares every record of the two, which reads both files whole.
+The server still sees how many records there are and which are deleted, how many fields each has
+and their sizes, each field's stamp (a write count, and the name of the device that set it) and
+when they change: name devices with a random ID. Opening the pair compares every record of the
+two, which reads both files whole.
 Sharing the secret between devices is left to the app. `packages/ts/src/sealed.ts` has the details,
 and `packages/ts/tests/sealed.test.ts` the tests.
 
