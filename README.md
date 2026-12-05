@@ -13,6 +13,7 @@ the documentation site in `apps/docs` is the guide to using it.
 | --- | --- |
 | `packages/core` | The Rust crate, `starlingdb` |
 | `packages/derive` | Its derive macro, `starlingdb-derive` |
+| `packages/cli` | `starling`, a command line tool that reads, writes, branches, diffs and merges database files, printing JSON |
 | `packages/ts` | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare |
 | `packages/cloudflare` | `@starlingdb/cloudflare`: a database's file in a Durable Object's storage, and `SyncedObject`, the sync server |
 | `packages/editor` | `@starlingdb/editor`, an editor for a database's records in the page |
@@ -35,6 +36,60 @@ answer, late or repeated delivery, disk failure and what a crash loses. Each cop
 step, must come back from every crash holding a state it acknowledged, and all must converge.
 Last, bytes of each file are damaged, and the file must refuse to be read or read back what it
 held. A failing seed is printed, and replays the same way with `SIM_SEED=<seed>`.
+
+## From a shell
+
+`starling` works on a database file from a shell, for people and for coding agents. Every command
+prints JSON, and opens the file only for as long as it runs, so several programs can take turns on
+one file.
+
+```bash
+cargo install --path packages/cli        # installs `starling`
+starling help                            # every command, the query and write JSON, and the output's shape
+
+starling write todos.starling '{ "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } }'
+starling describe todos.starling         # collections, their fields, sample records and the root
+starling query todos.starling todos '{ "where": { "done": false } }'
+
+starling branch todos.starling mine.starling     # a copy to work on
+starling write mine.starling '{ "op": "update", "collection": "todos", "id": "t1", "values": { "done": true } }'
+starling changes mine.starling                   # what the copy changed since it was made, field by field
+starling merge todos.starling mine.starling --dry-run
+starling merge todos.starling mine.starling
+```
+
+`diff` compares any two files, `verify` checks one for damage, and `dump` prints every record with
+its stamps, one a line. Each `write` stamps its fields with a device name made for that run alone,
+so a file copied by any means merges with the copy it came from. A branch keeps its starting point
+in `<file>.base`, which `changes` compares with, and each merge between the branch and the file it
+came from moves it to where the two then agree. A merge never stops to ask, so `merge` lists the edits it drops in
+`conflicts`: where both files set a field since they last agreed, or one deleted a record the
+other edited. `packages/cli/tests/cli.rs` runs the built tool: two branches edit the
+same records, and merge in either order to the same root.
+
+### With git
+
+A database file can live in a git repository. Git cannot merge it as text, but it can hand the
+merge to `starling`, which keeps both sides' edits and prints the conflicts it settled, and show
+each commit's changes as records rather than "binary files differ":
+
+```bash
+# .gitattributes, committed
+*.starling merge=starling diff=starling
+# .gitignore: a branch's starting point stays on the machine that made it
+*.starling.base*
+
+# once in each clone: git keeps drivers in a clone's own config
+git config merge.starling.driver 'starling merge %A %B --base=%O >&2'
+git config diff.starling.textconv 'starling dump'
+```
+
+Git passes the common ancestor as `%O`, so `conflicts` compares with where both branches started.
+A clone without the driver, and GitHub's merge button, which runs none, see a conflict in a binary
+file instead: merge on your own machine, or by hand from the three versions git keeps while it
+waits, `git show :1:<file>` (the ancestor), `:2:` (ours) and `:3:` (theirs). Git keeps a copy of
+a binary file for each commit that changes it, so a large database that changes often grows the
+repository.
 
 ## In a browser
 

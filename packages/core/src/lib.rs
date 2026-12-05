@@ -24,7 +24,7 @@ pub mod typed;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 
-pub use db::{Change, Changed, Db, Found, State, Tx};
+pub use db::{Change, Changed, Db, Found, RecordDiff, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Field, Record, Stamp, Values};
 pub use slots::{SlotStore, Suspended, Transaction};

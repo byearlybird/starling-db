@@ -204,23 +204,6 @@ fn count_by(tx: &mut Tx, collection: &str, field: &str, filter: &JsValue) -> Res
     Ok(map)
 }
 
-/// One write of a `write` call: `{ op: "insert" | "update", collection, id, values }` or
-/// `{ op: "delete", collection, id }`.
-fn apply_write(tx: &mut Tx, write: &Json) -> Result<()> {
-    let text = |name: &str| {
-        write[name]
-            .as_str()
-            .ok_or_else(|| Error::Invalid(format!("a write needs a string `{name}`: {write}")))
-    };
-    let (collection, id) = (text("collection")?, text("id")?);
-    match text("op")? {
-        "insert" => tx.insert(collection, id, write["values"].clone()),
-        "update" => tx.update(collection, id, write["values"].clone()),
-        "delete" => tx.delete(collection, id),
-        op => Err(Error::Invalid(format!("unknown write op {op:?}; it is insert, update or delete"))),
-    }
-}
-
 fn changed_to_js(changed: &[Changed]) -> JsValue {
     let changed = changed
         .iter()
@@ -339,7 +322,7 @@ impl WasmDb {
             let Json::Array(writes) = from_js(&writes, "writes")? else {
                 return invalid("writes must be an array");
             };
-            writes.iter().try_for_each(|write| apply_write(tx, write))
+            writes.iter().try_for_each(|write| tx.apply(write))
         })
     }
 

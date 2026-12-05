@@ -427,6 +427,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "starlingdb-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "starlingdb",
+]
+
+[[package]]
 name = "starlingdb-derive"
 version = "0.1.0"
 dependencies = [

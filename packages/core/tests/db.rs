@@ -739,3 +739,54 @@ fn a_record_at_the_last_counter_refuses_updates() {
     assert!(matches!(tx.update("items", "a", json!({ "n": 2 })), Err(Error::Invalid(_))));
     assert_eq!(tx.get("items", "a").unwrap().unwrap()["n"], json!(1));
 }
+
+#[test]
+fn a_diff_gives_each_differing_record_as_both_sides_hold_it() {
+    let mut laptop = Db::in_memory("laptop").unwrap();
+    let mut tx = laptop.begin();
+    tx.insert("items", "a", json!({ "n": 1 })).unwrap();
+    tx.insert("items", "b", json!({ "n": 1 })).unwrap();
+    tx.insert("items", "same", json!({ "n": 1 })).unwrap();
+    tx.commit().unwrap();
+    let mut phone = Db::in_memory("phone").unwrap();
+    phone.merge_from(&mut laptop).unwrap();
+    assert_eq!(laptop.diff(&mut phone).unwrap(), []);
+
+    let mut tx = laptop.begin();
+    tx.update("items", "a", json!({ "n": 2 })).unwrap();
+    tx.insert("items", "c", json!({ "n": 1 })).unwrap();
+    tx.commit().unwrap();
+    let mut tx = phone.begin();
+    tx.delete("items", "b").unwrap();
+    tx.commit().unwrap();
+
+    let live = |counter, value: i32| {
+        let stamp = Stamp {
+            counter,
+            device: "laptop".into(),
+        };
+        Some(Record::Live(BTreeMap::from([(
+            "n".to_owned(),
+            Field {
+                stamp,
+                value: json!(value),
+            },
+        )])))
+    };
+    let diff = |id: &str, before, after| starlingdb::RecordDiff {
+        collection: "items".into(),
+        id: id.into(),
+        before,
+        after,
+    };
+    assert_eq!(
+        laptop.diff(&mut phone).unwrap(),
+        [
+            diff("a", live(2, 2), live(1, 1)),
+            diff("b", live(1, 1), Some(Record::Deleted)),
+            diff("c", live(1, 1), None)
+        ]
+    );
+    // Neither store was changed by being compared.
+    assert_eq!(phone.begin().state("items", "c").unwrap(), State::Absent);
+}

@@ -14,7 +14,7 @@ use crate::file::File;
 use crate::hash::Hash;
 use crate::mst::{self, Node, Pointer};
 use crate::query::{self, Direction, Filter, Query, Scalar};
-use crate::records::{self, Stamp, Values};
+use crate::records::{self, Record, Stamp, Values};
 use crate::slots::{SlotStore, Suspended, Transaction};
 use crate::{Error, Result};
 
@@ -56,6 +56,20 @@ pub struct Changed {
     pub id: String,
 }
 
+/// A record that differs between two sets of records; `None` where a set lacks it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordDiff {
+    pub collection: String,
+    pub id: String,
+    pub before: Option<Record>,
+    pub after: Option<Record>,
+}
+
+/// A stored key's collection and ID; a key that is neither is damage.
+fn split_key(key: &str) -> Result<(&str, &str)> {
+    records::parse_record_key(key).ok_or_else(|| Error::Damaged(format!("{key:?} is not a record key")))
+}
+
 /// What a merge stores in the place of `ours` once `theirs`, a record from another store, is
 /// merged in: `None` to leave it as it is. Refuses a text this store could not read back.
 fn merged<'a>(ours: Option<&str>, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
@@ -81,8 +95,10 @@ impl Db {
     }
 
     /// Opens the database in `file`; an empty file becomes an empty database. `device` names this
-    /// copy in the stamps of its writes. It must differ from every other copy's and stay the same
-    /// across opens, or two different writes could carry the same stamp.
+    /// copy in the stamps of its writes. It must differ from every name another copy of the file
+    /// has written under, or two different writes could carry the same stamp. It need not stay the
+    /// same across opens: a name never used before is always safe, as a write's counter is above
+    /// every stamp its record holds.
     pub fn open_file(file: File, device: &str) -> Result<Db> {
         records::check_token(device, "device")?;
         Ok(Db {
@@ -146,9 +162,7 @@ impl Db {
         for difference in differences {
             // A record only this store holds has nothing to merge in.
             let Some(theirs) = difference.after else { continue };
-            let Some((collection, id)) = records::parse_record_key(&difference.key) else {
-                return Err(Error::Damaged(format!("{:?} is not a record key", difference.key)));
-            };
+            let (collection, id) = split_key(&difference.key)?;
             let Some(record) = merged(difference.before.as_deref(), &theirs)? else {
                 continue;
             };
@@ -160,6 +174,25 @@ impl Db {
         }
         tx.commit()?;
         Ok(changed)
+    }
+
+    /// Every record this store and `other` hold differently, in key order: `before` is this
+    /// store's and `after` is `other`'s. Like `merge_from`, it reads only the parts of the two
+    /// trees that differ, and changes neither store.
+    pub fn diff(&mut self, other: &mut Db) -> Result<Vec<RecordDiff>> {
+        self.store
+            .diff_to(&mut other.store)?
+            .into_iter()
+            .map(|difference| {
+                let (collection, id) = split_key(&difference.key)?;
+                Ok(RecordDiff {
+                    collection: collection.into(),
+                    id: id.into(),
+                    before: difference.before.map(|text| records::decode(&text)).transpose()?,
+                    after: difference.after.map(|text| records::decode(&text)).transpose()?,
+                })
+            })
+            .collect()
     }
 
     /// Every record, in key order, as another store needs them to merge: for a backup, or to check
@@ -277,9 +310,7 @@ fn selects(filter: Option<&Filter>, text: &str) -> bool {
 }
 
 fn change_from(key: &str, text: &str) -> Result<Change> {
-    let Some((collection, id)) = records::parse_record_key(key) else {
-        return Err(Error::Damaged(format!("{key:?} is not a record key")));
-    };
+    let (collection, id) = split_key(key)?;
     Ok(Change {
         collection: collection.into(),
         id: id.into(),
@@ -293,6 +324,23 @@ pub struct Tx<'d> {
 }
 
 impl Tx<'_> {
+    /// One write as the JavaScript API and the command line take it:
+    /// `{ op: "insert" | "update", collection, id, values }` or `{ op: "delete", collection, id }`.
+    pub fn apply(&mut self, write: &Json) -> Result<()> {
+        let text = |name: &str| {
+            write[name]
+                .as_str()
+                .ok_or_else(|| Error::Invalid(format!("a write needs a string `{name}`: {write}")))
+        };
+        let (collection, id) = (text("collection")?, text("id")?);
+        match text("op")? {
+            "insert" => self.insert(collection, id, write["values"].clone()),
+            "update" => self.update(collection, id, write["values"].clone()),
+            "delete" => self.delete(collection, id),
+            op => Err(Error::Invalid(format!("unknown write op {op:?}; it is insert, update or delete"))),
+        }
+    }
+
     /// Creates a record from a JSON object. An ID already in use, or deleted, is refused.
     pub fn insert(&mut self, collection: &str, id: &str, values: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
