@@ -1,6 +1,5 @@
-// What the editor's forms mean: a record's fields as typed, turned into the writes to make; and
-// what a merge did, put into words. Values are typed as JSON, so text goes in quotes; anything else
-// would have to guess whether `12` is a number or text.
+// Values are typed as JSON, so text goes in quotes; anything else would have to guess whether
+// `12` is a number or text.
 import type { Json } from "@starlingdb/core/wasm";
 
 type Values = { [field: string]: Json };
@@ -49,7 +48,6 @@ export function parseRecord(collection: string, id: string, valuesText: string):
   return { kind: "ok", collection: collection.trim(), id: id.trim(), values };
 }
 
-/** What merging the copy `name` did, for a person: how many records it changed, and whether the two now match. */
 export function mergeReport(name: string, changed: { collection: string; id: string }[], same: boolean): string {
   const after = same ? "The two now hold the same records." : "This database also holds changes the copy lacks.";
   if (changed.length === 0) return `Merged ${name}: it held nothing new. ${after}`;
@@ -59,7 +57,6 @@ export function mergeReport(name: string, changed: { collection: string; id: str
   return `Merged ${name}: ${records} changed here (${shown.join(", ")}${more}). ${after}`;
 }
 
-/** A value as it is shown for editing: one line for most, indented when it holds more. */
 export function valueText(value: Json): string {
   const holdsMore = typeof value === "object" && value !== null && Object.keys(value).length > 0;
   return holdsMore ? JSON.stringify(value, null, 2) : JSON.stringify(value);

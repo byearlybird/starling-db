@@ -1,13 +1,10 @@
-// The messages between the page (client.ts) and the worker (host.ts).
-
 /** Whether a database is in step with its server. `gone`: the server said it no longer has it (410), so syncing stopped. */
 export type SyncStatus = "syncing" | "synced" | "offline" | "gone";
 
-/** How a database syncs: the library runs the loop. */
 export type SyncOptions = {
   /** Where each request of a sync is POSTed, as JSON; the server answers with `answerSync`'s reply. */
   url: string;
-  /** A WebSocket the server says "changed" on when another device synced something new. Optional. */
+  /** A WebSocket the server says "changed" on when another device synced something new. */
   live?: string;
   /** Sent with every request to `url`, such as `Authorization`. */
   headers?: Record<string, string>;
@@ -21,6 +18,7 @@ export type OpenOptions = {
   sync?: SyncOptions;
 };
 
+/** Page to worker. Each but `open` has an `id` that its `result` or `error` echoes. */
 export type ToWorker =
   | ({ type: "open"; handle: number; database: string; device: string } & OpenOptions)
   | { type: "call"; id: number; handle: number; name: string; args: unknown[] }

@@ -1,7 +1,4 @@
 ---
-// Four agents, each with a copy of one contacts database, that write at the same time and are then
-// merged back in an order the reader can change. What the agents say is a script
-// (agents-demo-script.ts); the databases are real, and run in agents-demo-worker.ts.
 import { AGENTS } from "./agents-demo-script";
 ---
 
@@ -110,7 +107,6 @@ import { AGENTS } from "./agents-demo-script";
   import { AGENTS, DELETED_AND_UPDATED, LAST_STEP, SEED, UPDATED_TWICE, type Step } from "./agents-demo-script";
   import type { DemoReply, DemoRequest, DemoState } from "./agents-demo-worker";
 
-  /** How long each step of the script stays on screen before the next. */
   const STEP_MS = 450;
 
   function find<E extends Element>(within: ParentNode, selector: string): E {
@@ -131,7 +127,6 @@ import { AGENTS } from "./agents-demo-script";
   const shuffleButton = find<HTMLButtonElement>(demo, "[data-shuffle]");
   const resetButton = find<HTMLButtonElement>(demo, "[data-reset]");
 
-  // Each request has an ID, and its reply the same one, so that a reply finds the call that waits for it.
   const worker = new Worker(new URL("./agents-demo-worker.ts", import.meta.url), { type: "module" });
   const waiting = new Map<number, { resolve: (state: DemoState) => void; reject: (error: Error) => void }>();
   let nextId = 0;
@@ -151,7 +146,6 @@ import { AGENTS } from "./agents-demo-script";
 
   type Stage = "ready" | "working" | "merging" | "merged" | "failed";
   let stage: Stage = "ready";
-  /** How many steps of the script have passed: 0 before a run. */
   let step = 0;
   let order = AGENTS.map((_, index) => index);
   let state: DemoState | undefined;
@@ -301,7 +295,6 @@ import { AGENTS } from "./agents-demo-script";
     runButton.disabled = shuffleButton.disabled = true;
   }
 
-  /** Merges each copy into the main database in `order`, from the databases as the agents left them. */
   async function merge(mine: number) {
     stage = "merging";
     busy();
@@ -568,7 +561,6 @@ import { AGENTS } from "./agents-demo-script";
     line-height: 16px;
     color: var(--ink-muted);
   }
-  /* A copy's root is muted until it is the main database's root too. */
   .agents-demo [data-root].differs {
     color: var(--ink-muted);
   }

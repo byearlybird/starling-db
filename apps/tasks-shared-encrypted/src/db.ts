@@ -1,12 +1,8 @@
-// The two kinds of database a person has, and what the page can do with each. Both sides import
-// this: the worker runs the methods, each in one transaction, and the page calls them (see client.ts).
-// Every database is sealed, each with a secret of its own (see client.ts).
 import { Database } from "@starlingdb/worker";
 
 export type Task = { title: string; done: boolean; createdAt: number };
 type Member = { name: string; left: boolean };
 
-/** A person's own database: their name, and each project they're in with its secret. */
 export class Home extends Database<{ projects: { secret: string; member: boolean }; profile: { name: string } }> {
   name() {
     return this.tx.get("profile", "me")?.name;
@@ -21,7 +17,6 @@ export class Home extends Database<{ projects: { secret: string; member: boolean
     return this.tx.query("projects");
   }
 
-  /** Adds the project with `secret`, or joins it again. */
   addProject(id: string, secret: string) {
     if (this.tx.get("projects", id)) this.tx.update("projects", id, { secret, member: true });
     else this.tx.insert("projects", id, { secret, member: true });
@@ -32,7 +27,6 @@ export class Home extends Database<{ projects: { secret: string; member: boolean
   }
 }
 
-/** One project's database, shared by everyone who has its secret. */
 export class Project extends Database<{ info: { name: string }; tasks: Task; members: Member }> {
   name() {
     return this.tx.get("info", "project")?.name ?? "…";
@@ -66,14 +60,10 @@ export class Project extends Database<{ info: { name: string }; tasks: Task; mem
     this.tx.delete("tasks", id);
   }
 
-  // ---- members ----
-
-  /** Who's in, as each said when they joined. Not proof: anyone with the secret could write here. */
   members() {
     return this.tx.query("members", { where: { left: false }, orderBy: { field: "name" } });
   }
 
-  /** Adds `me` to `members`, so the others see who's in. */
   introduce(me: string, name: string) {
     if (this.tx.get("members", me)) this.tx.update("members", me, { name, left: false });
     else this.tx.insert("members", me, { name, left: false });
@@ -83,12 +73,10 @@ export class Project extends Database<{ info: { name: string }; tasks: Task; mem
     this.tx.update("members", me, { left: true });
   }
 
-  /** All of it, for `copyFrom`. */
   everything(): Everything {
     return { info: this.tx.get("info", "project")!, tasks: this.tx.query("tasks"), members: this.tx.query("members") };
   }
 
-  /** Fills a new project with what `everything` read from another, less the members in `removed`. */
   copyFrom(from: Everything, removed: string[]) {
     this.tx.insert("info", "project", from.info);
     for (const { id, values } of from.tasks) this.tx.insert("tasks", id, values);

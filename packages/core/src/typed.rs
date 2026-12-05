@@ -1,24 +1,6 @@
-// The same reads, writes and queries as db.rs, checked by the compiler against a record type.
-// A layer over `Tx` and nothing more: it builds the untyped `Filter` and `Query`, and turns records
-// to and from a struct with serde.
-//
-//   #[derive(Serialize, Deserialize, Collection)]
-//   #[collection("todos")]
-//   struct Todo { title: String, done: bool, due: Option<String> }
-//
-//   todo.insert(&mut tx, "t1")?;
-//   Todo::update(&mut tx, "t1", [Todo::done().set(true)])?;
-//   let open: Vec<(String, Todo)> = Todo::select()
-//       .filter(Todo::done().eq(false).and(Todo::due().lt("2026-12-01")))
-//       .order_by(Todo::due().desc())
-//       .then_by(Todo::title().asc())
-//       .run(&mut tx)?;
-//
-// The derive (the `derive` crate) names the collection and writes one function per field, so a
-// field's name and type in a query are the struct's own.
-//
-// The struct does not constrain stored records. A record merged from a copy running other code
-// may not fit it. A read that meets such a record fails rather than leaving it out.
+// A layer over `Tx` and nothing more: it builds the untyped `Filter` and `Query`, checked by the
+// compiler against a record type, and converts records with serde. A stored record need not fit the
+// type (a merge may bring one written by other code), so a read that meets one fails.
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
@@ -30,7 +12,7 @@ use crate::db::Tx;
 use crate::query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 use crate::{Error, Result};
 
-/// Names a struct's collection and gives it a function per field; see the top of this file.
+/// Names a struct's collection (`#[collection("name")]`) and gives it a function per field.
 pub use starlingdb_derive::Collection;
 
 /// The field of `T` called `name` in its stored form, holding a `V`.
@@ -84,19 +66,16 @@ pub struct Field<T, V> {
     types: PhantomData<fn() -> (T, V)>,
 }
 
-/// A filter on `T`s.
 pub struct Where<T> {
     filter: Filter,
     record: PhantomData<fn() -> T>,
 }
 
-/// An ordering of `T`s.
 pub struct Order<T> {
     order_by: OrderBy,
     record: PhantomData<fn() -> T>,
 }
 
-/// One field of a `T` and the value an update gives it.
 pub struct Set<T> {
     name: &'static str,
     /// An error for a value JSON cannot hold, which the update then fails with.
@@ -104,7 +83,6 @@ pub struct Set<T> {
     record: PhantomData<fn() -> T>,
 }
 
-/// A query for `T`s, built by `Collection::select`.
 pub struct Select<T> {
     query: Query,
     record: PhantomData<fn() -> T>,
@@ -241,24 +219,23 @@ impl<T, V: Compared<Value: Ranged>> Field<T, V> {
 }
 
 impl<T, V: Compared<Value = String>> Field<T, V> {
-    /// Compares bytes, so it is case-sensitive.
+    /// Case-sensitive: compares bytes.
     pub fn starts_with(&self, prefix: impl Into<String>) -> Where<T> {
         self.compare(Op::StartsWith, prefix)
     }
 
-    /// Compares bytes, so it is case-sensitive.
+    /// Case-sensitive: compares bytes.
     pub fn ends_with(&self, suffix: impl Into<String>) -> Where<T> {
         self.compare(Op::EndsWith, suffix)
     }
 
-    /// Matches strings holding the text anywhere in them. Compares bytes, so it is case-sensitive.
+    /// Case-sensitive: compares bytes.
     pub fn includes(&self, text: impl Into<String>) -> Where<T> {
         self.compare(Op::Includes, text)
     }
 }
 
 impl<T, V: Compared> Field<T, Vec<V>> {
-    /// Matches records whose array holds the value.
     pub fn contains(&self, value: impl Into<V::Value>) -> Where<T> {
         Where::new(Filter::Contains {
             field: self.name.into(),
@@ -362,12 +339,14 @@ pub trait Collection: Sized {
 }
 
 impl<T: Collection> Select<T> {
+    /// Replaces any earlier filter: join conditions with `Where::and` or `Where::or`.
     pub fn filter(mut self, filter: Where<T>) -> Select<T> {
         self.query.filter = Some(filter.filter);
         self
     }
 
     /// By the field, then by record ID, leaving out records without a single value in the field.
+    /// Replaces any earlier orders; add more with `then_by`.
     pub fn order_by(mut self, order: Order<T>) -> Select<T> {
         self.query.order_by = vec![order.order_by];
         self
@@ -380,7 +359,6 @@ impl<T: Collection> Select<T> {
         self
     }
 
-    /// Passes over the first `offset` matches, in the query's order.
     pub fn offset(mut self, offset: usize) -> Select<T> {
         self.query.offset = offset;
         self
@@ -391,12 +369,11 @@ impl<T: Collection> Select<T> {
         self
     }
 
-    /// How many records match, whatever the offset and limit: the total a paged table shows.
+    /// Ignores the offset and limit.
     pub fn count(&self, tx: &mut Tx) -> Result<usize> {
         tx.count(T::NAME, &self.query)
     }
 
-    /// The matching records with their IDs.
     pub fn run(&self, tx: &mut Tx) -> Result<Vec<(String, T)>>
     where
         T: DeserializeOwned,

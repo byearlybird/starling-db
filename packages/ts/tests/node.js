@@ -1,6 +1,4 @@
-// The package under Node, which the other tests do not run on: a server's copy in a file on disk
-// answering a device, and processes and threads that race to open one file. Run by
-// `bun run --filter @starlingdb/core test`, after a build.
+// The package under Node, which the other tests do not run on.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";

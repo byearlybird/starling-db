@@ -1,10 +1,5 @@
-// The one file a store lives in, and the only code that differs by platform. Natively it is a file
-// on disk. In a browser it is a file in the origin private file system (OPFS), opened through a
-// `FileSystemSyncAccessHandle`. That handle reads and writes at an offset and returns when done,
-// which the store needs. Browsers offer it only in dedicated workers. On both platforms it can
-// instead be bytes in memory, gone when dropped, for tests and copies that need not last.
-//
-// Each implements the same few operations, `Storage`, so slots.rs is written once.
+// The only platform-specific code. In a browser the file is an OPFS `FileSystemSyncAccessHandle`:
+// the one browser API that reads and writes at an offset synchronously, as the store needs.
 use std::cell::RefCell;
 
 use crate::Result;
@@ -12,8 +7,6 @@ use crate::Result;
 #[cfg(target_arch = "wasm32")]
 pub use opfs::FileSystemSyncAccessHandle;
 
-/// What a `File` asks of whatever holds its bytes: a file on disk, an OPFS file, memory, or, in
-/// tests/simulation.rs, a disk in memory that loses and tears unsynced writes when it crashes.
 pub trait Storage {
     fn len_bytes(&self) -> Result<u64>;
     /// Reads into `buffer` from `offset_bytes`; fewer bytes than it holds only at the end.
@@ -38,17 +31,14 @@ impl File {
         }
     }
 
-    /// An empty file in memory, gone when it is dropped.
     pub fn in_memory() -> File {
         File::from_bytes(Vec::new())
     }
 
-    /// A file in memory that starts as `bytes`.
     pub fn from_bytes(bytes: Vec<u8>) -> File {
         File::from_storage(Box::new(Memory(RefCell::new(bytes))), "the file in memory")
     }
 
-    /// What to call the file in error messages.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -105,7 +95,6 @@ impl Storage for Memory {
         Ok(())
     }
 
-    /// Nothing outlives the process, so there is nowhere further to put the bytes.
     fn sync(&self) -> Result<()> {
         Ok(())
     }
@@ -158,7 +147,7 @@ mod native {
             while read < buffer.len() {
                 let count = FileExt::read_at(self, &mut buffer[read..], offset_bytes + read as u64)?;
                 if count == 0 {
-                    break; // the end of the file
+                    break;
                 }
                 read += count;
             }
@@ -198,8 +187,7 @@ mod opfs {
 
     #[wasm_bindgen]
     extern "C" {
-        /// The browser's handle on an OPFS file, from `fileHandle.createSyncAccessHandle()` in a
-        /// dedicated worker. While it is open, nothing else can open the file.
+        /// From `fileHandle.createSyncAccessHandle()`. While it is open, nothing else can open the file.
         pub type FileSystemSyncAccessHandle;
 
         #[wasm_bindgen(method, catch)]
@@ -216,16 +204,14 @@ mod opfs {
         fn close(this: &FileSystemSyncAccessHandle);
     }
 
-    /// A handle this library owns, so closes when it is dropped.
     struct Opfs(FileSystemSyncAccessHandle);
 
-    /// The browser's own account of what went wrong, as an I/O error.
     fn failed(doing: &str, error: JsValue) -> Error {
         let reason = js_sys::Error::from(error).message();
         Error::Io(std::io::Error::other(format!("{doing} failed: {reason}")))
     }
 
-    /// `{ at: <offset> }`. Offsets pass as JavaScript numbers, which are exact up to 2^53 bytes.
+    /// `{ at: <offset> }`. JavaScript numbers hold offsets exactly only up to 2^53.
     fn at(offset_bytes: u64) -> JsValue {
         let options = js_sys::Object::new();
         js_sys::Reflect::set(&options, &"at".into(), &JsValue::from_f64(offset_bytes as f64)).expect("a plain object takes any property");
@@ -253,7 +239,7 @@ mod opfs {
                     .read(&mut buffer[read..], &at(offset_bytes + read as u64))
                     .map_err(|error| failed("reading", error))? as usize;
                 if count == 0 {
-                    break; // the end of the file
+                    break;
                 }
                 read += count;
             }
@@ -286,7 +272,7 @@ mod opfs {
     }
 
     impl Drop for Opfs {
-        /// Releases the browser's lock on the file, so it can be opened again.
+        /// Releases the browser's lock on the file.
         fn drop(&mut self) {
             self.0.close();
         }

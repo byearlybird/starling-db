@@ -18,4 +18,4 @@ import { Button, Page, TaskList } from "@starlingdb/mono";
 
 The design system is the source of truth: change a token or a component there first, then copy it
 here. The system also has `Select`, `Tabs`, `LabelChip`, status and priority glyphs, `IssueCard`
-and `BoardColumn`, which the examples don't use.
+and `BoardColumn`, which the tasks apps don't use.

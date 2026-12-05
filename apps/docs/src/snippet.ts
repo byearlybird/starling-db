@@ -1,8 +1,5 @@
-/**
- * The lines of `source` between `// #region <name>` and the next `// #endregion`, without the
- * indent they share. The pages show their code this way, out of files that are compiled, so a
- * snippet cannot fall behind the API; a region that is gone fails the build.
- */
+// The pages take their code from compiled files, so a snippet cannot fall behind the API, and a
+// region that is gone fails the build.
 export function region(source: string, name: string): string {
   const lines = source.split("\n");
   const start = lines.findIndex((line) => line.trim() === `// #region ${name}`);

@@ -1,12 +1,8 @@
-// The page's side: starts the worker, and gives each database it opens as an object whose methods
-// are its class's, each an async call to the worker.
 import { methodNames, type DatabaseClass } from "./database";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
-/** A method as the page calls it: async, as it runs in the worker. */
 type Remote<F> = F extends (...args: infer Args) => infer R ? (...args: Args) => Promise<R> : never;
 
-/** A class's public methods, as the page calls them. */
 type Methods<C> = { [K in keyof C as C[K] extends (...args: any[]) => unknown ? K : never]: Remote<C[K]> };
 
 /** A database the page opened: its class's methods, and these. */
@@ -66,22 +62,8 @@ export type Client<Databases extends Record<string, DatabaseClass>, Open extends
 /**
  * The page's way to its databases, in a worker that must `serve` the same `databases`. `open`
  * says once, for each, how it's opened: its file, and how it syncs. Nothing starts until a
- * database is opened, so a client can be made as its module loads, and imported where it's used.
- *
- *   export const client = createClient(databases, {
- *     worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
- *     open: {
- *       tasks: () => ({ file: "tasks", sync: { url: "/api/sync" } }),
- *       project: (id: string) => ({ file: `project-${id}` }),
- *     },
- *   });
- *   const tasks = client.open("tasks");            // with `databases = { tasks: Tasks, project: Project }`
- *   await tasks.add("Buy milk");
- *   const project = client.open("project", id);
- *
- * `worker` stays in the app's code: bundlers find a worker only by `new URL("…", import.meta.url)`.
- * `device` names this browser's copy of the data in its writes; by default it's a random ID kept
- * in localStorage.
+ * database is opened. `device` names this browser's copy of the data in its writes; by default
+ * it's a random ID kept in localStorage.
  */
 export function createClient<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases>>(
   databases: Databases,
@@ -94,7 +76,7 @@ export function createClient<Databases extends Record<string, DatabaseClass>, Op
   const handles = new Map<number, HandleState>();
   const statusListeners = new Set<(status: OverallStatus) => void>();
   const changeListeners = new Set<() => void>();
-  /** Each open handle, by database and file, with how many opens it has. */
+  /** Each open handle, keyed `${database}\n${file}`, with how many opens it has. */
   const shared = new Map<string, { db: Handle<any>; opens: number; shut: () => Promise<void> }>();
   let overall: OverallStatus = "synced";
 
@@ -134,7 +116,6 @@ export function createClient<Databases extends Record<string, DatabaseClass>, Op
     }
   }
 
-  /** What the database's opener says for `arg`. */
   function optionsFor(database: string, arg: unknown[]): OpenOptions {
     if (!databases[database]) throw new Error(`no database is named "${database}"`);
     const opener = options.open[database];
@@ -243,7 +224,6 @@ type HandleState = {
   shut: () => Promise<void>;
 };
 
-/** A random ID for this browser, kept in localStorage: it says nothing about who or where it is. */
 function deviceId(): string {
   let device = localStorage.getItem("starlingdb-device");
   if (!device) {

@@ -3,12 +3,12 @@ name = "starlingdb-cli"
 version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
-description = "starling, a command line tool for starlingdb files: read, write, branch, diff and merge"
+description = "starlingdb, the command line tool for StarlingDB files: read, write, branch, diff and merge"
 homepage = "https://starlingdb.dev"
-repository = "https://github.com/byearlybird/starling-db"
+repository = "https://github.com/byearlybird/starlingdb"
 
 [[bin]]
-name = "starling"
+name = "starlingdb"
 path = "src/main.rs"
 
 [dependencies]

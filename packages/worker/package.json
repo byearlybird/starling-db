@@ -2,7 +2,7 @@
   "name": "@starlingdb/worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Runs starlingdb in a web worker for you: define a database once, call it from the page",
+  "description": "Runs StarlingDB in a web worker for you: define a database once, call it from the page",
   "license": "MPL-2.0",
   "type": "module",
   "exports": {

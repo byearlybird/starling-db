@@ -1,7 +1,3 @@
-/*
- * The editor, in Starling Mono: ink on paper, square, borders not shadows. It uses the system's
- * tokens (--ink, --paper, --space-*, ...) and its st-btn and st-input, which the page loads.
- */
 .sde {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
@@ -79,7 +75,6 @@ button.sde-item {
 button.sde-item:hover {
   border-color: var(--line-strong);
 }
-/* The selected collection inverts, as selected things do in the system. */
 button.sde-item[aria-current] {
   background: var(--ink);
   color: var(--on-ink);
@@ -267,6 +262,7 @@ button.sde-item[aria-current] > :last-child {
 .sde-top .st-sync {
   margin: 0;
 }
+/* The label is the button: its file input is hidden from sight, not from focus. */
 .sde-open input {
   position: absolute;
   width: 1px;
@@ -298,7 +294,6 @@ button.sde-item[aria-current] > :last-child {
   text-decoration: line-through;
 }
 
-/* Editing, in the card. */
 .sde-actions {
   display: flex;
   align-items: center;

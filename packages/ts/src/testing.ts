@@ -1,9 +1,3 @@
-// Checks a file against a model of one: random reads, writes and truncations, each done to the
-// file and to plain bytes, which must then agree. For every kind of file `Db` can live in: a
-// `SyncFile` of your own should pass it before a database is put in it.
-//
-//   import { checkFile } from "@starlingdb/core/testing";
-//   checkFile(myFile(), { steps: 5000, span: 300 });
 import type { SyncFile } from "./starlingdb.js";
 
 function same(a: Uint8Array, b: Uint8Array): boolean {
@@ -37,6 +31,7 @@ export function checkFile(file: SyncFile, { steps, span, seed = 1 }: { steps: nu
       resize(length);
       file.truncate(length);
     } else if (action < 5) {
+      // Never zero, so a write that lands in the wrong place can't pass for the zeros of a gap.
       const bytes = Uint8Array.from({ length: upTo(span) }, () => 1 + upTo(255));
       if (bytes.length > 0 && at + bytes.length > model.length) resize(at + bytes.length);
       if (bytes.length > 0) model.set(bytes, at);

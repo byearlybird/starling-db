@@ -1,6 +1,4 @@
 ---
-// Two devices, each with a StarlingDB database of its own, that can be cut off from each other and
-// joined again. The databases run in sync-demo-worker.ts; this is the page around them.
 const devices = [
   { name: "laptop", label: "Laptop" },
   { name: "phone", label: "Phone" },
@@ -203,7 +201,6 @@ const devices = [
     background: none;
     padding: 0;
   }
-  /* The roots are the proof: struck out while the two copies differ. */
   .sync-demo.differs [data-root] {
     color: var(--ink-muted);
     text-decoration: line-through;

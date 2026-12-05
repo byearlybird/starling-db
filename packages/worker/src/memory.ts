@@ -1,15 +1,13 @@
-// Both halves in one process, on databases in memory: for tests, and for trying a class out. A
-// file keeps what it held when it's closed and opened again, as on disk; nothing lasts past the page.
-//
-//   const client = createClientInMemory({ tasks: Tasks }, { open: { tasks: () => ({ file: "tasks" }) } });
-//   const db = client.open("tasks");
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 import { createClient, type Client, type Openers } from "./client";
 import type { DatabaseClass } from "./database";
 import { host } from "./host";
 import type { Port } from "./protocol";
 
-/** `createClient` without a worker: the same `open`, and no `worker`. */
+/**
+ * `createClient` without a worker, on databases in memory. A file keeps what it held when it's
+ * closed and opened again, as on disk; nothing lasts past the page.
+ */
 export function createClientInMemory<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases>>(
   databases: Databases,
   options: { open: Open; device?: string },

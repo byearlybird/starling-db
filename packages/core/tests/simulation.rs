@@ -1,19 +1,12 @@
-// Deterministic simulation. Three copies of a database run on disks held in memory. One seeded
-// random number generator decides everything that happens: which copy writes what, which copy
-// merges with which, which copy asks which to sync, which requests and answers arrive late or
-// twice, and when a disk fails and what it loses. Nothing reads a clock, a real file or a thread. So a
-// seed that fails fails the same way every time:
+// Deterministic simulation; README.md describes what it checks. Nothing reads a clock, a real file
+// or a thread, so a seed that fails fails the same way every time:
 //
 //   SIM_SEED=1234 cargo test --release --test simulation -- --nocapture    # replay one seed, with a trace
 //   SIM_SEEDS=5000 cargo test --release --test simulation                  # more seeds than the default
 //
-// Each database has a model beside it: plain maps of what it should hold, with the merge rule
-// written out again. After every step, the database must answer as its model does. Two copies
-// must have the same root hash exactly when their models hold the same records. After a crash, a
-// database must come back holding a state it acknowledged. That state must be no older than the
-// last one a later sync made durable. At the end, every copy syncs with every other, and all
-// must hold the same records. Last, the test damages bytes of each file. A damaged file must
-// either say so or read back what it held.
+// Beyond the README: two copies must have the same root hash exactly when their models hold the
+// same records, and a state recovered after a crash must be no older than the last one a later
+// sync made durable.
 // Native only: the browser build has tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -177,7 +170,6 @@ impl Storage for Handle {
 type Key = (String, String);
 type Records = BTreeMap<Key, Record>;
 
-/// What a database should hold.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Model {
     records: Records,

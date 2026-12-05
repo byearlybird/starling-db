@@ -1,7 +1,6 @@
 /*
- * Starling Mono, the design system (https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg), on
- * Starlight: its tokens, then Starlight's own variables set from them, then the few of its
- * components the site uses. Values are the system's tokens.json; change them there first.
+ * Values are the tokens.json of Starling Mono (https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg):
+ * change them there first.
  */
 @font-face {
   font-family: "Geist";
@@ -297,7 +296,6 @@ h1,
   }
 }
 
-/* The landing page's hero sits close above the demo, which is the page's picture. */
 .hero {
   padding-block: var(--space-12) 0;
 }

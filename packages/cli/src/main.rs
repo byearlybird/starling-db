@@ -1,6 +1,4 @@
-// `starling`: a database file's records from a shell, as JSON, for people and for agents. Each
-// command opens the file, does one thing and closes it, so several programs can take turns on one
-// file. `help.rs` is what `starling help` prints, and says what each command does.
+// What each command does is documented in help.rs, which is what `starlingdb help` prints.
 mod help;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,12 +9,10 @@ use serde_json::{Map, Value as Json, json};
 use starlingdb::hash::hex;
 use starlingdb::{Change, Changed, Db, Field, Query, Record, RecordDiff, State, records};
 
-/// The name reads open a file under. A device names a copy in the stamps of its writes, and these
-/// commands write no record.
+/// The device name for opens that never write, so it never reaches a stamp.
 const READER: &str = "starling-cli";
 
 enum Failure {
-    /// The command was not spelled right.
     Usage(String),
     Error(String),
 }
@@ -53,23 +49,22 @@ fn main() {
             // The reader went away, as `head` does: nothing is wrong with the command.
             Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => 0,
             Err(error) => {
-                eprintln!("starling: {error}");
+                eprintln!("starlingdb: {error}");
                 1
             }
         },
         Err(Failure::Error(message)) => {
-            eprintln!("starling: {message}");
+            eprintln!("starlingdb: {message}");
             1
         }
         Err(Failure::Usage(message)) => {
-            eprintln!("starling: {message}\nRun `starling help` for the commands.");
+            eprintln!("starlingdb: {message}\nRun `starlingdb help` for the commands.");
             2
         }
     };
     std::process::exit(code);
 }
 
-/// Indented for a person at a terminal, one line otherwise.
 fn print(output: Output) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     match output {
@@ -86,8 +81,6 @@ fn print(output: Output) -> std::io::Result<()> {
 }
 
 fn run(args: &[String]) -> Result<Output> {
-    // Words that start with `--` are flags, until a lone `--`: every word after it is a word, for
-    // an ID or a write that starts with `--`.
     let (mut flags, mut words) = (Vec::new(), Vec::new());
     let mut args = args.iter().map(String::as_str);
     for arg in args.by_ref() {
@@ -109,10 +102,10 @@ fn run(args: &[String]) -> Result<Output> {
         match (command, flag.split_once('=')) {
             ("merge", None) if flag == "--dry-run" => dry_run = true,
             ("merge", Some(("--base", file))) if !file.is_empty() => base = Some(file),
-            _ => return Err(Failure::Usage(format!("`starling {command}` takes no {flag}"))),
+            _ => return Err(Failure::Usage(format!("`starlingdb {command}` takes no {flag}"))),
         }
     }
-    let usage = |shape: &str| Failure::Usage(format!("usage: starling {command} {shape}"));
+    let usage = |shape: &str| Failure::Usage(format!("usage: starlingdb {command} {shape}"));
     let value = match (command, rest) {
         ("describe", [file]) => describe(file)?,
         ("get", [file, collection, id]) => get(file, collection, id)?,
@@ -143,7 +136,6 @@ fn run(args: &[String]) -> Result<Output> {
     Ok(Output::Value(value))
 }
 
-/// The words a command takes, for its usage message.
 fn shape(command: &str) -> Option<&'static str> {
     Some(match command {
         "describe" | "changes" | "verify" | "dump" => "<file>",
@@ -166,7 +158,6 @@ fn open(path: &str) -> Result<Db> {
     Ok(Db::open(path, READER)?)
 }
 
-/// Opens two files to compare or merge.
 fn open_both(path: &str, other: &str) -> Result<(Db, Db)> {
     if let (Ok(a), Ok(b)) = (std::fs::canonicalize(path), std::fs::canonicalize(other))
         && a == b
@@ -184,11 +175,8 @@ fn root(db: &Db) -> Json {
     db.root().map_or(Json::Null, |root| hex(&root).into())
 }
 
-/// A new name for one run's writes to be stamped with. Two different writes must never carry the
-/// same stamp, which is a record's next counter and the device. A file copied by any means, by
-/// `branch`, `cp` or git, writes under a name no other run has used, so its copies always merge.
-/// The standard library's hasher keys come from the system's random source on every platform it
-/// runs on; the time and process ID are mixed in as well.
+/// A name no other run has used, so a file copied by any means never stamps two different writes
+/// alike. `RandomState`'s keys come from the OS's random source; the time and PID are mixed in too.
 fn new_device() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
@@ -309,8 +297,6 @@ fn branch(path: &str, new_path: &str) -> Result<Json> {
     copy.write_all(&bytes)?;
     copy.sync_all()?;
     drop(copy);
-    // The branch as it starts, for `changes` to compare with, and the file it came from, which
-    // alone moves that start when the two merge.
     std::fs::write(base_path(new_path), &bytes)?;
     let from = std::fs::canonicalize(path)?;
     std::fs::write(origin_path(new_path), from.to_string_lossy().as_bytes())?;
@@ -318,17 +304,14 @@ fn branch(path: &str, new_path: &str) -> Result<Json> {
     Ok(json!({ "branch": new_path, "from": path, "root": root }))
 }
 
-/// Where `branch` keeps the copy as it started.
 fn base_path(path: &str) -> String {
     format!("{path}.base")
 }
 
-/// Where `branch` notes the file a branch came from.
 fn origin_path(path: &str) -> String {
     format!("{path}.base.from")
 }
 
-/// Whether `branch` made the file at `path` from the file at `from`.
 fn branched_from(path: &str, from: &str) -> bool {
     let (Ok(origin), Ok(from)) = (std::fs::read_to_string(origin_path(path)), std::fs::canonicalize(from)) else {
         return false;
@@ -366,14 +349,13 @@ fn merge(path: &str, other_path: &str, given_base: Option<&str>, dry_run: bool) 
     } else {
         &mut db
     };
-    let merged_ids = merged.merge_from(&mut other)?;
-    // Each record the merge changed, as this file held it and as the merge left it.
+    let merged_records = merged.merge_from(&mut other)?;
     let before: BTreeMap<(&str, &str), &Option<Record>> = differences
         .iter()
         .map(|diff| ((diff.collection.as_str(), diff.id.as_str()), &diff.before))
         .collect();
     let mut changed = Vec::new();
-    for Changed { collection, id } in merged_ids {
+    for Changed { collection, id } in merged_records {
         let after = record(merged, &collection, &id)?;
         let before = before.get(&(collection.as_str(), id.as_str())).copied().cloned().flatten();
         changed.push(difference(&RecordDiff {
@@ -396,11 +378,9 @@ fn merge(path: &str, other_path: &str, given_base: Option<&str>, dry_run: bool) 
     // Not the same when this file holds records the other lacks: merge the other way for that.
     report["sameRecords"] = (db.root() == other.root()).into();
     db.close()?;
-    // This file now holds all of the other, so the other is where the two last agreed. When one
-    // is a branch of the other, its `.base` moves there, or the next merge would report again the
-    // conflicts this one settled, and `changes` would count what was merged in as the branch's own
-    // work. A merge with any other file leaves it: the branch and the file it came from may not
-    // agree there. A `--base` is left alone.
+    // After the merge this file holds all of the other, so the other is where the two last agreed. Moving the
+    // branch's `.base` there stops the next merge and `changes` reporting what this merge settled.
+    // Only between a branch and its origin: with any other file the two may not agree there.
     let branch = if given_base.is_some() {
         None
     } else if branched_from(other_path, path) {
@@ -428,9 +408,6 @@ fn replace_file(path: &str, from: &str) -> Result<()> {
     Ok(())
 }
 
-/// Where the two files of a merge started from, for telling which side changed a field: `given`,
-/// or else the `.base` that `branch` left beside the other file, or else beside this one. `None`
-/// when there is none, and then no merge can tell an edit on one side from an edit on the other.
 fn merge_base(path: &str, other: &str, given: Option<&str>) -> Result<Option<(String, Db)>> {
     // Each is read into memory, never opened: opening a file can write to it, and git's `%O` for
     // two branches that added the same file is an empty file.
@@ -465,10 +442,8 @@ fn record(db: &mut Db, collection: &str, id: &str) -> Result<Option<Record>> {
         .transpose()?)
 }
 
-/// Each edit the merge drops: where both files changed a record since `base`, and the merge keeps
-/// one side's write over the other's. A field both set to the same value is no conflict, nor is
-/// one only one side changed. A deletion wins over every write, so the fields the other side
-/// edited since `base` are dropped with it.
+/// The edits the merge drops, as `starlingdb help` describes `conflicts`. A field both sides set to
+/// the same value is no conflict.
 fn conflicts(differences: &[RecordDiff], base: &mut Db, merged: &mut Db) -> Result<Vec<Json>> {
     let mut found = Vec::new();
     for RecordDiff {
@@ -538,8 +513,6 @@ fn verify(path: &str) -> Result<Json> {
     Ok(json!({ "ok": true, "root": root(&db), "sizeBytes": db.size_bytes()? }))
 }
 
-/// Every record, deleted ones too, by collection and then ID, read in one walk of the file. A
-/// stamp reads `<counter>.<device>`.
 fn dump(path: &str) -> Result<Vec<Json>> {
     // Keys run by collection then ID, but `a.b/x` sorts before `a/x`: put collections in order.
     let mut by_collection: BTreeMap<String, Vec<Json>> = BTreeMap::new();
@@ -560,7 +533,6 @@ fn dump(path: &str) -> Result<Vec<Json>> {
     Ok(by_collection.into_values().flatten().collect())
 }
 
-/// A live record's values by field; none for a record that is deleted or absent.
 fn values(record: &Option<Record>) -> BTreeMap<&str, &Json> {
     match record {
         Some(Record::Live(fields)) => fields.iter().map(|(name, field)| (name.as_str(), &field.value)).collect(),
@@ -576,8 +548,6 @@ fn state_name(record: Option<&Record>) -> &'static str {
     }
 }
 
-/// `{ collection, id, before, after, fields }`: the state on each side, and each field whose value
-/// differs as `{ before, after }`, without the side that lacks the field.
 fn difference(diff: &RecordDiff) -> Json {
     let (before, after) = (values(&diff.before), values(&diff.after));
     let names: BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();

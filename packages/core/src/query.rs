@@ -1,22 +1,6 @@
-// Filters and ordering over records, as plain data. Pure: db.rs walks a collection's records and
-// asks these which match and how they sort. There are no indexes; at app scale a scan is cheap.
-//
-// A query can be written as JSON:
-//
-//   { "where": { "listID": "inbox", "due": { "gte": "2026-11-01", "lt": "2026-12-01" } },
-//     "orderBy": [{ "field": "priority", "direction": "desc" }, { "field": "createdAt" }],
-//     "offset": 50,
-//     "limit": 25 }
-//
-// In `where`, a field maps to the value it must equal, or to an object of tests it must pass: ranges
-// (`lt`, `lte`, `gt`, `gte`), `not` a value, `in` a list of values, and for strings `startsWith`,
-// `endsWith` and `includes`.
-// A field holding an array can be asked whether it `contains` a value; that is all an array answers.
-// Every condition in one object must hold; an array of objects matches records meeting any one of
-// them. Anything else is refused rather than read as matching more than was asked.
-//
-// `orderBy` is one `{ "field": …, "direction": … }` or an array of them: the first sorts the
-// records, and each later one those the ones before it leave equal.
+// Filters and ordering over records, as plain data, which db.rs applies as it scans a collection.
+// The JSON form is documented in apps/docs (typescript/records.mdx). Anything the parser does not
+// understand is refused rather than read as matching more than was asked.
 use std::cmp::Ordering;
 
 use serde_json::Value as Json;
@@ -45,7 +29,7 @@ impl Scalar {
         }
     }
 
-    /// Reads a scalar from JSON text; `None` for an array or an object, which it does not parse.
+    /// `None` for an array or an object, which it does not parse.
     pub fn parse(json: &str) -> Option<Scalar> {
         if json.starts_with(['[', '{']) {
             return None;
@@ -94,11 +78,9 @@ pub enum Op {
     Eq,
     /// The field holds a single value other than this one. A record without the field does not match.
     Ne,
-    /// Matched by bytes, so by case. Only strings match.
+    /// This and the next two match only strings, by bytes, so case-sensitively.
     StartsWith,
-    /// As `StartsWith`, at the string's end.
     EndsWith,
-    /// As `StartsWith`, anywhere in the string.
     Includes,
     Lt,
     Lte,
@@ -129,9 +111,8 @@ pub enum Direction {
     Desc,
 }
 
-/// One field to sort by, in `direction`. A query sorts by each of its `order_by` in turn, then by
-/// record ID in the last one's direction. Records without a single value in any of the fields,
-/// missing it or holding an array or object, are left out.
+/// A query sorts by each of its `order_by` in turn, then by record ID in the last one's direction,
+/// leaving out records without a single value (missing, an array or an object) in any of the fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OrderBy {
     pub field: String,
@@ -142,9 +123,8 @@ pub struct OrderBy {
 pub struct Query {
     /// The records to read; every live record of the collection when `None`.
     pub filter: Option<Filter>,
-    /// The fields to sort by, the first deciding most. Record-ID order when empty.
+    /// Record-ID order when empty.
     pub order_by: Vec<OrderBy>,
-    /// How many of the matches to pass over, in the query's order, before the first one returned.
     pub offset: usize,
     pub limit: Option<usize>,
 }
@@ -154,8 +134,6 @@ fn invalid<T>(message: String) -> Result<T> {
 }
 
 impl Filter {
-    /// Reads a `where`: one object whose conditions all hold, or an array of them of which any one
-    /// does. An object's `any` or `all`, holding an array of `where`s, nests them.
     pub fn parse(json: &Json) -> Result<Filter> {
         let Json::Array(alternatives) = json else {
             return parse_conditions(json);
@@ -303,8 +281,6 @@ fn parse_conditions(json: &Json) -> Result<Filter> {
 }
 
 impl Query {
-    /// Reads `{ "where": …, "orderBy": { "field": …, "direction": "asc" | "desc" }, "offset": …, "limit": … }`,
-    /// each optional. `orderBy` can also be an array of such orders.
     pub fn parse(json: &Json) -> Result<Query> {
         let Json::Object(options) = json else {
             return invalid("query options must be an object".into());
@@ -345,7 +321,6 @@ pub fn sort_values<'a>(orders: &[OrderBy], json: &dyn Fn(&str) -> Option<&'a str
     orders.iter().map(|order| json(&order.field).and_then(Scalar::parse)).collect()
 }
 
-/// How two records' `sort_values` compare, each value in its order's direction.
 pub fn compare_sort_values(orders: &[OrderBy], a: &[Scalar], b: &[Scalar]) -> Ordering {
     let pairs = orders.iter().zip(a.iter().zip(b));
     pairs.fold(Ordering::Equal, |so_far, (order, (a, b))| {
@@ -354,7 +329,6 @@ pub fn compare_sort_values(orders: &[OrderBy], a: &[Scalar], b: &[Scalar]) -> Or
 }
 
 impl Direction {
-    /// An ascending comparison, turned around when descending.
     pub fn apply(self, order: Ordering) -> Ordering {
         match self {
             Direction::Asc => order,

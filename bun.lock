@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "starling",
+      "name": "starlingdb",
     },
     "apps/docs": {
       "name": "docs",

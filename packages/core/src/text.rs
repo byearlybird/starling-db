@@ -1,4 +1,3 @@
-// `Text`, the string keys and values are held as, and the escaping a node's hashed text needs.
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -70,9 +69,7 @@ impl std::fmt::Display for Text {
     }
 }
 
-// A node is hashed as space-separated text. Keys escape only the characters that would break
-// that text.
-
+/// Escapes `%` and the whitespace that would break a node's space-separated hashed text.
 pub fn escape_into(text: &str, out: &mut Vec<u8>) {
     for byte in text.bytes() {
         match byte {

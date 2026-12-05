@@ -1,10 +1,4 @@
-// A database's file, kept in the SQLite storage of a Cloudflare Durable Object: `Db` reads and
-// writes it as it does an OPFS file, through the same six methods.
-//
-//   this.db = new Db<Schema>(durableFile(ctx.storage), "server");   // in the object's constructor
-//
-// The file is cut into pages of one size, a row each, so a commit writes the pages it touched and
-// a read fetches the ones it needs. A page no row holds reads as zeros.
+// A page that no row holds reads as zeros.
 //
 // Durable Objects commit what one request wrote together, before its response leaves, so `flush`
 // has nothing to do. The object must be SQLite-backed (`new_sqlite_classes` in its migration):
@@ -41,7 +35,6 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
     sizeBytes = bytes;
   }
 
-  /** The stored pages from `first` to `last`, by number. */
   function load(first: number, last: number): Map<number, Uint8Array> {
     const rows = sql.exec("SELECT page, bytes FROM starling_pages WHERE page BETWEEN ? AND ?", first, last).toArray();
     return new Map(rows.map((row) => [Number(row.page), new Uint8Array(row.bytes as ArrayBuffer)]));

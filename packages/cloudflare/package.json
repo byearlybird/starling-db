@@ -1,15 +1,15 @@
 {
   "name": "@starlingdb/cloudflare",
   "version": "0.1.0",
-  "description": "starlingdb in Cloudflare Durable Objects: a database's file in an object's storage, and the server devices sync with",
+  "description": "StarlingDB in Cloudflare Durable Objects: a database's file in an object's storage, and the server devices sync with",
   "license": "MPL-2.0",
   "homepage": "https://starlingdb.dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/byearlybird/starling-db.git",
+    "url": "git+https://github.com/byearlybird/starlingdb.git",
     "directory": "packages/cloudflare"
   },
-  "bugs": "https://github.com/byearlybird/starling-db/issues",
+  "bugs": "https://github.com/byearlybird/starlingdb/issues",
   "type": "module",
   "exports": {
     ".": {

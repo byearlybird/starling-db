@@ -1,4 +1,4 @@
-// The code of the TypeScript "Records and queries" page, type-checked by `bun run --filter docs check`.
+// The Records and queries page shows the regions. Type-checked by `bun run --filter docs check`.
 import { open } from "@starlingdb/core";
 
 // #region schema
@@ -9,10 +9,7 @@ const db = await open<{ todos: Todo; lists: List }>("app.starling", "laptop");
 // #endregion
 
 // #region ids
-// A random ID for an ordinary record.
 await db.insert("lists", crypto.randomUUID(), { name: "Groceries" });
-
-// A fixed ID for a record that every copy must share.
 await db.insert("lists", "home", { name: "Home" });
 // #endregion
 

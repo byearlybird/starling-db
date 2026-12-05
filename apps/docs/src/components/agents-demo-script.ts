@@ -1,6 +1,5 @@
-// What the agents of the Parallel agents demo say and write: a contact list, and four agents that
-// clean it up at once. The page shows each step when its time comes and the worker makes its
-// write, so the two read this one script. Only the words are made up: every write is a real one.
+// Both the page and the worker read this script: the page shows each step, and the worker makes
+// its write.
 //
 // The script holds two collisions on purpose. The enricher and the formatter both update one
 // contact, and the deduper deletes a contact the formatter also updates.
@@ -26,7 +25,7 @@ export type Step = { at: number } & (
 
 export type Agent = { device: string; label: string; task: string; steps: Step[] };
 
-/** The contacts the main database starts with. IDs are fixed here so that the script can name them. */
+// IDs are fixed so that the script can name them.
 export const SEED: { id: string; values: Contact }[] = [
   { id: "a3f9c1", values: { name: "ada lindqvist", phone: "0113 496 0102", title: null } },
   { id: "7be210", values: { name: "Ada Lindqvist", phone: "+44 113 496 0102", title: null } },
@@ -128,9 +127,7 @@ export const AGENTS: Agent[] = [
   },
 ];
 
-/** The step after which every agent has finished. */
 export const LAST_STEP = Math.max(...AGENTS.flatMap((agent) => agent.steps.map((step) => step.at)));
 
-/** The contact two agents both update, and the one an agent deletes while another updates it. */
 export const UPDATED_TWICE = "a3f9c1";
 export const DELETED_AND_UPDATED = "5a7c2e";

@@ -1,7 +1,4 @@
-// Who has a key, as others see them. The server and the app both work it out, and the two must
-// agree, so it lives here and both import it.
-
-/** A hash of the key, so the key itself stays with its owner's devices. */
+// Imported by both the server and the app, which must agree on it.
 export async function personOf(key: string) {
   return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))).slice(0, 22);
 }

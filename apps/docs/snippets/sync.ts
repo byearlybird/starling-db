@@ -1,4 +1,4 @@
-// The TypeScript code of the Merging and Files pages, type-checked by `bun run --filter docs check`.
+// The Merging and Files pages show the regions. Type-checked by `bun run --filter docs check`.
 import { open, openInMemory } from "@starlingdb/core";
 import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 

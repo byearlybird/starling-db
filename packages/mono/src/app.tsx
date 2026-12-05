@@ -1,10 +1,7 @@
-// What the four example apps share, built from Starling Mono's components: the page around them,
-// a name form, a list of tasks or of things to open, a one-field form, a panel and a link to share.
 import { QRCodeSVG } from "qrcode.react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, Checkbox, SyncStatus, TextField, type SyncState } from "./components";
 
-/** The page: an eyebrow naming the example (or a way back), a title, the sync status, and what's under them. */
 export function Page({
   eyebrow,
   title,
@@ -58,7 +55,6 @@ export function EditableText({ value, label, className, onRename }: { value: str
   );
 }
 
-/** The first page: asks for the name other people see. */
 export function NameForm({ eyebrow, status, hint, onSave }: { eyebrow: string; status: SyncState; hint: string; onSave: (name: string) => void }) {
   const [name, setName] = useState("");
   function save(event: FormEvent) {
@@ -101,7 +97,6 @@ export function AddForm({ placeholder, action, onAdd }: { placeholder: string; a
 /** A task as the apps' queries give it: starlingdb's `Found<Task>`. */
 export type TaskItem = { id: string; values: { title: string; done: boolean } };
 
-/** Tasks to tick, rename in place and delete. */
 export function TaskList({
   tasks,
   onDone,
@@ -145,7 +140,6 @@ export function OpenList({ items, empty, onOpen }: { items: { id: string; name: 
   );
 }
 
-/** A bordered panel with a heading. */
 export function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="app-panel">
@@ -155,7 +149,6 @@ export function Panel({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-/** A link to open on another device: as a QR code to scan, and a button that copies it. */
 export function ShareLink({ link, intro, warning }: { link: string; intro: string; warning: string }) {
   const [copied, setCopied] = useState(false);
   return (

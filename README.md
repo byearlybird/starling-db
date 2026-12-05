@@ -1,4 +1,4 @@
-# starlingdb
+# StarlingDB
 
 The embedded database for apps and agents. Copies for every user, device, and agent. Write to
 each on its own; merge them in any order.
@@ -13,13 +13,11 @@ the documentation site in `apps/docs` is the guide to using it.
 | --- | --- |
 | `packages/core` | The Rust crate, `starlingdb` |
 | `packages/derive` | Its derive macro, `starlingdb-derive` |
-| `packages/cli` | `starling`, a command line tool that reads, writes, branches, diffs and merges database files, printing JSON |
+| `packages/cli` | `starlingdb`, a command line tool that reads, writes, branches, diffs and merges database files, printing JSON |
 | `packages/ts` | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare |
 | `packages/cloudflare` | `@starlingdb/cloudflare`: a database's file in a Durable Object's storage, and `SyncedObject`, the sync server |
 | `packages/editor` | `@starlingdb/editor`, an editor for a database's records in the page |
 | `apps/docs` | The documentation site. Its pages show code from `apps/docs/snippets` and `packages/core/examples/guide_*.rs`, which `bun run --filter docs check` and `cargo test` compile |
-| `examples/web` | The JavaScript API, running in a page |
-| `examples/cloudflare` | A sync server in a Cloudflare Durable Object, and two devices syncing through it |
 
 ```bash
 cargo test --release --workspace
@@ -39,23 +37,23 @@ held. A failing seed is printed, and replays the same way with `SIM_SEED=<seed>`
 
 ## From a shell
 
-`starling` works on a database file from a shell, for people and for coding agents. Every command
+`starlingdb` works on a database file from a shell, for people and for coding agents. Every command
 prints JSON, and opens the file only for as long as it runs, so several programs can take turns on
 one file.
 
 ```bash
-cargo install --path packages/cli        # installs `starling`
-starling help                            # every command, the query and write JSON, and the output's shape
+cargo install --path packages/cli        # installs `starlingdb`
+starlingdb help                          # every command, the query and write JSON, and the output's shape
 
-starling write todos.starling '{ "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } }'
-starling describe todos.starling         # collections, their fields, sample records and the root
-starling query todos.starling todos '{ "where": { "done": false } }'
+starlingdb write todos.starling '{ "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } }'
+starlingdb describe todos.starling       # collections, their fields, sample records and the root
+starlingdb query todos.starling todos '{ "where": { "done": false } }'
 
-starling branch todos.starling mine.starling     # a copy to work on
-starling write mine.starling '{ "op": "update", "collection": "todos", "id": "t1", "values": { "done": true } }'
-starling changes mine.starling                   # what the copy changed since it was made, field by field
-starling merge todos.starling mine.starling --dry-run
-starling merge todos.starling mine.starling
+starlingdb branch todos.starling mine.starling   # a copy to work on
+starlingdb write mine.starling '{ "op": "update", "collection": "todos", "id": "t1", "values": { "done": true } }'
+starlingdb changes mine.starling                 # what the copy changed since it was made, field by field
+starlingdb merge todos.starling mine.starling --dry-run
+starlingdb merge todos.starling mine.starling
 ```
 
 `diff` compares any two files, `verify` checks one for damage, and `dump` prints every record with
@@ -70,7 +68,7 @@ same records, and merge in either order to the same root.
 ### With git
 
 A database file can live in a git repository. Git cannot merge it as text, but it can hand the
-merge to `starling`, which keeps both sides' edits and prints the conflicts it settled, and show
+merge to `starlingdb`, which keeps both sides' edits and prints the conflicts it settled, and show
 each commit's changes as records rather than "binary files differ":
 
 ```bash
@@ -80,8 +78,8 @@ each commit's changes as records rather than "binary files differ":
 *.starling.base*
 
 # once in each clone: git keeps drivers in a clone's own config
-git config merge.starling.driver 'starling merge %A %B --base=%O >&2'
-git config diff.starling.textconv 'starling dump'
+git config merge.starling.driver 'starlingdb merge %A %B --base=%O >&2'
+git config diff.starling.textconv 'starlingdb dump'
 ```
 
 Git passes the common ancestor as `%O`, so `conflicts` compares with where both branches started.
@@ -103,7 +101,6 @@ bun install
 bun run --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
 bun run --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
 bun run --filter docs dev               # the documentation site, which needs the package built
-python3 -m http.server 8765             # then open http://localhost:8765/examples/web/
 ```
 
 `open(name, device)` in `packages/ts/src/index.ts` is the entry point: a database that every tab
@@ -121,7 +118,7 @@ wasm-pack test --headless --chrome packages/core --test web
 ```
 
 `packages/ts/tests/tabs.html` tests the sharing between tabs with several workers on one file:
-build the package, serve the repository as above and open
+build the package, run `python3 -m http.server 8765` in the repository's root and open
 `http://localhost:8765/packages/ts/tests/tabs.html`, whose last line reads "passed".
 
 ## Syncing through a server
@@ -213,16 +210,8 @@ A database's file is any `SyncFile`: six synchronous methods, as `memoryFile`, `
 `durableFile` have. `checkFile` from `@starlingdb/core/testing` checks a file of your own against a
 model of one before a database is put in it.
 
-`examples/cloudflare` is a whole Worker, and a script of two devices that sync through it:
-
-```bash
-cd examples/cloudflare && bunx wrangler@4 dev
-bun examples/cloudflare/devices.ts http://localhost:8787    # in another terminal
-```
-
-The Worker in the example trusts the user its path names: a real one takes the user from a session
-it has checked. In `packages/ts/tests`, `sync.test.ts` tests the sync and `files.test.ts` the file
-on disk; and `node.js` runs a server's copy under Node, with processes that race to open one file.
+`apps/tasks/server` is a whole Worker, a `SyncedObject` for each account. In `packages/ts/tests`,
+`sync.test.ts` tests the sync and `files.test.ts` the file on disk; and `node.js` runs a server's copy under Node, with processes that race to open one file.
 `packages/cloudflare/tests/cloudflare.js` runs one in a Durable Object, on the Workers runtime that
 Miniflare runs locally.
 

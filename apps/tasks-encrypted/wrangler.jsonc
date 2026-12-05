@@ -2,7 +2,6 @@
   "name": "starling-tasks-encrypted",
   "main": "server/index.ts",
   "compatibility_date": "2026-11-01",
-  // The page, its scripts and the database's wasm. Requests under /api/ go to the Worker first.
   "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
   "durable_objects": { "bindings": [{ "name": "RELAYS", "class_name": "Relay" }] },
   // SQLite-backed: only these objects have the synchronous storage `durableFile` uses.

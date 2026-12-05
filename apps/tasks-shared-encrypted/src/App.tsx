@@ -25,7 +25,6 @@ type Home = HomeDb;
 type Projects = NonNullable<ReturnType<typeof useProjects>>["open"];
 type Project = Projects[number];
 
-/** A project just moved to a new secret, to leave someone out: its new link, for the members who stay. */
 type Moved = { project: string; link: string; stay: string[] };
 
 export function App() {
@@ -69,11 +68,9 @@ export function App() {
   return <ProjectList projects={projects.open} home={home} open={setProject} error={error} />;
 }
 
-// ---- the list of projects ----
-
 function ProjectList({ projects, home, open, error }: { projects: Projects; home: Home; open: (id: string) => void; error?: string }) {
   const status = useSyncStatus();
-  const ready = projects.filter((project) => project.db); // each, once it's open
+  const ready = projects.filter((project) => project.db);
   // Each project's name, again after a change to any of them: the client tells of every database's.
   const named = useQuery(client, async () => sortByName(await Promise.all(ready.map(async ({ id, db }) => ({ id, name: await db!.name() })))), [ready.map(({ id }) => id).join()]);
   const [sharing, setSharing] = useState(false);
@@ -99,9 +96,6 @@ function ProjectList({ projects, home, open, error }: { projects: Projects; home
   );
 }
 
-// ---- one project ----
-
-/** `project` is `undefined`, and its `db`, until it's in the home database and open, as just after joining it. */
 function ProjectView(props: { id: string; project?: Project; home: Home; back: () => void; moved?: Moved; onMoved: (moved: Moved) => void }) {
   const { id, home, back, moved, onMoved } = props;
   const db = props.project?.db;
@@ -147,7 +141,6 @@ function ProjectView(props: { id: string; project?: Project; home: Home; back: (
         tasks={tasks}
         onDone={(task, done) => db.setDone(task, done)}
         onRename={(task, title) => db.renameTask(task, title)}
-        // A deleted task stays deleted, whatever anyone else does to it: so ask first.
         onDelete={(task) => confirm(`Delete "${task.values.title}" for everyone in the project?`) && db.removeTask(task.id)}
       />
       <div className="app-actions">
@@ -158,7 +151,6 @@ function ProjectView(props: { id: string; project?: Project; home: Home; back: (
   );
 }
 
-/** Who's in the project, as each said when they joined. Not proof: anyone with the secret could write there. */
 function Members({ project, home, onMoved }: { project: Project; home: Home; onMoved: (moved: Moved) => void }) {
   const db = project.db!;
   const members = useQuery(db, async (db) => (await db.members()).map(({ id, values }) => ({ id, name: values.name, you: id === me }))) ?? [];

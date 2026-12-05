@@ -1,5 +1,3 @@
-// Secrets and keys travel in links and file names as base64url: base64 safe in both.
-
 export function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

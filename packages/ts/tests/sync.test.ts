@@ -1,7 +1,3 @@
-// The sync between a device and a server's copy, run on the built package:
-// `bun run --filter @starlingdb/core build`, then `bun run --filter @starlingdb/core test`.
-//
-// tests/cloudflare.js runs a server's copy in a Durable Object.
 import { expect, test } from "bun:test";
 import { answerSync, memoryFile, openInMemory } from "@starlingdb/core";
 import type { SyncReply, SyncRequest } from "@starlingdb/core";
@@ -32,13 +28,10 @@ function server() {
   return { db, requests, replies, state, exchange };
 }
 
-/** How many records a request carries. */
 const sent = (request: SyncRequest) => request.changes?.length ?? 0;
-/** How many records an answer brings. */
 const received = (reply: SyncReply) => reply.changes?.length ?? 0;
 const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
 
-/** `count` todos, as writes. */
 const todos = (count: number) =>
   Array.from({ length: count }, (_, i) => ({
     op: "insert" as const,
@@ -64,7 +57,6 @@ test("two devices sync through a server's copy", async () => {
   expect(await laptop.root()).toBe(db.root());
   expect(await phone.root()).toBe(db.root());
 
-  // Each field goes to the other device.
   await laptop.update("todos", "a", { title: "Buy oat milk" });
   await phone.update("todos", "a", { done: true });
   await laptop.sync(exchange);
@@ -73,7 +65,6 @@ test("two devices sync through a server's copy", async () => {
   expect(await laptop.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
   expect(await phone.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
 
-  // With nothing new, one request settles it, and nothing travels either way.
   requests.length = replies.length = 0;
   await phone.sync(exchange);
   expect(requests).toEqual([{ root: db.root()! }]);
@@ -176,7 +167,6 @@ test("a copy in a page answers, and its steps can be taken one at a time", async
   expect(last).toEqual({ changed: [{ collection: "todos", id: "b" }], next: "same" });
   session.free();
 
-  // All of it in one call.
   await phone.insert("todos", "c", { title: "Water plants", done: false });
   expect(await phone.sync((request) => laptop.answerSync(request))).toEqual({ changed: [], same: true });
   expect(await phone.root()).toBe(await laptop.root());
@@ -195,7 +185,6 @@ test("an answer that is not one is refused, not taken for a copy with no records
   // Such as the body of a server's error, passed on without a look at its status.
   const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
   await expect(laptop.sync(exchange)).rejects.toThrow("`root`");
-  // A copy with no records says so.
   expect(answerSync(server().db, {})).toEqual({ root: null });
 });
 

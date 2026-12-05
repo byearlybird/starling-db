@@ -1,10 +1,3 @@
-// The worker's entry: `serve` in a dedicated worker, the only place a browser gives out the
-// synchronous file handles starlingdb stores its files through.
-//
-//   // db.worker.ts
-//   import { serve } from "@starlingdb/worker/serve";
-//   import { databases } from "./db";
-//   serve(databases);
 import { open } from "@starlingdb/core";
 import type { DatabaseClass } from "./database";
 import { host } from "./host";

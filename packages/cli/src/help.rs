@@ -1,24 +1,24 @@
-pub const HELP: &str = r#"starling: read, write, branch, diff and merge starlingdb files.
+pub const HELP: &str = r#"starlingdb: read, write, branch, diff and merge StarlingDB files.
 
 Every command prints JSON on stdout: one value, or for `dump` one value a line. An error goes to
 stderr and exits 1; a command that is not spelled right exits 2.
 
-  starling describe <file>                  what the file holds: collections, fields, sample records
-  starling get <file> <collection> <id>     one record
-  starling query <file> <collection> [<query>]
+  starlingdb describe <file>                what the file holds: collections, fields, sample records
+  starlingdb get <file> <collection> <id>   one record
+  starlingdb query <file> <collection> [<query>]
                                             records that match, as [{ id, values }]
-  starling write <file> [<writes>]          inserts, updates and deletes in one commit; makes the file
-  starling branch <file> <new-file>         a copy to work on, which remembers where it started
-  starling changes <file>                   what a branch has changed since it was made or merged
-  starling diff <file> <other-file>         the records two files hold differently
-  starling merge <file> <other-file> [--dry-run] [--base=<file>]
+  starlingdb write <file> [<writes>]        inserts, updates and deletes in one commit; makes the file
+  starlingdb branch <file> <new-file>       a copy to work on, which remembers where it started
+  starlingdb changes <file>                 what a branch has changed since it was made or merged
+  starlingdb diff <file> <other-file>       the records two files hold differently
+  starlingdb merge <file> <other-file> [--dry-run] [--base=<file>]
                                             merges the other file's records into the first
-  starling verify <file>                    checks the whole file for damage
-  starling dump <file>                      every record with its stamps, one a line
+  starlingdb verify <file>                  checks the whole file for damage
+  starlingdb dump <file>                    every record with its stamps, one a line
 
 A query is JSON, every part optional:
 
-  starling query todos.starling todos '{ "where": { "done": false }, "orderBy": { "field": "due" }, "limit": 20 }'
+  starlingdb query todos.starling todos '{ "where": { "done": false }, "orderBy": { "field": "due" }, "limit": 20 }'
 
   where     a field maps to the value it must equal, or to tests it must pass:
             { "due": { "gte": "2026-11-01", "lt": "2026-12-01" } }
@@ -29,7 +29,7 @@ A query is JSON, every part optional:
 
 Writes are a JSON array, or one object, given as an argument or on stdin:
 
-  starling write todos.starling '[
+  starlingdb write todos.starling '[
     { "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } },
     { "op": "update", "collection": "todos", "id": "t1", "values": { "done": true } },
     { "op": "delete", "collection": "todos", "id": "t1" }
@@ -40,11 +40,11 @@ Writes are a JSON array, or one object, given as an argument or on stdin:
 
 To work on a copy and bring the work back:
 
-  starling branch todos.starling mine.starling
-  starling write mine.starling '...'
-  starling changes mine.starling                 # what the copy changed
-  starling merge todos.starling mine.starling --dry-run
-  starling merge todos.starling mine.starling
+  starlingdb branch todos.starling mine.starling
+  starlingdb write mine.starling '...'
+  starlingdb changes mine.starling               # what the copy changed
+  starlingdb merge todos.starling mine.starling --dry-run
+  starlingdb merge todos.starling mine.starling
 
   Copies merge in any order and end with the same records, which `root` shows: two files with
   the same root hold the same records. When two copies set the same field, the write that saw
@@ -81,11 +81,11 @@ done.
 
 An ID or a write that starts with `--` goes after a lone `--`, which ends the flags.
 
-With git, let `starling` merge database files, and show their changes as records:
+With git, let `starlingdb` merge database files, and show their changes as records:
 
   # .gitattributes
   *.starling merge=starling diff=starling
   # once in each clone
-  git config merge.starling.driver 'starling merge %A %B --base=%O >&2'
-  git config diff.starling.textconv 'starling dump'
+  git config merge.starling.driver 'starlingdb merge %A %B --base=%O >&2'
+  git config diff.starling.textconv 'starlingdb dump'
 "#;

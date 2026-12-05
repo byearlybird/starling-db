@@ -44,12 +44,10 @@ export function App() {
   return <ProjectList projects={projects.open} home={home} name={name} open={setProject} error={error} />;
 }
 
-// ---- the list of projects ----
-
 function ProjectList({ projects, home, name, open, error }: { projects: Projects; home: Home; name: string; open: (id: string) => void; error?: string }) {
   const status = useSyncStatus();
+  const ready = projects.filter((project) => project.db);
   // Each project's name, again after a change to any of them: the client tells of every database's.
-  const ready = projects.filter((project) => project.db); // each, once it's open
   const named = useQuery(client, async () => sortByName(await Promise.all(ready.map(async ({ id, db }) => ({ id, name: await db!.name() })))), [ready.map(({ id }) => id).join()]);
   const [sharing, setSharing] = useState(false);
   const [createError, setCreateError] = useState<string>();
@@ -86,9 +84,6 @@ function ProjectList({ projects, home, name, open, error }: { projects: Projects
   );
 }
 
-// ---- one project ----
-
-/** `db` is `undefined` until the project is in the home database and open, as just after joining it. */
 function ProjectView({ id, db, home, back }: { id: string; db: Projects[number]["db"]; home: Home; back: () => void }) {
   const status = useSyncStatus();
   const tasks = useQuery(db, (db) => db.tasks());
@@ -106,7 +101,6 @@ function ProjectView({ id, db, home, back }: { id: string; db: Projects[number][
         tasks={tasks}
         onDone={(task, done) => db.setDone(task, done)}
         onRename={(task, title) => db.renameTask(task, title)}
-        // A deleted task stays deleted, whatever anyone else does to it: so ask first.
         onDelete={(task) => confirm(`Delete "${task.values.title}" for everyone in the project?`) && db.removeTask(task.id)}
       />
       <div className="app-actions">
@@ -119,7 +113,6 @@ function ProjectView({ id, db, home, back }: { id: string; db: Projects[number][
 
 function Members({ project, home }: { project: string; home: Home }) {
   const you = person;
-  // Asked of the server when the panel opens and after a removal: not on every change to the tasks.
   const [members, setMembers] = useState<Member[]>();
   const load = () => server.members(project).then(setMembers, () => setMembers(undefined));
   const remove = (member: string) => server.removeMember(project, member).then(() => home.sync());

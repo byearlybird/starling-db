@@ -1,13 +1,8 @@
-// What the server does, which a device can't: it makes projects and keeps their member lists.
-// Each call that changes who's in a project changes the home databases it lists them in, so the
-// page syncs its home after one.
 import { key } from "./client";
 
-/** As the server's member list has it: `person` is a hash of the person's key. */
 export type Member = { person: string; name: string; owner: boolean };
 
 export const server = {
-  /** A new project, with this person as its owner. It needs a connection. */
   async createProject(name: string, ownerName: string): Promise<string> {
     const { id } = await call("POST", "/api/projects", { name, ownerName });
     return id;
@@ -15,7 +10,6 @@ export const server = {
 
   members: (id: string): Promise<Member[]> => call("GET", `/api/projects/${id}/members`),
 
-  /** A link that adds whoever opens it to the project, once, within a week. */
   async invite(id: string) {
     const { code } = await call("POST", `/api/projects/${id}/invites`);
     return `${location.origin}/#invite=${id}.${code}`;
@@ -23,7 +17,7 @@ export const server = {
 
   join: (id: string, code: string, name: string) => call("POST", `/api/projects/${id}/join`, { code, name }),
 
-  /** Removes `member` from the project; with this person's own ID, leaves it. */
+  /** With this person's own ID, leaves the project. */
   removeMember: (id: string, member: string) => call("DELETE", `/api/projects/${id}/members/${member}`),
 };
 

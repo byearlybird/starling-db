@@ -1,5 +1,3 @@
-// What a record is, its one encoding, and the rule that merges two copies of it. Pure.
-//
 // Each field of a live record holds the stamp of the write that last set it. The encoding is one
 // stamp on the first line, then one line per field in name order:
 //
@@ -27,10 +25,9 @@ use serde_json::Value as Json;
 
 use crate::{Error, Result};
 
-/// A record's fields as an app reads and writes them.
 pub type Values = serde_json::Map<String, Json>;
 
-/// When a field was written: later counters win, and the device settles ties.
+/// Field order matters: the derived `Ord` is the merge order, counter first and device to settle ties.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Stamp {
     pub counter: u64,
@@ -56,11 +53,10 @@ pub struct Field {
     pub value: Json,
 }
 
-/// A record read out of its text, for code that builds or inspects one. The store keeps the text.
+/// A record decoded from its text, for code that builds or inspects one; the store keeps only the text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
     Live(BTreeMap<String, Field>),
-    /// Deleting retires the ID for good, so a deletion keeps winning however late it arrives.
     Deleted,
 }
 
@@ -117,8 +113,7 @@ fn parse_stamp(stamp: &str) -> Option<StampRef<'_>> {
     Some((counter.parse().ok()?, device))
 }
 
-/// One field of a record's text: its name, its stamp, and its JSON unread. An outline's fields
-/// have no JSON.
+/// One field of a record's text, its JSON unparsed. An outline's fields have empty JSON.
 #[derive(Clone, Copy, PartialEq)]
 struct Line<'a> {
     name: &'a str,
@@ -210,13 +205,9 @@ fn text_of(lines: &[Line]) -> String {
     text
 }
 
-/// The merge rule: what `ours` becomes when `theirs` is merged in, or `None` if it stays as it is.
-/// A deletion wins over every write. Otherwise each field comes from the higher stamp, and equal
-/// stamps go to the greater value so neither side's view decides. So merging is commutative,
-/// associative and idempotent: copies merge in any order, any number of times, and every store
-/// ends with the same record.
-///
-/// `theirs` may hold only some of a record's fields: the others stay as they are.
+/// What `ours` becomes once `theirs` is merged in, or `None` if it stays as it is. A deletion wins;
+/// otherwise each field takes the higher stamp, and equal stamps the greater JSON text, so merging is
+/// commutative, associative and idempotent. `theirs` may hold only some of the record's fields.
 pub fn merge<'a>(ours: &str, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
     if is_deleted(ours) || ours == theirs {
         return Ok(None);
@@ -224,9 +215,10 @@ pub fn merge<'a>(ours: &str, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
     if is_deleted(theirs) {
         return Ok(Some(Cow::Borrowed(theirs)));
     }
-    let (ours, theirs_lines) = (lines(ours)?, lines(theirs)?);
-    let mut merged = Vec::with_capacity(ours.len().max(theirs_lines.len()));
-    let (mut left, mut right) = (ours.iter().peekable(), theirs_lines.iter().peekable());
+    let (ours_lines, theirs_lines) = (lines(ours)?, lines(theirs)?);
+    let mut merged = Vec::with_capacity(ours_lines.len().max(theirs_lines.len()));
+    let (mut left, mut right) = (ours_lines.iter().peekable(), theirs_lines.iter().peekable());
+    // Whether some kept field is not theirs as sent; if none is, their text is already the result.
     let (mut kept_ours, mut took_theirs) = (false, false);
     loop {
         let order = match (left.peek(), right.peek()) {
@@ -252,16 +244,14 @@ pub fn merge<'a>(ours: &str, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
     if !took_theirs {
         return Ok(None);
     }
-    // Every field is theirs, so the record's one text is theirs too.
     if !kept_ours {
         return Ok(Some(Cow::Borrowed(theirs)));
     }
     Ok(Some(Cow::Owned(text_of(&merged))))
 }
 
-/// A record without its values: the stamp each field holds, which is all that two copies need to
-/// tell which fields of a record each should send the other. It is the record's text with the
-/// JSON left off each line.
+/// The record's text without its values: the stamps are all two copies need to tell which fields
+/// each should send the other.
 pub fn outline(text: &str) -> Result<String> {
     if is_deleted(text) {
         return Ok(DELETED.into());
@@ -290,7 +280,6 @@ pub struct Trade {
     pub want: Option<Vec<String>>,
 }
 
-/// Compares `ours` with the outline of another copy's record, field by field, by their stamps.
 pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
     if is_deleted(their_outline) {
         // Wanted even if ours is deleted too, so that every record asked about is answered.
@@ -305,9 +294,9 @@ pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
             want: None,
         });
     }
-    let (ours_lines, theirs) = (lines(ours)?, lines(their_outline)?);
+    let (ours_lines, theirs_lines) = (lines(ours)?, lines(their_outline)?);
     let (mut send, mut want) = (Vec::new(), Vec::new());
-    let (mut left, mut right) = (ours_lines.iter().peekable(), theirs.iter().peekable());
+    let (mut left, mut right) = (ours_lines.iter().peekable(), theirs_lines.iter().peekable());
     loop {
         let order = match (left.peek(), right.peek()) {
             (None, None) => break,
@@ -329,7 +318,7 @@ pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
         // each field by its value.
         return Ok(Trade {
             send: Some(ours.into()),
-            want: Some(theirs.iter().map(|line| line.name.to_owned()).collect()),
+            want: Some(theirs_lines.iter().map(|line| line.name.to_owned()).collect()),
         });
     }
     Ok(Trade {
@@ -448,7 +437,6 @@ pub fn stored_field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
         .find_map(|row| Some(json_of(row.strip_prefix(name)?.strip_prefix(' ')?)))
 }
 
-/// The stamp each field of a live record this store holds was last written at.
 pub fn stored_stamps(text: &str) -> Result<BTreeMap<String, Stamp>> {
     let stamps = lines(text)?.into_iter().map(|line| (line.name.to_owned(), stamp_from(line.stamp)));
     Ok(stamps.collect())

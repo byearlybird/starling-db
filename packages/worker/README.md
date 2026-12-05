@@ -1,8 +1,8 @@
 # @starlingdb/worker
 
-[starlingdb](../ts) in a web worker, without writing the worker.
+[StarlingDB](../ts) in a web worker, without writing the worker.
 
-A browser only gives out the synchronous file handles starlingdb stores its files through in a
+A browser only gives out the synchronous file handles StarlingDB stores its files through in a
 dedicated worker, so every app needs one, and code to call it from the page. This package is that
 code:
 

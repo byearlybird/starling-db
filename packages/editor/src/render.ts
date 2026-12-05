@@ -1,4 +1,3 @@
-// The editor's DOM: what it builds from what it read. Record data goes in as text, never as markup.
 // Buttons say what they do in `data-action`, which mount's one click listener reads.
 import type { Found, Json, Stamp, Untyped } from "@starlingdb/core/wasm";
 import { type FieldText, valueText } from "./edit";
@@ -124,7 +123,6 @@ export function showDeleteConfirm(item: HTMLElement): void {
   );
 }
 
-/** The card's fields as a form, each with the device and write that last set it. */
 export function showEditForm(item: HTMLElement, values: Untyped[string], stamps: { [field: string]: Stamp }): void {
   const rows = Object.entries(values).map(([name, value]) => {
     const row = fieldRow(el("code", {}, [name]), textArea("value", valueText(value), `Value of ${name}`), stampLabel(stamps[name]));
@@ -171,7 +169,7 @@ export function addRecordForm(list: HTMLElement, collection: string, id: string)
   form.dataset.form = "add";
   list.prepend(el("li", { className: "sde-doc sde-doc-editing" }, [form]));
   values.focus();
-  values.setSelectionRange(4, 4);
+  values.setSelectionRange(4, 4); // on the blank line between the braces
 }
 
 export function showFormError(form: HTMLElement, message: string): void {
@@ -195,7 +193,7 @@ export function typedFields(form: HTMLElement): FieldText[] {
 
 function stampLabel(stamp: Stamp | undefined): HTMLElement {
   if (!stamp) return el("span", { className: "sde-stamp" }, [""]);
-  // A counter, not a time: stamps hold no clock. A later counter wins a merge.
+  // A counter, not a time: stamps hold no clock.
   return el("span", { className: "sde-stamp", title: `Last written by ${stamp.device}, at counter ${stamp.counter}` }, [`${stamp.device} #${stamp.counter}`]);
 }
 
@@ -240,7 +238,6 @@ function action(name: string, className: string, children: (Node | string)[]): H
   return button;
 }
 
-/** An object's or array's entries, one per line, with nested ones folded. */
 function fields(value: Json[] | { [key: string]: Json }): HTMLElement {
   return el(
     "dl",

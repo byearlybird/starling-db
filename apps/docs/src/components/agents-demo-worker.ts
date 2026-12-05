@@ -1,7 +1,3 @@
-// The Parallel agents demo: five StarlingDB databases in memory. One is the main database, and
-// each of four agents has a copy of it, opened from the main database's bytes under a device name
-// of its own. The page sends one request at a time and gets back what all five hold.
-//
 // A sync leaves both copies with the same records, so merging changes the agents' copies too. To
 // let the page merge again in another order, the worker keeps the bytes of all five as they were
 // when the agents finished, and each round of merging starts from those.
@@ -9,18 +5,14 @@ import { openInMemory, type SharedDb, type Stamp } from "@starlingdb/core";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-demo-script";
 
 export type DemoRequest =
-  /** A new main database, and a copy of it for each agent. */
   | { kind: "start" }
-  /** The write of one step of an agent's script, on that agent's copy. */
   | { kind: "write"; agent: number; step: number }
   /** Puts all five back as they were when the agents finished. */
   | { kind: "beginMerging" }
-  /** Syncs the main database with one agent's copy. */
   | { kind: "merge"; agent: number }
   /** Syncs the main database with every copy once more, so that all five hold the same records. */
   | { kind: "settle" };
 
-/** A contact as the main database holds it. A deleted contact has no values and no stamps. */
 export type ContactRow = { id: string } & (
   | { kind: "live"; values: Contact; stamps: Record<string, Stamp> }
   | { kind: "deleted" }
@@ -41,7 +33,6 @@ async function close(dbs: Open | undefined): Promise<void> {
   if (dbs) await Promise.all([dbs.main, ...dbs.agents].map((db) => db.close()));
 }
 
-/** Each copy starts as the main database's bytes, under its agent's device name. */
 function copies(bytes: Uint8Array): Promise<Db[]> {
   return Promise.all(AGENTS.map((agent) => openInMemory<Crm>(agent.device, bytes)));
 }

@@ -3,9 +3,9 @@ name = "starlingdb-derive"
 version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
-description = "The Collection derive of starlingdb"
+description = "The Collection derive of StarlingDB"
 homepage = "https://starlingdb.dev"
-repository = "https://github.com/byearlybird/starling-db"
+repository = "https://github.com/byearlybird/starlingdb"
 
 [lib]
 proc-macro = true

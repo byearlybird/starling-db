@@ -1,12 +1,7 @@
-/*
- * Starling Mono's components, as the system's components/bundle.css has them: only the rules
- * for the components in components.tsx. Every value comes from tokens.css.
- */
 body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 20px; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
 
 :where(.st-btn, .st-input, .st-check input):focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-width); }
 
-/* Button */
 .st-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--control-md); padding: 0 var(--space-3); font: inherit; font-weight: 500; white-space: nowrap; border: var(--border-width) solid var(--ink); border-radius: var(--radius-none); background: var(--paper-raised); color: var(--ink); cursor: pointer; }
 .st-btn:hover { background: var(--paper-sunk); }
 .st-btn:active { transform: translate(1px, 1px); }
@@ -20,7 +15,6 @@ body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 2
 .st-btn-danger:hover { background: var(--signal-soft); }
 .st-btn:disabled { cursor: not-allowed; color: var(--ink-faint); border-color: var(--line); background: var(--paper-sunk); box-shadow: none; transform: none; }
 
-/* Field */
 .st-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .st-field-label { font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
 .st-field-hint { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
@@ -29,14 +23,12 @@ body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 2
 .st-input:hover { border-color: var(--ink); }
 .st-input:focus-visible { border-color: var(--ink); }
 
-/* Checkbox */
 .st-check { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
 .st-check input { appearance: none; margin: 0; flex: none; width: 16px; height: 16px; border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-none); background: var(--paper-raised); display: grid; place-content: center; cursor: pointer; }
 .st-check:hover input { border-color: var(--ink); }
 .st-check input:checked { background: var(--ink); border-color: var(--ink); }
 .st-check input:checked::after { content: ""; width: 8px; height: 8px; background: var(--on-ink); clip-path: polygon(0 50%, 15% 35%, 40% 60%, 85% 10%, 100% 25%, 40% 90%); }
 
-/* SyncStatus */
 .st-sync { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-sm); padding: 0 var(--space-2); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); border: var(--border-width) solid var(--line); background: var(--paper-raised); }
 .st-sync-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--ink); flex: none; }
 .st-sync-syncing .st-sync-dot { background: transparent; border: 2px solid var(--ink); box-sizing: border-box; animation: st-pulse 1.2s steps(2, jump-none) infinite; }

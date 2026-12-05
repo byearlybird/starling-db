@@ -3,6 +3,8 @@ use sha2::{Digest, Sha256};
 /// The first 128 bits of a SHA-256 digest; spelled as 32 lowercase hex characters in text.
 pub type Hash = [u8; 16];
 
+/// `parts` are run together with nothing between them: callers hashing different kinds of thing
+/// start with a tag (`"N "`, `"B "`, `"F "`) so no two kinds can share a hash.
 pub fn hash_of(parts: &[&[u8]]) -> Hash {
     let mut hasher = Sha256::new();
     for part in parts {

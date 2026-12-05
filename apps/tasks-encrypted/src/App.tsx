@@ -39,7 +39,6 @@ export function App() {
   );
 }
 
-/** The records as the server holds them: names hidden behind a keyed hash, and contents sealed. */
 function ServerView({ status }: { status: string }) {
   const [records, setRecords] = useState<{ collection: string; id: string; record: string }[]>();
   // Again after each sync: only then does the server hold what changed here.

@@ -1,9 +1,9 @@
 # Features, beside SQLite
 
-starlingdb is an embedded database, as SQLite is, but it stores JSON records rather than tables,
+StarlingDB is an embedded database, as SQLite is, but it stores JSON records rather than tables,
 has no SQL, and its copies merge. This is what each does.
 
-| Feature | starlingdb | SQLite |
+| Feature | StarlingDB | SQLite |
 | --- | --- | --- |
 | Insert, get, delete by ID | ✅ | ✅ |
 | Partial update | ✅ per field | ✅ |

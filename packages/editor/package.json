@@ -2,7 +2,7 @@
   "name": "@starlingdb/editor",
   "version": "0.1.0",
   "private": true,
-  "description": "An editor for a starlingdb database, mounted in a page",
+  "description": "An editor for a StarlingDB database, mounted in a page",
   "license": "MPL-2.0",
   "type": "module",
   "exports": {

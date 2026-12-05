@@ -1,5 +1,3 @@
-// Both sides in one process: the page's client and the worker's `host`, joined by a
-// MessageChannel, with databases in memory in place of OPFS.
 import { afterEach, expect, test } from "bun:test";
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 import { createClient } from "../src/client";
@@ -66,7 +64,6 @@ function setup() {
   return { starling, files, closed, close: () => channel.port1.close() };
 }
 
-/** The message a promise rejects with. */
 async function rejection(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;

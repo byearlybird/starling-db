@@ -1,5 +1,3 @@
-// The hooks in a real React tree, in StrictMode, on a client whose worker side runs in this
-// process on databases in memory.
 import { expect, test } from "bun:test";
 import { Component, StrictMode, act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -31,7 +29,6 @@ function setup() {
     return db;
   };
   const hooks = createHooks(client);
-  /** A component that lists a file's notes. */
   function NoteList({ file }: { file: string }) {
     const db = hooks.useDatabase("notes", file);
     const texts = useQuery(db, (db) => db.texts());
@@ -40,7 +37,6 @@ function setup() {
   return { client, opens, NoteList, ...hooks };
 }
 
-/** Renders `ui` in StrictMode, which mounts every component twice in development, as React does. */
 async function render(ui: ReactNode) {
   const container = document.createElement("div");
   const root = createRoot(container);

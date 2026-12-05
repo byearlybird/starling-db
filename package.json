@@ -1,5 +1,5 @@
 {
-  "name": "starling",
+  "name": "starlingdb",
   "private": true,
   "type": "module",
   "workspaces": ["apps/*", "packages/*"]

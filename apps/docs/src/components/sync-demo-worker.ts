@@ -1,8 +1,5 @@
-// The landing page's demo: two StarlingDB databases in memory, standing in for two devices. They
-// use memory rather than OPFS files, so a change to the alpha's file format cannot leave a visitor
-// with files that no longer open. The page sends one request at a time and gets back what both
-// hold. While "online", every request ends with the two syncing, as two devices would over a
-// network.
+// The databases are in memory rather than in OPFS files, so a change to the alpha's file format
+// cannot leave a visitor with files that no longer open.
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
@@ -28,7 +25,6 @@ const opened: Promise<Record<DeviceName, Db>> = Promise.all([
 
 let online = true;
 
-/** The laptop asks and the phone answers: each ends with the records the other held. */
 async function sync(laptop: Db, phone: Db): Promise<void> {
   await laptop.sync((request) => phone.answerSync(request));
 }

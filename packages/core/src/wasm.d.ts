@@ -225,7 +225,8 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   /**
    * Opens the database in a file, taking over its handle: an OPFS file's
    * `FileSystemSyncAccessHandle`, or any other `SyncFile`. An empty file becomes an empty
-   * database. `device` names this copy in its writes: unique to it, and the same on every open.
+   * database. `device` names this copy in its writes: unique to it. Keep it the same on every
+   * open where you can, but a change is safe.
    */
   constructor(handle: SyncFile, device: string);
   /** 32 hex characters, equal for two databases exactly when they hold the same records; `undefined` when empty. */

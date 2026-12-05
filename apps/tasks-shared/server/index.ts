@@ -1,24 +1,18 @@
-// The server: a Durable Object for each person (their home database: which projects they're in,
-// and their profile) and one for each project (its tasks, its members and its invites).
-//
-// Who may sync a project is the server's to say: the member list lives in the project object's
-// own storage, beside the database rather than in it, so no member can edit it by syncing.
 import { SyncedObject } from "@starlingdb/cloudflare";
 import { base64url, personOf } from "./person";
 
 type Env = { HOMES: DurableObjectNamespace<Home>; PROJECTS: DurableObjectNamespace<Project> };
 
-/** A person's home database: `projects` (written by the server only) and `profile` (theirs). */
 export class Home extends SyncedObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env, "tasks-shared-home"); // the name this copy writes under: no device may share it
   }
 
-  /** Puts a project in the person's list, or marks it left. IDs are never reused once deleted, so it's never deleted. */
+  // Never deleted: a deleted ID can't be inserted again, and the person may be invited back.
   setMembership(project: string, member: boolean) {
     if (this.db.get("projects", project)) this.db.update("projects", project, { member });
     else this.db.insert("projects", project, { member });
-    this.changed(); // tell the person's devices
+    this.changed();
   }
 }
 
@@ -26,7 +20,6 @@ export type Member = { person: string; name: string; owner: boolean };
 
 const INVITE_DAYS = 7;
 
-/** A project's database (`info` and `tasks`), with its member list and invites kept beside it. */
 export class Project extends SyncedObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env, "tasks-shared-project"); // the name this copy writes under: no device may share it
@@ -40,7 +33,6 @@ export class Project extends SyncedObject<Env> {
     return this.members().some((member) => member.person === person);
   }
 
-  /** The member list, if `person` is on it. */
   membersFor(person: string): Member[] | undefined {
     return this.isMember(person) ? this.members() : undefined;
   }
@@ -51,7 +43,7 @@ export class Project extends SyncedObject<Env> {
     this.db.insert("info", "project", { name });
   }
 
-  /** A member's sync or socket; 403 for anyone else. The Worker says who it is, in `X-Person`. */
+  // `X-Person` is set by the Worker below, never taken from the device.
   async fetch(request: Request) {
     const person = request.headers.get("X-Person")!;
     if (!this.isMember(person)) return new Response("not a member", { status: 403 });
@@ -59,7 +51,6 @@ export class Project extends SyncedObject<Env> {
     return request.headers.get("Upgrade") === "websocket" ? this.accept(person) : super.fetch(request);
   }
 
-  /** A new invite code, good for one person, for a week. */
   invite(person: string): string | undefined {
     if (!this.isMember(person)) return undefined;
     const code = randomKey();
@@ -69,7 +60,6 @@ export class Project extends SyncedObject<Env> {
     return code;
   }
 
-  /** Spends the invite `code` to add `person`. Whether it was good. */
   join(code: string, person: string, name: string): boolean {
     const invites = this.ctx.storage.kv.get<Record<string, number>>("invites") ?? {};
     const expires = invites[code];
@@ -80,7 +70,7 @@ export class Project extends SyncedObject<Env> {
     return true;
   }
 
-  /** `by` removes `person`: the owner removes anyone else, and a member can leave. Whether it was allowed. */
+  // The owner may remove anyone else; a member may remove only themselves.
   remove(by: string, person: string): boolean {
     const members = this.members();
     const remover = members.find((member) => member.person === by);
@@ -92,9 +82,7 @@ export class Project extends SyncedObject<Env> {
   }
 }
 
-// ---- the routes ----
-
-/** A person's key is 16 random bytes in base64url: whoever has it is that person. */
+// 16 random bytes in base64url.
 const KEY = /^[A-Za-z0-9_-]{22}$/;
 
 function randomKey() {
@@ -116,10 +104,8 @@ export default {
     const route = `${request.method} ${url.pathname}`;
     let match: RegExpMatchArray | null;
 
-    // The person's home database.
     if (route === "POST /api/home/sync" || (route === "GET /api/home/live" && isSocket)) return home(person).fetch(request);
 
-    // A new project, with the person as its owner.
     if (route === "POST /api/projects") {
       const { name, ownerName } = await request.json<{ name: string; ownerName: string }>();
       const id = randomKey();
@@ -151,7 +137,6 @@ export default {
         await home(person).setMembership(id, true);
         return Response.json({ id });
       }
-      // Removing a member, or leaving: the person's devices hear it through their home database.
       if (action === "members" && other && request.method === "DELETE") {
         if (!(await stub.remove(person, other))) return forbidden();
         await home(other).setMembership(id, false);

@@ -1,16 +1,10 @@
-// Syncing one copy with another, such as a device with a server's copy: the rules both sides
-// follow, and the JSON a request and its answer travel as. The answering copy keeps nothing between
-// requests, and neither copy remembers the other between syncs.
+// The sync protocol; README.md ("Syncing through a server") gives the overview. The answering copy
+// keeps nothing between requests.
 //
-// The two compare the trees their records are held in, from the root down. A node's hash covers
-// every record under it, so a node of the other copy's tree that this copy also holds is skipped
-// unread, with everything under it. The asking copy fetches the other nodes, a level at a time,
-// as summaries: the keys and the hashes of the values and children, never the records. Once it has
-// them all, it works out exactly which records differ, as `Db::merge_from` does for two local
-// copies. A record only one copy holds goes to the other. For a record both hold, the asking copy
-// sends the outline of its own: the stamp of each field, which is all a merge compares
-// (records.rs). The other copy answers with the fields its record wins, and names the fields it
-// wants. So a field travels one way, and one that is the same on both copies does not travel.
+// For a record both copies hold, the asking copy sends the outline of its own: the stamp of each
+// field, which is all a merge compares (records.rs). The other copy answers with the fields its
+// record wins, and names the fields it wants. So a field travels one way, and one that is the same
+// on both copies does not travel.
 //
 //   let mut session = device.ask_sync()?;                    // on the device
 //   loop {
@@ -23,12 +17,6 @@
 //
 // An answer must bring some of what its request asked for, or say that it is `gone`: one that
 // brings none is refused, so no answer can keep a sync asking for ever.
-//
-// Every request and every answer fits in 512 KB of JSON. What does not fit is asked for again in
-// the next request, so the answering copy need not remember it. The one exception is a record
-// larger than that: it travels in a message of its own, as large as it is.
-// Two cases skip the comparing: a copy with no records fetches every record a page at a time, and
-// one that finds the other has none sends all of its own the same way.
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -237,7 +225,6 @@ impl Room {
     }
 }
 
-/// What a `want` of these field names takes as JSON.
 fn want_json_len(key: &str, names: &[String]) -> usize {
     r#"[,[]],"#.len() + string_json_len(key) + names.iter().map(|name| string_json_len(name) + 1).sum::<usize>()
 }
@@ -318,7 +305,6 @@ fn optional_hash(json: &Json, name: &str, of: &str) -> Result<Option<Hash>> {
         .transpose()
 }
 
-/// Hashes as one string, 32 hex characters each.
 fn hashes_to_json(hashes: &[Hash]) -> Json {
     hashes.iter().map(hex).collect::<String>().into()
 }
@@ -359,7 +345,6 @@ impl Change {
         records::record_key(&self.collection, &self.id)
     }
 
-    /// How many bytes `to_json` takes as text.
     fn json_len(&self) -> usize {
         r#"{"collection":,"id":,"record":}"#.len()
             + string_json_len(&self.collection)
@@ -739,7 +724,7 @@ impl Db {
                 return invalid(format!("a sync reply holds node {}, which was not asked for", hex(&hash)));
             }
             fetched.insert(hash, Rc::new(node));
-            fetched_bytes += summary.len() + 3;
+            fetched_bytes += summary.len() + 3; // its quotes and the comma before it
         }
 
         // Read afresh at each step, as this copy may have been written to since the last.
@@ -807,6 +792,7 @@ impl Db {
                 continue;
             };
             let outline = records::outline(&ours.record)?;
+            // `[`, `,` and `]` around the pair.
             if !room.take(string_json_len(key) + string_json_len(&outline) + 3) {
                 break;
             }
@@ -843,8 +829,8 @@ impl Db {
     /// copy's `answer_sync`. Returns the records the answers changed here, and whether the two
     /// copies ended with the same records.
     ///
-    /// They do, but for a write to either copy while they sync, such as from another device
-    /// syncing with the same server. Those records go with the next sync.
+    /// They end the same unless either copy is written to while they sync, such as by another
+    /// device syncing with the same server; those records go with the next sync.
     pub fn sync_with(&mut self, exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>) -> Result<Synced> {
         self.sync_within(SYNC_BUDGET_BYTES, exchange)
     }

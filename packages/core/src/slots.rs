@@ -73,7 +73,6 @@ pub fn add_ready(free: &mut FreeLists, offset_bytes: u64, size_bytes: u64) {
     free.ready.entry(size_bytes).or_default().push(offset_bytes);
 }
 
-/// What a slot is written with.
 pub enum Content<'a> {
     Node(Hash, &'a Node),
     Blob(Hash, &'a str),
@@ -95,7 +94,6 @@ impl Content<'_> {
     }
 }
 
-/// How far a slot read back is checked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Check {
     /// Its contents hash to the hash it names.
@@ -105,7 +103,6 @@ pub enum Check {
     Name,
 }
 
-/// What a slot read back holds.
 pub enum Stored {
     Node(Hash, Node),
     Blob(Hash, Text),
@@ -118,15 +115,14 @@ const META_BYTES: u64 = slot_format::META_BYTES as u64;
 const META_PAGE_BYTES: u64 = 16 * 1024;
 /// Where the two metas' pages start. Each holds the header, then its meta.
 const META_PAGES_BYTES: [u64; 2] = [0, META_PAGE_BYTES];
-/// Where the slots start: after the metas' two pages.
 const HEAP_START_BYTES: u64 = 2 * META_PAGE_BYTES;
 
 /// Sizes step up by about √2 (64, 96, 144, 192, 272, …), so content wastes under a third of its slot
 /// and a freed slot fits whatever next needs that size.
-pub fn slot_size_for(line_bytes: u64) -> u64 {
+pub fn slot_size_for(content_bytes: u64) -> u64 {
     let mut size = 64;
     let mut step = 1;
-    while size < line_bytes {
+    while size < content_bytes {
         size = (64.0 * std::f64::consts::SQRT_2.powf(f64::from(step)) / 16.0).ceil() as u64 * 16;
         step += 1;
     }
@@ -169,7 +165,6 @@ fn read_slot(file: &File, pointer: &Pointer, kind: &str, check: Check) -> Result
     }
 }
 
-/// The free list a meta points at; a meta with none has nothing free.
 fn read_free(file: &File, pointer: Option<&Pointer>) -> Result<FreeLists> {
     let Some(pointer) = pointer else {
         return Ok(FreeLists::default());
@@ -235,7 +230,8 @@ enum Cached {
     Blob(Text),
 }
 
-/// Keeps about `capacity` entries, dropping the least recently used three quarters at a time.
+/// Keeps at most `capacity` entries. When full, it drops the least recently used until three quarters
+/// remain, so the cost of finding them is paid once per quarter of `capacity` inserts.
 struct Cache {
     capacity: usize,
     clock: u64,
@@ -276,6 +272,7 @@ pub struct SlotStore {
     /// The commit of the meta in the other slot, if it is the commit before: a crash during the
     /// next commit may fall back to either.
     previous: Option<u64>,
+    /// Where the next slot not taken from `ready` goes; ahead of `current.end_bytes` during a commit.
     end_bytes: u64,
     free: FreeLists,
     /// Slot writes of the commit in progress, made in one pass before it syncs.
@@ -284,6 +281,8 @@ pub struct SlotStore {
     /// The slots whose contents this store has hashed and found to match, so that reading one
     /// again need not. A slot leaves when it is replaced or written anew.
     checked: HashSet<Pointer>,
+    /// Why a commit failed. After one, the free list and `end_bytes` no longer match the file, so
+    /// every later commit is refused until the file is reopened.
     failure: Option<String>,
 }
 
@@ -396,7 +395,6 @@ impl SlotStore {
             .collect()
     }
 
-    /// How large the file is.
     pub fn size_bytes(&self) -> Result<u64> {
         self.file.len_bytes()
     }
@@ -446,10 +444,8 @@ impl SlotStore {
         )
     }
 
-    /// Reads every slot the current commit reaches from the file, and checks each holds what its
-    /// pointer names. Other reads check only the slots on their path, and each
-    /// only the first time, so damage elsewhere in the file, or to a slot already read, goes unseen
-    /// until something asks for it; this finds it all at once.
+    /// Reads and hashes every slot the current commit reaches. Other reads check only the slots on
+    /// their path, and each only the first time, so this is what finds damage anywhere else.
     pub fn verify(&self) -> Result<()> {
         if let Some(free) = &self.current.free {
             read_slot(&self.file, free, "F", Check::Contents)?;
@@ -521,8 +517,9 @@ impl SlotStore {
     }
 
     fn allocate(&mut self, slot_bytes: u64, born_seq: u64) -> Placed {
-        // Try the bytes' own size, then one size up. Slots grow a little over time as pointers gain
-        // digits; without this, slots freed by the smaller slots they replace would sit unused.
+        // Try the bytes' own size, then one size up. Slots grow a little over time as the varints in
+        // their pointers lengthen; without this, the slots freed by the smaller ones they replace
+        // would sit unused.
         let fit = slot_size_for(slot_bytes);
         for size_bytes in [fit, slot_size_for(fit + 1)] {
             if let Some(offset_bytes) = self.free.ready.get_mut(&size_bytes).and_then(Vec::pop) {

@@ -1,5 +1,4 @@
-// The TypeScript quickstart's code, type-checked by `bun run --filter docs check`. The pages show
-// the regions.
+// The TypeScript quickstart shows the regions. Type-checked by `bun run --filter docs check`.
 // #region open
 import { open } from "@starlingdb/core";
 

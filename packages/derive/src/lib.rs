@@ -46,7 +46,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         return Err(Error::new(record.span(), "Collection needs a struct with named fields"));
     };
     for attribute in &input.attrs {
-        // Only the field-level attributes are followed, so a struct-level rename would go unseen.
+        // Only field-level attributes are followed, so any struct-level renaming is refused. Passing
+        // `rename_all` as the renaming key makes `serde_naming` report it as `Renamed`.
         if let Naming::Renamed(_) | Naming::Skipped = serde_naming(attribute, "rename_all")? {
             return Err(Error::new(
                 attribute.span(),
@@ -74,6 +75,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         let doc = format!("The `{stored}` field, for queries and updates.");
         accessors.push(quote! {
             #[doc = #doc]
+            // Every field gets one, and an app may use only some.
             #[allow(dead_code)]
             #visibility fn #ident() -> ::starlingdb::typed::Field<#record, #value> {
                 ::starlingdb::typed::Field::new(#stored)

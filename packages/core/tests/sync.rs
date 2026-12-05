@@ -1,5 +1,3 @@
-// One copy syncing with another, such as a device with a server's copy, with neither remembering
-// anything of the other between syncs.
 // Native only: the npm package's tests run the same rules through the browser build.
 #![cfg(not(target_arch = "wasm32"))]
 

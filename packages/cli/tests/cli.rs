@@ -1,4 +1,3 @@
-// Runs the built `starling` as an agent would: commands in, JSON out.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -12,7 +11,7 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_starling"))
+    Command::new(env!("CARGO_BIN_EXE_starlingdb"))
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -215,7 +214,7 @@ fn each_write_has_a_name_of_its_own_so_any_copy_merges() {
     );
 }
 
-/// Git merges a database file through `starling merge`, as the README sets it up.
+/// Git merges a database file through `starlingdb merge`, as the README sets it up.
 #[test]
 fn git_merges_a_database_file_through_starling() {
     let dir = temp_dir("git");
@@ -233,11 +232,11 @@ fn git_merges_a_database_file_through_starling() {
         eprintln!("skipped: no git");
         return;
     }
-    let starling = env!("CARGO_BIN_EXE_starling");
+    let starlingdb = env!("CARGO_BIN_EXE_starlingdb");
     git(&["config", "user.email", "test@example.com"]);
     git(&["config", "user.name", "test"]);
-    git(&["config", "merge.starling.driver", &format!("{starling} merge %A %B --base=%O >&2")]);
-    git(&["config", "diff.starling.textconv", &format!("{starling} dump")]);
+    git(&["config", "merge.starling.driver", &format!("{starlingdb} merge %A %B --base=%O >&2")]);
+    git(&["config", "diff.starling.textconv", &format!("{starlingdb} dump")]);
     std::fs::write(dir.join(".gitattributes"), "*.starling merge=starling diff=starling\n").unwrap();
     std::fs::write(dir.join(".gitignore"), "*.starling.base*\n").unwrap();
     let file = todos(&dir);
@@ -383,7 +382,7 @@ fn write_reads_stdin_when_given_no_writes() {
     use std::io::Write;
     let dir = temp_dir("stdin");
     let file = path(&dir, "notes.starling");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_starling"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_starlingdb"))
         .args(["write", &file])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -566,5 +565,5 @@ fn a_lone_double_dash_ends_the_flags() {
 
     let help = run(&["-h"]);
     assert!(help.status.success());
-    assert!(String::from_utf8(help.stdout).unwrap().starts_with("starling:"));
+    assert!(String::from_utf8(help.stdout).unwrap().starts_with("starlingdb:"));
 }

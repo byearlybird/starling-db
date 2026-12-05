@@ -1,5 +1,3 @@
-// The tasks database: what it holds, and what the page can do with it. Both sides import this:
-// the worker runs the methods, each in one transaction, and the page calls them (see client.ts).
 import { Database } from "@starlingdb/worker";
 
 export type Task = { title: string; done: boolean; createdAt: number };

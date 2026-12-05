@@ -5,7 +5,7 @@ import { account, useDatabase, useQuery, useSyncStatus } from "./client";
 
 export function App() {
   const db = useDatabase("tasks");
-  const tasks = useQuery(db, (db) => db.tasks()); // again after each change, here or on another device
+  const tasks = useQuery(db, (db) => db.tasks());
   const status = useSyncStatus();
   const [sharing, setSharing] = useState(false);
   if (!db || !tasks) return null;

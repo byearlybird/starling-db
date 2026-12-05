@@ -1,6 +1,3 @@
-// Starling Mono's components, as the system's components/bundle.js draws them, in typed React.
-// Only the ones the example apps use; the system also has Select, Tabs, LabelChip, the status and
-// priority glyphs, IssueCard and BoardColumn.
 import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ");
@@ -11,7 +8,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: "sm" | "md";
 }
 
-/** A square, bordered button. Label it with a verb and an object: "Add task", not "Add". */
+/** Label it with a verb and an object: "Add task", not "Add". */
 export function Button({ variant = "secondary", size = "md", className, ...rest }: ButtonProps) {
   return <button type="button" {...rest} className={cx("st-btn", `st-btn-${variant}`, size === "sm" && "st-btn-sm", className)} />;
 }
@@ -21,7 +18,6 @@ export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string;
 }
 
-/** A labelled single-line input, with an optional hint under it. */
 export function TextField({ label, hint, id, className, ...rest }: TextFieldProps) {
   const autoId = useId();
   const inputId = id ?? autoId;
@@ -46,7 +42,6 @@ export interface CheckboxProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: ReactNode;
 }
 
-/** A 16px square checkbox; checked fills with ink. */
 export function Checkbox({ label, className, ...rest }: CheckboxProps) {
   return (
     <label className={cx("st-check", className)}>
@@ -59,7 +54,7 @@ export function Checkbox({ label, className, ...rest }: CheckboxProps) {
 export type SyncState = "synced" | "syncing" | "offline";
 const syncNames: Record<SyncState, string> = { synced: "Synced", syncing: "Syncing", offline: "Offline" };
 
-/** The local-first sync state, as a small pill. Offline is a normal state: say so in `detail`. */
+/** Offline is a normal state: say so in `detail`. */
 export function SyncStatus({ state, detail }: { state: SyncState; detail?: string }) {
   return (
     <span className={cx("st-sync", `st-sync-${state}`)} role="status">

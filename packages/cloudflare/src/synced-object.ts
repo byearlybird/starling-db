@@ -1,15 +1,3 @@
-// The server's half of syncing, as a Durable Object to extend: it holds one database's copy,
-// answers each device's sync, and tells the devices with a socket open when the copy changed.
-// It speaks what @starlingdb/worker's `sync` option expects of a server.
-//
-//   import { SyncedObject } from "@starlingdb/cloudflare";
-//
-//   export class Account extends SyncedObject<Env> {}
-//
-//   // in the Worker, once it knows which object the request is for:
-//   if (url.pathname === "/api/sync" || url.pathname === "/api/live") return account.fetch(request);
-//
-// The Worker decides who may reach which object; the object does the rest.
 import { DurableObject } from "cloudflare:workers";
 import { answerSync, type SyncReply, type SyncRequest } from "@starlingdb/core";
 import { CHANGED, GONE_CLOSE_CODE, handleSync } from "@starlingdb/core/http";
@@ -30,18 +18,13 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   readonly db: Db;
 
   /**
-   * `ctx` and `env` are what the runtime gives a Durable Object's constructor. `device` names
-   * this copy in the records it writes, as a device's name does on a device: no device may
-   * share it. To give it another name than "server", write a constructor that passes one:
-   *
-   *   constructor(ctx: DurableObjectState, env: Env) {
-   *     super(ctx, env, "tasks-server");
-   *   }
+   * `device` names this copy in the records it writes, as a device's name does on a device: no
+   * device may share it.
    */
   constructor(ctx: State, env: Env, device = "server") {
     super(ctx, env);
-    // The object's SQLite storage as the database's file. An object runs one call at a time and
-    // `Db` is synchronous, so nothing comes between a request's merge and its answer.
+    // An object runs one call at a time and `Db` is synchronous, so nothing comes between a
+    // request's merge and its answer.
     this.db = new Db(durableFile(this.ctx.storage), device);
   }
 

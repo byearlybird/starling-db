@@ -1,6 +1,6 @@
 // A server's copy in a Cloudflare Durable Object, on the Workers runtime that Miniflare runs
 // locally: the file `durableFile` keeps in the object's storage, and devices syncing with the
-// copy in it. Run under Node by `bun run --filter @starlingdb/cloudflare test`, after core and this package are built.
+// copy in it.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +33,6 @@ function start() {
 
 let worker = start();
 
-/** Calls `method` of the object `name` with `parameters`, and gives what it returned. */
 async function call(name, method, ...parameters) {
   const response = await worker.dispatchFetch(`http://worker/${name}/${method}`, { method: "POST", body: JSON.stringify(parameters) });
   if (!response.ok) throw new Error(await response.text());

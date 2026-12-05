@@ -1,11 +1,6 @@
-// Who this browser is. A person is a random key: whoever has it is that person, so their second
-// device joins by opening a link that carries it. There is no sign-up and no password. Links go
-// after `#`, which browsers never send to a server.
-
 const linked = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, "", location.pathname); // keep keys and invites out of the address bar
 
-/** The person this browser is: the one in the link it was opened with (`#key=…`), else the one it was last, else a new one. */
 export function personKey(): string {
   const saved = localStorage.getItem("key");
   const fromLink = linked.get("key");
@@ -21,12 +16,10 @@ export function personKey(): string {
   return key;
 }
 
-/** The link that makes another device this person. */
 export function keyLink(key: string): string {
   return `${location.origin}/#key=${key}`;
 }
 
-/** The invite in the link this page was opened with (`#invite=<project>.<code>`), if any. */
 export function linkedInvite(): { project: string; code: string } | undefined {
   const [project, code] = linked.get("invite")?.split(".") ?? [];
   return project && code ? { project, code } : undefined;

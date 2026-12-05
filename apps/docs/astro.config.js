@@ -2,7 +2,6 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 
 export default defineConfig({
-  // Where the site lives, for the sitemap and canonical links.
   site: "https://starlingdb.dev",
   integrations: [
     starlight({
@@ -19,7 +18,7 @@ export default defineConfig({
         { label: "Guides", items: ["agents"] },
         { label: "Tools", items: ["editor"] },
       ],
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starling-db" }],
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starlingdb" }],
       expressiveCode: {
         // The two themes with next to no colour, as the design system has one hue and saves it for errors.
         themes: ["min-dark", "min-light"],
@@ -31,8 +30,8 @@ export default defineConfig({
       },
     }),
   ],
-  // The landing page's demo runs StarlingDB in a module worker, which loads its wasm by URL.
   vite: {
+    // The landing page's demo runs StarlingDB in a module worker, which loads its wasm by URL.
     worker: { format: "es" },
     // Starlight's tabs use satteri, whose native part cannot be found once it is bundled into a
     // page. Left out of the bundle, it must be a dependency of this app to be found at all.

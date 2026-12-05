@@ -1,4 +1,3 @@
-// End-to-end encrypted sync through a server that holds no key, run on the built package.
 import { expect, test } from "bun:test";
 import { answerSync, generateSecret, memoryFile, openInMemory, sealed } from "@starlingdb/core";
 import type { SyncReply, SyncRequest } from "@starlingdb/core";
@@ -18,7 +17,6 @@ function relay() {
 const device = async (name: string, secret: Uint8Array) =>
   sealed(await openInMemory<Schema>(name), await openInMemory(name), secret);
 
-/** Whether `text` appears anywhere in the server's file or in what it would send. */
 function serverHolds(db: Db, text: string): boolean {
   const file = new TextDecoder("latin1").decode(db.toBytes());
   return file.includes(text) || JSON.stringify(db.changes()).includes(text);
@@ -38,7 +36,6 @@ test("two devices sync through a server that cannot read their records", async (
   expect(await phone.get("todos", "milk")).toEqual({ title: "Buy oat milk", done: false });
   expect(await laptop.query("todos")).toHaveLength(2);
 
-  // An update and a deletion travel too, and the later write wins as it does unsealed.
   await phone.update("todos", "milk", { done: true });
   await laptop.delete("todos", "call");
   await phone.sync(exchange);

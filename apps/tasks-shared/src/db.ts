@@ -1,10 +1,7 @@
-// The two kinds of database a person has, and what the page can do with each. Both sides import
-// this: the worker runs the methods, each in one transaction, and the page calls them (see client.ts).
 import { Database } from "@starlingdb/worker";
 
 export type Task = { title: string; done: boolean; createdAt: number };
 
-/** A person's own database: their name, and the projects they're in. The server writes `projects`. */
 export class Home extends Database<{ projects: { member: boolean }; profile: { name: string } }> {
   name() {
     return this.tx.get("profile", "me")?.name;
@@ -20,7 +17,6 @@ export class Home extends Database<{ projects: { member: boolean }; profile: { n
   }
 }
 
-/** One project's database, shared by its members. */
 export class Project extends Database<{ info: { name: string }; tasks: Task }> {
   name() {
     return this.tx.get("info", "project")?.name ?? "…";

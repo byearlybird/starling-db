@@ -6,7 +6,7 @@ license = "MPL-2.0"
 description = "The embedded database for apps and agents, whose copies merge"
 readme = "../../README.md"
 homepage = "https://starlingdb.dev"
-repository = "https://github.com/byearlybird/starling-db"
+repository = "https://github.com/byearlybird/starlingdb"
 keywords = ["database", "embedded", "merge", "local-first", "wasm"]
 categories = ["database-implementations", "wasm"]
 

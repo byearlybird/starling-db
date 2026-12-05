@@ -11,7 +11,6 @@ use crate::hash::{Hash, hash_of, key_level, write_hex};
 use crate::text::{Text, escape_into};
 use crate::{Error, Result};
 
-/// A byte range of the file and the commit that wrote it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Placed {
     pub offset_bytes: u64,
@@ -19,15 +18,14 @@ pub struct Placed {
     pub born_seq: u64,
 }
 
-/// What is stored where.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Pointer {
     pub hash: Hash,
     pub at: Placed,
 }
 
-/// A child: a node on disk, or one a transaction made, by its index there. New nodes are hashed
-/// once, at commit, rather than on every put that rewrites them.
+/// A node on disk, or one a transaction made, by its index there. New nodes are hashed once, at
+/// commit, rather than on every put that rewrites them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ref {
     Stored(Pointer),
@@ -214,7 +212,6 @@ pub enum Side {
     After,
 }
 
-/// What is left of a tree to compare: subtrees not yet opened, and entries.
 enum Item {
     Tree(Pointer),
     Entry(Entry),
@@ -317,12 +314,7 @@ pub fn diff(
     }
 }
 
-// ---- comparing with a tree that is somewhere else ----
-//
-// A node's hash covers its keys, its values and its children's hashes. So a copy that holds a node
-// with some hash holds every record under that node, exactly as they are here. Another copy's tree
-// is compared with this one's a node at a time: each node it sends is the text its hash covers,
-// and a node of its tree whose hash this copy also holds need not be sent at all.
+// ---- comparing with a tree that is somewhere else (see sync.rs) ----
 
 /// Where a node of another copy's tree is: nowhere in this file.
 const ELSEWHERE: Placed = Placed {
@@ -383,7 +375,8 @@ pub fn node_pointers(load: &mut dyn FnMut(Pointer) -> Result<Rc<Node>>, root: Op
                 unreachable!("stored nodes point only at stored nodes")
             };
             found.insert(child.hash, *child);
-            // A child holds keys of a lower level, and a node of level 0 has no children.
+            // A level-1 node's children are level 0, which have no children of their own: they need
+            // not be loaded.
             if node.level > 1 {
                 stack.push(*child);
             }

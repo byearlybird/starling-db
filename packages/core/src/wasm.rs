@@ -1,22 +1,6 @@
-// `Db` as a JavaScript class, for a dedicated worker in a browser: the only place a browser gives
-// out the synchronous file handle the store needs (file.rs).
-//
-//   const directory = await navigator.storage.getDirectory();
-//   const file = await directory.getFileHandle("todos.starling", { create: true });
-//   const db = new Db(await file.createSyncAccessHandle(), "laptop");
-//
-//   db.insert("todos", "t1", { title: "Buy milk", done: false });   // one commit
-//   db.transaction((tx) => {                                        // one commit for all of it,
-//     const todo = tx.get("todos", "t1");                           // reading its own writes;
-//     if (todo) tx.update("todos", "t1", { done: !todo.done });     // nothing if the function throws
-//   });
-//
-// Values cross as JSON: records and queries are the plain objects JavaScript already has. Every
-// method runs to completion before it returns.
-//
-// A Rust transaction borrows its database, which JavaScript cannot hold between calls. So while a
-// `transaction` function runs, its transaction sits suspended in the database (`Tx::suspend`), and
-// each call on `tx` resumes it, works, and suspends it again.
+// `Db` as a JavaScript class; values cross as JSON. A Rust transaction borrows its database, which
+// JavaScript cannot hold between calls, so while a `transaction` function runs its transaction sits
+// suspended in `Inner` (`Tx::suspend`), and each call on `tx` resumes it, works and suspends it again.
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -59,7 +43,6 @@ pub struct WasmSyncSession {
 
 #[wasm_bindgen(js_class = SyncSession)]
 impl WasmSyncSession {
-    /// The request to send next.
     pub fn request(&self) -> JsValue {
         to_js(&self.session.request().to_json())
     }
@@ -222,7 +205,6 @@ impl WasmDb {
         Ok(std::cell::RefMut::map(inner, |inner| &mut inner.db))
     }
 
-    /// Runs `run` in a transaction of its own and commits it.
     fn commit<T>(&self, run: impl FnOnce(&mut Tx) -> Result<T>) -> std::result::Result<T, JsError> {
         let commit = || {
             let mut db = self.db()?;
@@ -251,7 +233,8 @@ impl WasmDb {
 impl WasmDb {
     /// Opens the database in a file, taking over its handle: an OPFS file's, or any object with the
     /// methods `file.rs` calls on one. An empty file becomes an empty database. `device` names this
-    /// copy in its writes: unique to it, and the same on every open.
+    /// copy in its writes: unique to it. Keep it the same on every open where you can, but a change
+    /// is safe.
     #[wasm_bindgen(constructor)]
     pub fn new(handle: FileSystemSyncAccessHandle, device: &str) -> std::result::Result<WasmDb, JsError> {
         let db = Db::open_file(File::from_handle(handle, "the file"), device).map_err(thrown)?;
@@ -316,7 +299,6 @@ impl WasmDb {
 
     /// Many writes in one commit, all or none, in one call: an array of
     /// `{ op: "insert" | "update", collection, id, values }` and `{ op: "delete", collection, id }`.
-    /// For loading in bulk; a `transaction` does the same one call at a time.
     pub fn write(&self, writes: JsValue) -> std::result::Result<(), JsError> {
         self.commit(|tx| {
             let Json::Array(writes) = from_js(&writes, "writes")? else {
@@ -357,7 +339,6 @@ impl WasmDb {
         self.read(|tx| stamps(tx, collection, id))
     }
 
-    /// The IDs of the collection's deleted records, in order, up to `limit` of them.
     #[wasm_bindgen(js_name = deletedIds)]
     pub fn deleted_ids(&self, collection: &str, limit: Option<usize>) -> std::result::Result<Vec<String>, JsError> {
         self.read(|tx| tx.deleted_ids(collection, limit))
@@ -369,7 +350,6 @@ impl WasmDb {
         self.db().and_then(|db| db.to_bytes()).map_err(thrown)
     }
 
-    /// How large the database's file is.
     #[wasm_bindgen(js_name = sizeBytes)]
     pub fn size_bytes(&self) -> std::result::Result<f64, JsError> {
         self.db().and_then(|db| db.size_bytes()).map(|size| size as f64).map_err(thrown)
@@ -426,7 +406,7 @@ impl WasmDb {
     }
 
     /// Answers a sync request from another copy: merges in the records it brings, then answers
-    /// with what it asks for, within 512 KB of JSON. The answer is `{ root, nodes, changes, after, gone }`,
+    /// with what it asks for. The answer is `{ root, nodes, changes, after, gone }`,
     /// each part but the root left out when empty.
     #[wasm_bindgen(js_name = answerSync)]
     pub fn answer_sync(&self, request: JsValue) -> std::result::Result<JsValue, JsError> {
@@ -438,7 +418,6 @@ impl WasmDb {
     }
 
     /// Starts a sync with another copy. Send `session.request()` there, and finish with its answer.
-    /// Each request and answer takes at most 512 KB of JSON.
     #[wasm_bindgen(js_name = askSync)]
     pub fn ask_sync(&self) -> std::result::Result<WasmSyncSession, JsError> {
         let asked = self.db().and_then(|mut db| db.ask_sync());

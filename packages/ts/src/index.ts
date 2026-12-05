@@ -1,16 +1,6 @@
-// One database for every tab of an origin, with no tab in charge. Browsers give out one
-// synchronous handle on an OPFS file at a time, so the tabs pass the file between them: a tab
-// keeps it open until another asks, closes it between two of its own calls, and takes it back the
-// next time it is called. Every call returns a promise because getting the file back is
-// asynchronous; inside `transaction`, `tx` is synchronous as ever.
-//
-//   const db = await open<{ todos: Todo }>("app.starling", "laptop");   // in a dedicated worker
-//   await db.insert("todos", "t1", { title: "Buy milk", done: false });
-//   await db.transaction((tx) => tx.update("todos", "t1", { done: !tx.get("todos", "t1")?.done }));
-//
-// `openInMemory` gives the same calls on a database in memory, for tests and demos.
-//
-// A Web Lock says who has the file, and frees it if its tab goes away. A BroadcastChannel carries
+// One database for every tab of an origin, with no tab in charge; the README's "In a browser" says
+// why the tabs pass the file between them. A tab keeps the file open until another asks, closes it
+// between two of its own calls, and takes it back the next time it is called. A Web Lock says who has the file, and frees it if its tab goes away. A BroadcastChannel carries
 // "want" from a tab that is waiting to the tab that holds it.
 import init, { Db } from "./starlingdb.js";
 import type {
@@ -74,11 +64,8 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   /**
    * Syncs with another copy, such as a server's. `exchange` takes each request to that copy and
    * resolves to its `answerSync`. Returns `changed`, the records the answers changed here, to read
-   * again, and `same`, whether the two copies ended with the same records.
-   *
-   * They do, unless one was written to meanwhile: those writes go with the next sync. Neither copy
-   * remembers the other, so a sync that fails partway needs no repair: sync again. Each request
-   * and answer takes at most 512 KB of JSON, but for a record larger than that, which travels alone.
+   * again, and `same`, whether the two copies ended with the same records: they do unless one was
+   * written to meanwhile. A sync that fails partway needs no repair: sync again.
    */
   sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
   /** The steps `sync` is made of, for a copy that answers, or one that drives its own sync. See `Db`. */
@@ -226,7 +213,6 @@ export async function openInMemory<Schema extends Collections<Schema> = Untyped>
   });
 }
 
-/** `SharedDb`, with each call made through `call`, which has the database to make it on. */
 function through<Schema extends Collections<Schema>>(
   call: <R>(run: (db: Db<Schema>) => R) => Promise<R>,
   close: () => Promise<void>,

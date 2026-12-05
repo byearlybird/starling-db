@@ -1,12 +1,9 @@
-// Syncing a device with another copy, such as a server's. The rules are the database's own
-// (`sync.rs` of the crate): `Db.answerSync` on the copy that answers, and `Db.askSync` and
-// `Db.finishSync` on the one that asks. This file joins the steps of asking across the waits for
-// an answer. A device calls it as `db.sync` (index.ts).
+// Joins the steps of asking, `Db.askSync` and `Db.finishSync`, across the waits for each answer.
+// The rules are the crate's, in `sync.rs`.
 import type { Changed, Db, SyncReply, SyncRequest, SyncSession } from "./starlingdb.js";
 
 export type { SyncReply, SyncRequest, SyncSession } from "./starlingdb.js";
 
-/** `db.answerSync(request)`: answers a device's request on the copy it syncs with. */
 export function answerSync(db: Db<any>, request: SyncRequest): SyncReply {
   return db.answerSync(request);
 }

@@ -3,7 +3,6 @@ import { mergeReport, parseEdit, parseRecord, valueText } from "../src/edit";
 
 const original = { title: "Buy milk", done: false, place: { city: "Oslo", floor: 2 } };
 
-/** The edit form as it is filled for `original`, before anything is typed. */
 const filled = () => Object.entries(original).map(([name, value]) => ({ name, text: valueText(value), filledWith: valueText(value) }));
 
 test("an edit updates only the fields whose value was changed in the form", () => {

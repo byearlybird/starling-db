@@ -1,18 +1,5 @@
-// Syncing over HTTP: what a device sends a server, and how the server answers. Both halves are
-// here so that every server and every client speaks the same protocol. They use only the web's
-// `fetch`, `Request` and `Response`, so they run in browsers, Node, Bun, Deno and Workers.
-//
-// - A device POSTs each request of a sync to the server's sync URL as JSON, and gets the reply
-//   `answerSync` gives as JSON.
-// - 410 says the server no longer has the database: the device stops syncing it.
-// - Optionally, the server takes WebSockets at a "live" URL, and sends `CHANGED` on each when its
-//   copy changed, so the device syncs. It closes them with `GONE_CLOSE_CODE`, a socket's 410.
-//
-//   // a server, in any runtime with `Request` and `Response`
-//   const response = await handleSync(request, db);
-//
-//   // a device
-//   await db.sync(httpExchange("/api/sync", { Authorization: `Bearer ${token}` }));
+// Both halves of syncing over HTTP, so that every server and client speaks the same protocol, which
+// the README's "Syncing through a server" describes.
 import type { Db, SyncReply, SyncRequest } from "./starlingdb.js";
 import { answerSync } from "./sync";
 

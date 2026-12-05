@@ -1,8 +1,3 @@
-// A database's file on disk, through node:fs, for the wasm build under Node or Bun: `Db` reads and
-// writes it as it does an OPFS file, through the same six methods.
-//
-//   const db = new Db<Schema>(diskFile("/data/user-1.starling"), "server");
-//
 // Only one `Db` may have a file open: two would each write over the other's commits. JavaScript
 // cannot lock a file, so while a file is open a second file beside it, `<path>.lock`, names the
 // process that has it. That stops a second open on the same machine, in this process or another.
@@ -41,7 +36,6 @@ function startOf(pid: number | "self"): string | undefined {
   }
 }
 
-/** Whether the process a lock names still has the file. */
 function isHeld(lock: Lock): boolean {
   if (lock.host !== hostname() || !Number.isInteger(lock.pid) || lock.pid <= 0) return false;
   // On Linux this is exact: the lock is held if a process with that pid started when the lock's process did.
@@ -73,7 +67,6 @@ function createWhole(path: string, content: string): boolean {
   }
 }
 
-/** The text of the file at `path`, or `undefined` if there is none. */
 function textOf(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");
@@ -83,7 +76,6 @@ function textOf(path: string): string | undefined {
   }
 }
 
-/** Takes the lock at `lockPath` and returns its token, or throws if a running process has the file. */
 function lock(path: string, lockPath: string): string {
   const mine: Lock = { pid: process.pid, host: hostname(), started: startOf("self"), token: randomUUID() };
   const breakPath = `${lockPath}.break`;

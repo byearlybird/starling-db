@@ -151,6 +151,7 @@ fn read_node(input: &mut Reader, slot: &Rc<[u8]>) -> Option<Node> {
         entries.push(Entry { key, value });
         children.push(input.pointer()?.map(Ref::Stored));
     }
+    // No node is stored empty: a tree with no keys has no root at all.
     if count == 0 {
         return None;
     }
@@ -206,12 +207,9 @@ fn read_free_lists(input: &mut Reader) -> Option<FreeLists> {
             batches.push(Batch { seq, slots });
         }
     }
-    // A file written when a free list also held kept roots has them after this. They are left
-    // unread, and the slots they held are reused like any others.
     Some(free)
 }
 
-/// `<body length u8> <body> <first 16 bytes of sha256(body)>`, zero padded.
 pub fn encode_meta(meta: &Meta) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     varint(&mut body, meta.seq);
@@ -255,7 +253,7 @@ pub fn free_list_hash(free: &FreeLists) -> Hash {
     hash_of(&[b"F ", &free_list_bytes(free)])
 }
 
-/// `<kind> <hash: 16 bytes> <payload length> <payload>`, the fewest bytes; `pad` stretches it to a slot.
+/// Unpadded: `pad` stretches it to a slot.
 pub fn encode_slot(content: &Content) -> Vec<u8> {
     let payload = match content {
         Content::Node(_, node) => {
