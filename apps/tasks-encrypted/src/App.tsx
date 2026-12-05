@@ -43,14 +43,14 @@ function ServerView({ status }: { status: string }) {
   const [records, setRecords] = useState<{ collection: string; id: string; record: string }[]>();
   // Again after each sync: only then does the server hold what changed here.
   useEffect(() => {
-    if (status === "synced") serverRecords().then(setRecords);
+    if (status === "synced") void serverRecords().then(setRecords);
   }, [status]);
   if (!records) return null;
   return (
     <Panel title="What the server sees">
       <p className="app-note">
-        {records.length} records. Each field keeps its stamp, which syncing needs; its name is hashed and its value
-        is sealed with AES-GCM.
+        {records.length} records. Each field keeps its stamp, which syncing needs; its name is
+        hashed and its value is sealed with AES-GCM.
       </p>
       {records.map(({ collection, id, record }) => (
         <pre key={id} className="app-code">

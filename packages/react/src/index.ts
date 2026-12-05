@@ -1,5 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { Client, DatabaseClass, Handle, Openers, OverallStatus, SyncStatus } from "@starlingdb/worker";
+import type {
+  Client,
+  DatabaseClass,
+  Handle,
+  Openers,
+  OverallStatus,
+  SyncStatus,
+} from "@starlingdb/worker";
 
 /** Anything that says when it changed: a database's handle, or the client for every database. */
 export type Changing = { onChange(listener: () => void): () => void };
@@ -11,13 +18,19 @@ const later = (close: () => unknown) => setTimeout(close, 0);
  * The hooks for `client`, made once, beside it. A component names a database as the client does,
  * by its opener's argument: `useDatabase("project", id)`.
  */
-export function createHooks<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases>>(client: Client<Databases, Open>) {
+export function createHooks<
+  Databases extends Record<string, DatabaseClass>,
+  Open extends Openers<Databases>,
+>(client: Client<Databases, Open>) {
   /**
    * Opens a database while the component is mounted, and closes it after: `arg` is its opener's,
    * if it takes one. Components that open the same file share one handle. `undefined` until it's
    * open.
    */
-  function useDatabase<K extends keyof Databases & string>(database: K, ...arg: Parameters<Open[K]>): Handle<Databases[K]> | undefined {
+  function useDatabase<K extends keyof Databases & string>(
+    database: K,
+    ...arg: Parameters<Open[K]>
+  ): Handle<Databases[K]> | undefined {
     return useOpened(database, [arg])[0];
   }
 
@@ -26,18 +39,27 @@ export function createHooks<Databases extends Record<string, DatabaseClass>, Ope
    * order. An item is the opener's argument. Each is `undefined` until it's open; one that stays
    * in the list when it changes stays open, and keeps its handle. One that leaves the list is closed.
    */
-  function useDatabases<K extends keyof Databases & string>(database: K, items: Parameters<Open[K]>[0][]): (Handle<Databases[K]> | undefined)[] {
+  function useDatabases<K extends keyof Databases & string>(
+    database: K,
+    items: Parameters<Open[K]>[0][],
+  ): (Handle<Databases[K]> | undefined)[] {
     return useOpened(
       database,
       items.map((item) => [item]),
     );
   }
 
-  function useOpened<K extends keyof Databases & string>(database: K, args: unknown[][]): (Handle<Databases[K]> | undefined)[] {
+  function useOpened<K extends keyof Databases & string>(
+    database: K,
+    args: unknown[][],
+  ): (Handle<Databases[K]> | undefined)[] {
     type Arg = Parameters<Open[K]>;
     const files = args.map((arg) => client.file(database, ...(arg as Arg)));
     const key = files.join("\n");
-    const [opened, setOpened] = useState<{ database: string; dbs: Map<string, Handle<Databases[K]>> }>();
+    const [opened, setOpened] = useState<{
+      database: string;
+      dbs: Map<string, Handle<Databases[K]>>;
+    }>();
     useEffect(() => {
       // Each is opened again before the last list's are closed, so one in both stays open.
       const dbs = new Map(args.map((arg, i) => [files[i], client.open(database, ...(arg as Arg))]));
@@ -55,7 +77,9 @@ export function createHooks<Databases extends Record<string, DatabaseClass>, Ope
   function useSyncStatus(): OverallStatus;
   function useSyncStatus(db: Handle<DatabaseClass> | undefined): SyncStatus | undefined;
   function useSyncStatus(db?: Handle<DatabaseClass>): SyncStatus | undefined {
-    const source: { status: SyncStatus | undefined; onStatus(listener: () => void): () => void } | undefined = arguments.length === 0 ? client : db;
+    const source:
+      | { status: SyncStatus | undefined; onStatus(listener: () => void): () => void }
+      | undefined = arguments.length === 0 ? client : db;
     return useSyncExternalStore(
       (listener) => {
         const stop = source?.onStatus(listener);
@@ -75,7 +99,11 @@ export function createHooks<Databases extends Record<string, DatabaseClass>, Ope
  * for the nearest error boundary: a failed query never looks like one still loading. `load` is
  * given `source`, so a database that may not be open yet needs no check.
  */
-export function useQuery<S extends Changing, T>(source: S | null | undefined, load: (source: S) => Promise<T>, deps: unknown[] = []): T | undefined {
+export function useQuery<S extends Changing, T>(
+  source: S | null | undefined,
+  load: (source: S) => Promise<T>,
+  deps: unknown[] = [],
+): T | undefined {
   const [value, setValue] = useState<T>();
   const [failed, setFailed] = useState<{ error: unknown }>();
   if (failed) throw failed.error;

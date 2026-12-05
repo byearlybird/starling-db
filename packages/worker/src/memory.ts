@@ -8,10 +8,10 @@ import type { Port } from "./protocol";
  * `createClient` without a worker, on databases in memory. A file keeps what it held when it's
  * closed and opened again, as on disk; nothing lasts past the page.
  */
-export function createClientInMemory<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases>>(
-  databases: Databases,
-  options: { open: Open; device?: string },
-): Client<Databases, Open> {
+export function createClientInMemory<
+  Databases extends Record<string, DatabaseClass>,
+  Open extends Openers<Databases>,
+>(databases: Databases, options: { open: Open; device?: string }): Client<Databases, Open> {
   const closed = new Map<string, Uint8Array>();
   const channel = new MessageChannel();
   host(channel.port1 as unknown as Port, databases, {
@@ -29,5 +29,9 @@ export function createClientInMemory<Databases extends Record<string, DatabaseCl
       closed.delete(file);
     },
   });
-  return createClient(databases, { worker: () => channel.port2 as unknown as Port, device: options.device ?? "memory", open: options.open });
+  return createClient(databases, {
+    worker: () => channel.port2 as unknown as Port,
+    device: options.device ?? "memory",
+    open: options.open,
+  });
 }

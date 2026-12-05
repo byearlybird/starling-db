@@ -1,0 +1,47 @@
+# Checks every pull request and every push to main: formatting, lint and types, then the builds
+# and the TypeScript tests.
+#
+# The packages are the Rust crate compiled to WebAssembly, so the job needs the Rust toolchain.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to a branch replaces a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      # Compiling wasm-bindgen takes minutes, so it is kept between runs. The version must be the
+      # one in Cargo.lock.
+      - uses: actions/cache@v4
+        id: wasm-bindgen
+        with:
+          path: target/tools
+          key: wasm-bindgen-0.2.130-${{ runner.os }}
+      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
+
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+
+      # The builds come first: the type checks read each package's built declarations.
+      - run: vp run -r build
+      - run: vp check
+      - run: vp run -r check
+      - run: vp run -r test

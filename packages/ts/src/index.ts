@@ -27,17 +27,43 @@ export { answerSync } from "./sync";
 export { generateSecret, sealed } from "./sealed";
 export type { SealedDb } from "./sealed";
 export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
-export type { Change, Changed, Collections, Found, Query, Stamp, State, SyncFile, Tx, Where, Write } from "./starlingdb.js";
+export type {
+  Change,
+  Changed,
+  Collections,
+  Found,
+  Query,
+  Stamp,
+  State,
+  SyncFile,
+  Tx,
+  Where,
+  Write,
+} from "./starlingdb.js";
 
 /** `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does. */
 export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
-  insert<C extends keyof Schema & string>(collection: C, id: string, values: Schema[C]): Promise<void>;
-  update<C extends keyof Schema & string>(collection: C, id: string, values: Partial<Schema[C]>): Promise<void>;
+  insert<C extends keyof Schema & string>(
+    collection: C,
+    id: string,
+    values: Schema[C],
+  ): Promise<void>;
+  update<C extends keyof Schema & string>(
+    collection: C,
+    id: string,
+    values: Partial<Schema[C]>,
+  ): Promise<void>;
   delete(collection: keyof Schema & string, id: string): Promise<void>;
   get<C extends keyof Schema & string>(collection: C, id: string): Promise<Schema[C] | undefined>;
   state<C extends keyof Schema & string>(collection: C, id: string): Promise<State<Schema[C]>>;
-  query<C extends keyof Schema & string>(collection: C, options?: Query<Schema[C]>): Promise<Found<Schema[C]>[]>;
-  count<C extends keyof Schema & string>(collection: C, options?: Query<Schema[C]>): Promise<number>;
+  query<C extends keyof Schema & string>(
+    collection: C,
+    options?: Query<Schema[C]>,
+  ): Promise<Found<Schema[C]>[]>;
+  count<C extends keyof Schema & string>(
+    collection: C,
+    options?: Query<Schema[C]>,
+  ): Promise<number>;
   countBy<C extends keyof Schema & string, F extends ScalarField<Schema[C]>>(
     collection: C,
     field: F,
@@ -46,7 +72,10 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   /** The names of the collections anything was ever written to, in order. */
   collections(): Promise<string[]>;
   /** The stamp each field of the record was last written at; `undefined` if the record is missing or deleted. */
-  stamps<C extends keyof Schema & string>(collection: C, id: string): Promise<Record<string, Stamp> | undefined>;
+  stamps<C extends keyof Schema & string>(
+    collection: C,
+    id: string,
+  ): Promise<Record<string, Stamp> | undefined>;
   /** The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves these out. */
   deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): Promise<string[]>;
   root(): Promise<string | undefined>;
@@ -71,7 +100,10 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   /** The steps `sync` is made of, for a copy that answers, or one that drives its own sync. See `Db`. */
   answerSync(request: SyncRequest): Promise<SyncReply>;
   askSync(): Promise<SyncSession>;
-  finishSync(session: SyncSession, reply: SyncReply): Promise<{ changed: Changed[]; next: SyncRequest | "same" | "differ" }>;
+  finishSync(
+    session: SyncSession,
+    reply: SyncReply,
+  ): Promise<{ changed: Changed[]; next: SyncRequest | "same" | "differ" }>;
   /** Reads everything in the file and checks it against its hashes; rejects where the file is damaged. */
   verify(): Promise<void>;
   /** Gives up the file for good. Calls made after it reject. */

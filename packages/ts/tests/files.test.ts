@@ -1,6 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vite-plus/test";
 import { Db, diskFile, memoryFile } from "@starlingdb/core/node";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkFile } from "@starlingdb/core/testing";
@@ -16,7 +23,8 @@ test("a file in memory reads back what a file would", () => {
 test("a database lives in a file in memory, and another starts from a copy of its bytes", () => {
   const db = new Db<Schema>(memoryFile(), "laptop");
   db.transaction((tx) => {
-    for (let n = 0; n < 500; n++) tx.insert("todos", `t${n}`, { title: `Todo ${n} ${"x".repeat(n)}`, done: false });
+    for (let n = 0; n < 500; n++)
+      tx.insert("todos", `t${n}`, { title: `Todo ${n} ${"x".repeat(n)}`, done: false });
   });
   for (let n = 0; n < 500; n += 3) db.delete("todos", `t${n}`);
   db.verify();
@@ -48,7 +56,8 @@ test("a database lives in a file on disk, which one Db has at a time", () => {
   const path = newPath();
   const db = new Db<Schema>(diskFile(path), "server");
   db.transaction((tx) => {
-    for (let n = 0; n < 500; n++) tx.insert("todos", `t${n}`, { title: `Todo ${n} ${"x".repeat(n)}`, done: false });
+    for (let n = 0; n < 500; n++)
+      tx.insert("todos", `t${n}`, { title: `Todo ${n} ${"x".repeat(n)}`, done: false });
   });
   for (let n = 0; n < 500; n += 3) db.delete("todos", `t${n}`);
   const root = db.root();
@@ -89,14 +98,21 @@ test("closing a file twice leaves a later open of it alone", () => {
 
 test("a lock is kept while its process runs, and taken over once it is gone", () => {
   const path = newPath();
-  const lock = (pid: number, host = hostname()) => writeFileSync(`${path}.lock`, JSON.stringify({ pid, host, token: "left-over" }));
+  const lock = (pid: number, host = hostname()) =>
+    writeFileSync(`${path}.lock`, JSON.stringify({ pid, host, token: "left-over" }));
 
   lock(process.ppid);
   expect(() => diskFile(path)).toThrow(`is open in process ${process.ppid}`);
   expect(existsSync(path)).toBe(false);
 
   // No such process; no process at all; another machine's; not a lock.
-  for (const leftOver of [() => lock(2 ** 30), () => lock(0), () => lock(-1), () => lock(process.ppid, "another-machine"), () => writeFileSync(`${path}.lock`, "{")]) {
+  for (const leftOver of [
+    () => lock(2 ** 30),
+    () => lock(0),
+    () => lock(-1),
+    () => lock(process.ppid, "another-machine"),
+    () => writeFileSync(`${path}.lock`, "{"),
+  ]) {
     leftOver();
     const db = new Db<Schema>(diskFile(path), "server");
     db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });

@@ -2,14 +2,17 @@
   "name": "@starlingdb/cloudflare",
   "version": "0.1.0",
   "description": "StarlingDB in Cloudflare Durable Objects: a database's file in an object's storage, and the server devices sync with",
-  "license": "MPL-2.0",
   "homepage": "https://starlingdb.dev",
+  "bugs": "https://github.com/byearlybird/starlingdb/issues",
+  "license": "MPL-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/byearlybird/starlingdb.git",
     "directory": "packages/cloudflare"
   },
-  "bugs": "https://github.com/byearlybird/starlingdb/issues",
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -17,20 +20,19 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist"],
   "scripts": {
-    "build": "bun --bun tsdown",
+    "build": "vp pack -F cloudflare",
     "check": "tsc",
     "test": "cd tests && wrangler deploy --dry-run --outdir .wrangler/test && node cloudflare.js"
-  },
-  "peerDependencies": {
-    "@starlingdb/core": "workspace:*"
   },
   "devDependencies": {
     "@starlingdb/core": "workspace:*",
     "miniflare": "^4.20260730.0",
-    "tsdown": "^0.23.8",
     "typescript": "^5",
+    "vite-plus": "catalog:",
     "wrangler": "^4.171.0"
+  },
+  "peerDependencies": {
+    "@starlingdb/core": "workspace:*"
   }
 }

@@ -1,8 +1,27 @@
 import { useEffect, useState } from "react";
-import { AddForm, Button, EditableText, NameForm, OpenList, Page, Panel, ShareLink, TaskList } from "@starlingdb/mono";
+import {
+  AddForm,
+  Button,
+  EditableText,
+  NameForm,
+  OpenList,
+  Page,
+  Panel,
+  ShareLink,
+  TaskList,
+} from "@starlingdb/mono";
 import { keyLink, linkedInvite } from "./identity";
 import { server, type Member } from "./server";
-import { client, key, person, useDatabase, useProjects, useQuery, useSyncStatus, type HomeDb } from "./client";
+import {
+  client,
+  key,
+  person,
+  useDatabase,
+  useProjects,
+  useQuery,
+  useSyncStatus,
+  type HomeDb,
+} from "./client";
 
 const EYEBROW = "Starling example · Tasks shared";
 
@@ -29,26 +48,63 @@ export function App() {
       .then(() => home.sync()) // the server added it to the home database: bring that here
       .then(
         () => setProject(invite.project),
-        (error: Error) => setError(`Couldn't join the project: ${error.message}. Ask for a new invite.`),
+        (error: Error) =>
+          setError(`Couldn't join the project: ${error.message}. Ask for a new invite.`),
       );
   }, [!home, !name]);
 
   if (!home || name === undefined || !projects) return null;
   if (!name) {
-    return <NameForm eyebrow={EYEBROW} status={status} hint="The people you share projects with see it." onSave={(name) => home.setName(name)} />;
+    return (
+      <NameForm
+        eyebrow={EYEBROW}
+        status={status}
+        hint="The people you share projects with see it."
+        onSave={(name) => home.setName(name)}
+      />
+    );
   }
   if (project) {
     const db = projects.open.find(({ id }) => id === project)?.db;
-    return <ProjectView key={project} id={project} db={db} home={home} back={() => setProject(undefined)} />;
+    return (
+      <ProjectView
+        key={project}
+        id={project}
+        db={db}
+        home={home}
+        back={() => setProject(undefined)}
+      />
+    );
   }
-  return <ProjectList projects={projects.open} home={home} name={name} open={setProject} error={error} />;
+  return (
+    <ProjectList projects={projects.open} home={home} name={name} open={setProject} error={error} />
+  );
 }
 
-function ProjectList({ projects, home, name, open, error }: { projects: Projects; home: Home; name: string; open: (id: string) => void; error?: string }) {
+function ProjectList({
+  projects,
+  home,
+  name,
+  open,
+  error,
+}: {
+  projects: Projects;
+  home: Home;
+  name: string;
+  open: (id: string) => void;
+  error?: string;
+}) {
   const status = useSyncStatus();
   const ready = projects.filter((project) => project.db);
   // Each project's name, again after a change to any of them: the client tells of every database's.
-  const named = useQuery(client, async () => sortByName(await Promise.all(ready.map(async ({ id, db }) => ({ id, name: await db!.name() })))), [ready.map(({ id }) => id).join()]);
+  const named = useQuery(
+    client,
+    async () =>
+      sortByName(
+        await Promise.all(ready.map(async ({ id, db }) => ({ id, name: await db!.name() }))),
+      ),
+    [ready.map(({ id }) => id).join()],
+  );
   const [sharing, setSharing] = useState(false);
   const [createError, setCreateError] = useState<string>();
 
@@ -67,9 +123,15 @@ function ProjectList({ projects, home, name, open, error }: { projects: Projects
       {error && <p className="app-error">{error}</p>}
       <AddForm placeholder="Project name" action="Create project" onAdd={create} />
       {createError && <p className="app-error">{createError}</p>}
-      <OpenList items={named ?? []} empty="No projects yet. Create one, or open an invite link." onOpen={open} />
+      <OpenList
+        items={named ?? []}
+        empty="No projects yet. Create one, or open an invite link."
+        onOpen={open}
+      />
       <div className="app-actions">
-        <Button onClick={() => setSharing(!sharing)}>{sharing ? "Hide the link" : "Add a device"}</Button>
+        <Button onClick={() => setSharing(!sharing)}>
+          {sharing ? "Hide the link" : "Add a device"}
+        </Button>
       </div>
       {sharing && (
         <Panel title="Add a device">
@@ -84,7 +146,17 @@ function ProjectList({ projects, home, name, open, error }: { projects: Projects
   );
 }
 
-function ProjectView({ id, db, home, back }: { id: string; db: Projects[number]["db"]; home: Home; back: () => void }) {
+function ProjectView({
+  id,
+  db,
+  home,
+  back,
+}: {
+  id: string;
+  db: Projects[number]["db"];
+  home: Home;
+  back: () => void;
+}) {
   const status = useSyncStatus();
   const tasks = useQuery(db, (db) => db.tasks());
   const name = useQuery(db, (db) => db.name());
@@ -92,7 +164,14 @@ function ProjectView({ id, db, home, back }: { id: string; db: Projects[number][
 
   if (!db || !tasks || name === undefined) return null;
 
-  const title = <EditableText className="app-title" value={name} label="Project name" onRename={(name) => db.rename(name)} />;
+  const title = (
+    <EditableText
+      className="app-title"
+      value={name}
+      label="Project name"
+      onRename={(name) => db.rename(name)}
+    />
+  );
 
   return (
     <Page title={title} status={status} back={back}>
@@ -101,10 +180,15 @@ function ProjectView({ id, db, home, back }: { id: string; db: Projects[number][
         tasks={tasks}
         onDone={(task, done) => db.setDone(task, done)}
         onRename={(task, title) => db.renameTask(task, title)}
-        onDelete={(task) => confirm(`Delete "${task.values.title}" for everyone in the project?`) && db.removeTask(task.id)}
+        onDelete={(task) =>
+          confirm(`Delete "${task.values.title}" for everyone in the project?`) &&
+          db.removeTask(task.id)
+        }
       />
       <div className="app-actions">
-        <Button onClick={() => setShowMembers(!showMembers)}>{showMembers ? "Hide members" : "Show members"}</Button>
+        <Button onClick={() => setShowMembers(!showMembers)}>
+          {showMembers ? "Hide members" : "Show members"}
+        </Button>
       </div>
       {showMembers && <Members project={id} home={home} />}
     </Page>
@@ -139,7 +223,14 @@ function Members({ project, home }: { project: string; home: Home }) {
               {member.person === you && <span className="app-tag">You</span>}
             </span>
             {youOwn && !member.owner && (
-              <Button variant="danger" size="sm" onClick={() => confirm(`Remove ${member.name} from the project?`) && remove(member.person).then(load)}>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() =>
+                  confirm(`Remove ${member.name} from the project?`) &&
+                  remove(member.person).then(load)
+                }
+              >
                 Remove member
               </Button>
             )}
@@ -154,7 +245,16 @@ function Members({ project, home }: { project: string; home: Home }) {
         />
       ) : (
         <div className="app-actions">
-          <Button variant="primary" onClick={() => server.invite(project).then(setLink, () => setError("Inviting needs a connection. Try again when you're online."))}>
+          <Button
+            variant="primary"
+            onClick={() =>
+              server
+                .invite(project)
+                .then(setLink, () =>
+                  setError("Inviting needs a connection. Try again when you're online."),
+                )
+            }
+          >
             Invite someone
           </Button>
           {!youOwn && (

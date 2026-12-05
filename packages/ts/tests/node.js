@@ -40,12 +40,28 @@ again.close();
 for (const leftOver of [false, true]) {
   for (let trial = 0; trial < 10; trial++) {
     const raced = newPath();
-    if (leftOver) writeFileSync(`${raced}.lock`, JSON.stringify({ pid: 2 ** 30, host: hostname(), token: "left-over" }));
+    if (leftOver)
+      writeFileSync(
+        `${raced}.lock`,
+        JSON.stringify({ pid: 2 ** 30, host: hostname(), token: "left-over" }),
+      );
     const startAtMs = Date.now() + 400;
     const said = await Promise.all(
-      Array.from({ length: 6 }, () => new Promise((told) => execFile(process.execPath, [opener, raced, startAtMs, 300], (_, out, err) => told(out.trim() || err)))),
+      Array.from(
+        { length: 6 },
+        () =>
+          new Promise((told) =>
+            execFile(process.execPath, [opener, raced, startAtMs, 300], (_, out, err) =>
+              told(out.trim() || err),
+            ),
+          ),
+      ),
     );
-    assert.deepEqual([...said].sort(), ["opened", "refused", "refused", "refused", "refused", "refused"], `left over: ${leftOver}`);
+    assert.deepEqual(
+      [...said].sort(),
+      ["opened", "refused", "refused", "refused", "refused", "refused"],
+      `left over: ${leftOver}`,
+    );
     diskFile(raced).close(); // and the one that got it let go of it
   }
 }

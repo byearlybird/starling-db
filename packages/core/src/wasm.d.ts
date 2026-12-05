@@ -26,16 +26,21 @@ export type ScalarField<T> = {
 export type Range<V> = [V] extends [never] ? unknown : { lt?: V; lte?: V; gt?: V; gte?: V };
 
 /** How a string field can be matched by its start. Matching is case-sensitive. */
-export type TextTests<V> = [V] extends [never] ? unknown : { startsWith?: string; endsWith?: string; includes?: string };
+export type TextTests<V> = [V] extends [never]
+  ? unknown
+  : { startsWith?: string; endsWith?: string; includes?: string };
 
 /**
  * The tests one field of type `V` can be put to, of which at least one must be named. `not` leaves
  * out records without the field, and an empty `in` matches nothing.
  */
-export type Tests<V> = { not?: V; in?: V[] } & Range<Extract<V, string | number>> & TextTests<Extract<V, string>>;
+export type Tests<V> = { not?: V; in?: V[] } & Range<Extract<V, string | number>> &
+  TextTests<Extract<V, string>>;
 
 /** The one test of a field holding an array `A`: that a scalar is among its elements. */
-export type Contains<A extends readonly unknown[]> = [A] extends [never] ? never : { contains: Extract<A[number], Scalar> };
+export type Contains<A extends readonly unknown[]> = [A] extends [never]
+  ? never
+  : { contains: Extract<A[number], Scalar> };
 
 /**
  * What one field of type `V` must be: equal to a value, or passing every test named; or, for an
@@ -59,7 +64,9 @@ type Joined<T, F> = F extends "any" | "all" ? Where<T>[] : string extends F ? Wh
 
 /** Conditions on a record's fields, all of which must hold, with `any` and `all` to nest `where`s. */
 export type Conditions<T> = {
-  [F in ScalarField<T> | ArrayField<T> | "any" | "all"]?: (F extends keyof T ? Condition<T[F]> : never) | Joined<T, F>;
+  [F in ScalarField<T> | ArrayField<T> | "any" | "all"]?:
+    | (F extends keyof T ? Condition<T[F]> : never)
+    | Joined<T, F>;
 };
 
 /** One set of conditions, or an array of sets of which any one must hold. */
@@ -188,14 +195,21 @@ interface Operations<Schema> {
   /** Creates a record. An ID already in use, or deleted, throws. */
   insert<C extends keyof Schema & string>(collection: C, id: string, values: Schema[C]): void;
   /** Sets some fields of a live record, leaving the others alone. */
-  update<C extends keyof Schema & string>(collection: C, id: string, values: Partial<Schema[C]>): void;
+  update<C extends keyof Schema & string>(
+    collection: C,
+    id: string,
+    values: Partial<Schema[C]>,
+  ): void;
   /** Deletes a record and retires its ID. */
   delete(collection: keyof Schema & string, id: string): void;
   /** The record's values, or `undefined` if it is missing or deleted. */
   get<C extends keyof Schema & string>(collection: C, id: string): Schema[C] | undefined;
   state<C extends keyof Schema & string>(collection: C, id: string): State<Schema[C]>;
   /** The matching live records; without `options`, every record in ID order. */
-  query<C extends keyof Schema & string>(collection: C, options?: Query<Schema[C]>): Found<Schema[C]>[];
+  query<C extends keyof Schema & string>(
+    collection: C,
+    options?: Query<Schema[C]>,
+  ): Found<Schema[C]>[];
   /** How many records `query` would give for the same `options` without their offset and limit: the total a paged table shows. */
   count<C extends keyof Schema & string>(collection: C, options?: Query<Schema[C]>): number;
   /** How many matching records hold each value of `field`, with `undefined` for records without a scalar there. */
@@ -213,7 +227,10 @@ interface Operations<Schema> {
    * The stamp each field of a live record was last written at, or `undefined` if the record is
    * missing or deleted. A merge keeps, for each field, the write with the later stamp.
    */
-  stamps<C extends keyof Schema & string>(collection: C, id: string): Record<string, Stamp> | undefined;
+  stamps<C extends keyof Schema & string>(
+    collection: C,
+    id: string,
+  ): Record<string, Stamp> | undefined;
   /**
    * The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves
    * these out: a deleted record holds nothing to filter or sort by.
@@ -273,7 +290,10 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * and what is left to do. A request: send it, and finish with its answer the same way. "same":
    * both hold the same records. "differ": one of them was written to while they synced, so ask again.
    */
-  finishSync(session: SyncSession, reply: SyncReply): { changed: Changed[]; next: SyncRequest | "same" | "differ" };
+  finishSync(
+    session: SyncSession,
+    reply: SyncReply,
+  ): { changed: Changed[]; next: SyncRequest | "same" | "differ" };
   /** Flushes and releases the file, so it can be opened again. The object cannot be used after. */
   close(): void;
 }

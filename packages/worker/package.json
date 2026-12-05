@@ -4,6 +4,9 @@
   "private": true,
   "description": "Runs StarlingDB in a web worker for you: define a database once, call it from the page",
   "license": "MPL-2.0",
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -19,19 +22,17 @@
       "default": "./dist/memory.js"
     }
   },
-  "files": ["dist"],
   "scripts": {
-    "build": "bun --bun tsdown",
+    "build": "vp pack -F worker",
     "check": "tsc",
-    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom --types bun tests/worker.test.ts && bun test"
-  },
-  "peerDependencies": {
-    "@starlingdb/core": "workspace:*"
+    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom tests/worker.test.ts && vp test --root ../.. --project worker"
   },
   "devDependencies": {
     "@starlingdb/core": "workspace:*",
-    "@types/bun": "latest",
-    "tsdown": "^0.23",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@starlingdb/core": "workspace:*"
   }
 }

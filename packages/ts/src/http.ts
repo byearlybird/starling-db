@@ -28,7 +28,10 @@ export async function handleSync(request: Request, db: Db<any> | undefined): Pro
 }
 
 /** The `exchange` for `db.sync` that POSTs each request to `url` with `headers`. Throws `SyncGone` on 410. */
-export function httpExchange(url: string | URL, headers: Record<string, string> = {}): (request: SyncRequest) => Promise<SyncReply> {
+export function httpExchange(
+  url: string | URL,
+  headers: Record<string, string> = {},
+): (request: SyncRequest) => Promise<SyncReply> {
   return async (request) => {
     const response = await fetch(url, {
       method: "POST",

@@ -9,17 +9,17 @@ in the app to see what it holds.
 Build the database packages once, from the repository's root (see the main README):
 
 ```bash
-bun install
-bun run --filter @starlingdb/core build
-bun run --filter @starlingdb/cloudflare build
-bun run --filter @starlingdb/worker build
-bun run --filter @starlingdb/react build
+pnpm install
+pnpm --filter @starlingdb/core build
+pnpm --filter @starlingdb/cloudflare build
+pnpm --filter @starlingdb/worker build
+pnpm --filter @starlingdb/react build
 ```
 
 Then, in this folder:
 
 ```bash
-bun run dev          # http://localhost:5173
+pnpm dev          # http://localhost:5173
 ```
 
 ### On your phone too
@@ -28,22 +28,22 @@ Browsers only give a page its own files (OPFS) and WebCrypto on `https://` or `l
 phone can't use `http://<your-laptop>:5173`. Either:
 
 - **Tunnel** the dev server to a temporary `https://` address, with no account:
-  `bunx cloudflared tunnel --url http://localhost:5173`
-- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `bun run deploy`
+  `pnpm dlx cloudflared tunnel --url http://localhost:5173`
+- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `pnpm run deploy`
 
 Open the app on your laptop, tap **Add a device**, and scan the code with your phone.
 
 ## What changed from `tasks`
 
-| File | Change |
-| --- | --- |
-| `src/secret.ts` | Was `account.ts`. There is no account key: each device has the same 32-byte secret, from `generateSecret()`. A second device gets it from the link. |
-| `src/client.ts` | The client, whose opener gives the database its `secret`, so the library seals it (with `sealed`, in a second file) before it syncs. The server knows it by an access key derived from the secret. `src/db.ts` and `src/db.worker.ts` are the same as `tasks`'. |
-| `server/index.ts` | The same server, renamed `Relay`, plus `/api/records` for "What the server sees". |
+| File              | Change                                                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/secret.ts`   | Was `account.ts`. There is no account key: each device has the same 32-byte secret, from `generateSecret()`. A second device gets it from the link.                                                                                                             |
+| `src/client.ts`   | The client, whose opener gives the database its `secret`, so the library seals it (with `sealed`, in a second file) before it syncs. The server knows it by an access key derived from the secret. `src/db.ts` and `src/db.worker.ts` are the same as `tasks`'. |
+| `server/index.ts` | The same server, renamed `Relay`, plus `/api/records` for "What the server sees".                                                                                                                                                                               |
 
 - **The secret never reaches the server.** The link carries it after `#`, which browsers don't
   send to servers.
-- **The server still needs a key to let a device in.** Each device derives an *access key* from
+- **The server still needs a key to let a device in.** Each device derives an _access key_ from
   the secret with HKDF and sends that. It names the relay, so a stranger can't write to it, and
   the secret can't be worked out from it.
 - **What the server still sees:** how many records there are, which are deleted, how many fields

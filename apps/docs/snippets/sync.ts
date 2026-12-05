@@ -1,4 +1,4 @@
-// The Merging and Files pages show the regions. Type-checked by `bun run --filter docs check`.
+// The Merging and Files pages show the regions. Type-checked by `pnpm --filter docs check`.
 import { open, openInMemory } from "@starlingdb/core";
 import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 
@@ -19,7 +19,10 @@ const scratch = await openInMemory<{ todos: Todo }>("laptop");
 // The sync returns the records it changed here: update what the user sees.
 // `same` is false if either copy was written to meanwhile: sync again to send the rest.
 const { changed, same } = await db.sync(async (request) => {
-  const response = await fetch("https://example.com/sync", { method: "POST", body: JSON.stringify(request) });
+  const response = await fetch("https://example.com/sync", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
   if (!response.ok) throw new Error(`sync failed: ${response.status}`);
   return response.json();
 });

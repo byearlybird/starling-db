@@ -9,7 +9,10 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
  * returns the bytes it must now hold. Throws at the first step where the file and the model differ.
  * The same `seed` gives the same steps.
  */
-export function checkFile(file: SyncFile, { steps, span, seed = 1 }: { steps: number; span: number; seed?: number }): Uint8Array {
+export function checkFile(
+  file: SyncFile,
+  { steps, span, seed = 1 }: { steps: number; span: number; seed?: number },
+): Uint8Array {
   const upTo = (limit: number) => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return Math.floor((seed / 2 ** 32) * limit);
@@ -45,6 +48,10 @@ export function checkFile(file: SyncFile, { steps, span, seed = 1 }: { steps: nu
     expect(file.getSize() === model.length, step, "size");
   }
   const whole = new Uint8Array(model.length + 1);
-  expect(file.read(whole, { at: 0 }) === model.length && same(whole.subarray(0, model.length), model), steps, "whole");
+  expect(
+    file.read(whole, { at: 0 }) === model.length && same(whole.subarray(0, model.length), model),
+    steps,
+    "whole",
+  );
   return model;
 }

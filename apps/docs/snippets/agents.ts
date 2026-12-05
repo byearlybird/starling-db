@@ -1,4 +1,4 @@
-// The Parallel agents page shows the regions. Type-checked by `bun run --filter docs check`.
+// The Parallel agents page shows the regions. Type-checked by `pnpm --filter docs check`.
 import { open, openInMemory } from "@starlingdb/core";
 import type { SharedDb } from "@starlingdb/core";
 
@@ -39,5 +39,8 @@ await copy.close(); // A copy you do not merge changes nothing.
 
 // #region notes
 // Many agents can add notes about one contact, because each note is a record of its own.
-await copy.insert("notes", crypto.randomUUID(), { contact: "a3f9c1", text: "title is from her signature" });
+await copy.insert("notes", crypto.randomUUID(), {
+  contact: "a3f9c1",
+  text: "title is from her signature",
+});
 // #endregion

@@ -2,6 +2,7 @@ target
 node_modules
 dist
 .astro
-.claude
+.claude/*
+!.claude/settings.json
 .DS_Store
 .wrangler

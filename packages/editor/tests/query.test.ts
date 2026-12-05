@@ -1,23 +1,39 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vite-plus/test";
 import { foldLabel, pageLabel, parseQuery } from "../src/query";
 
 test("an empty query bar asks for every record in ID order", () => {
-  expect(parseQuery({ filter: "  ", sortField: "", direction: "asc" })).toEqual({ kind: "ok", query: {} });
+  expect(parseQuery({ filter: "  ", sortField: "", direction: "asc" })).toEqual({
+    kind: "ok",
+    query: {},
+  });
 });
 
 test("the filter is the API's where, and the sort its orderBy", () => {
-  expect(parseQuery({ filter: '[{ "done": false }, { "due": { "lt": "2026-12-01" } }]', sortField: " due ", direction: "desc" })).toEqual({
+  expect(
+    parseQuery({
+      filter: '[{ "done": false }, { "due": { "lt": "2026-12-01" } }]',
+      sortField: " due ",
+      direction: "desc",
+    }),
+  ).toEqual({
     kind: "ok",
-    query: { where: [{ done: false }, { due: { lt: "2026-12-01" } }], orderBy: { field: "due", direction: "desc" } },
+    query: {
+      where: [{ done: false }, { due: { lt: "2026-12-01" } }],
+      orderBy: { field: "due", direction: "desc" },
+    },
   });
 });
 
 test("a filter that is not JSON, or not an object, is refused with a reason", () => {
   const notJson = parseQuery({ filter: "{ done: false }", sortField: "", direction: "asc" });
-  expect(notJson.kind === "error" && notJson.message.startsWith("The filter is not JSON")).toBe(true);
+  expect(notJson.kind === "error" && notJson.message.startsWith("The filter is not JSON")).toBe(
+    true,
+  );
   for (const filter of ["false", "null", '"done"']) {
     const parsed = parseQuery({ filter, sortField: "", direction: "asc" });
-    expect(parsed.kind === "error" && parsed.message.startsWith("The filter must be an object")).toBe(true);
+    expect(
+      parsed.kind === "error" && parsed.message.startsWith("The filter must be an object"),
+    ).toBe(true);
   }
 });
 

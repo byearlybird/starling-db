@@ -4,6 +4,10 @@
   "private": true,
   "description": "An editor for a StarlingDB database, mounted in a page",
   "license": "MPL-2.0",
+  "files": [
+    "dist",
+    "editor.css"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -12,19 +16,17 @@
     },
     "./editor.css": "./editor.css"
   },
-  "files": ["dist", "editor.css"],
   "scripts": {
-    "build": "bun --bun tsdown",
+    "build": "vp pack -F editor",
     "check": "tsc",
-    "test": "bun test"
-  },
-  "peerDependencies": {
-    "@starlingdb/core": "workspace:*"
+    "test": "vp test --root ../.. --project editor"
   },
   "devDependencies": {
     "@starlingdb/core": "workspace:*",
-    "@types/bun": "latest",
-    "tsdown": "^0.23",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@starlingdb/core": "workspace:*"
   }
 }

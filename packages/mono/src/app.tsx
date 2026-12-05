@@ -30,7 +30,10 @@ export function Page({
           )}
           {typeof title === "string" ? <h1 className="app-title">{title}</h1> : title}
         </div>
-        <SyncStatus state={status} detail={status === "offline" ? "Saved on this device" : undefined} />
+        <SyncStatus
+          state={status}
+          detail={status === "offline" ? "Saved on this device" : undefined}
+        />
       </header>
       {children}
     </main>
@@ -38,7 +41,17 @@ export function Page({
 }
 
 /** Text to change in place: saved when it loses focus or on Enter, if it changed. */
-export function EditableText({ value, label, className, onRename }: { value: string; label: string; className: string; onRename: (value: string) => void }) {
+export function EditableText({
+  value,
+  label,
+  className,
+  onRename,
+}: {
+  value: string;
+  label: string;
+  className: string;
+  onRename: (value: string) => void;
+}) {
   return (
     // Keyed by the value, so a value that changes on another device replaces what is shown.
     <input
@@ -55,7 +68,17 @@ export function EditableText({ value, label, className, onRename }: { value: str
   );
 }
 
-export function NameForm({ eyebrow, status, hint, onSave }: { eyebrow: string; status: SyncState; hint: string; onSave: (name: string) => void }) {
+export function NameForm({
+  eyebrow,
+  status,
+  hint,
+  onSave,
+}: {
+  eyebrow: string;
+  status: SyncState;
+  hint: string;
+  onSave: (name: string) => void;
+}) {
   const [name, setName] = useState("");
   function save(event: FormEvent) {
     event.preventDefault();
@@ -64,7 +87,13 @@ export function NameForm({ eyebrow, status, hint, onSave }: { eyebrow: string; s
   return (
     <Page eyebrow={eyebrow} title="Welcome" status={status}>
       <form className="app-panel" onSubmit={save}>
-        <TextField label="Your name" hint={hint} value={name} onChange={(event) => setName(event.target.value)} autoFocus />
+        <TextField
+          label="Your name"
+          hint={hint}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoFocus
+        />
         <div className="app-actions">
           <Button variant="primary" type="submit">
             Save name
@@ -76,7 +105,15 @@ export function NameForm({ eyebrow, status, hint, onSave }: { eyebrow: string; s
 }
 
 /** One text field and its button, cleared after each submit. */
-export function AddForm({ placeholder, action, onAdd }: { placeholder: string; action: string; onAdd: (text: string) => void }) {
+export function AddForm({
+  placeholder,
+  action,
+  onAdd,
+}: {
+  placeholder: string;
+  action: string;
+  onAdd: (text: string) => void;
+}) {
   const [text, setText] = useState("");
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -86,7 +123,13 @@ export function AddForm({ placeholder, action, onAdd }: { placeholder: string; a
   }
   return (
     <form className="app-add" onSubmit={submit}>
-      <input className="st-input" value={text} onChange={(event) => setText(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      <input
+        className="st-input"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+      />
       <Button variant="primary" type="submit">
         {action}
       </Button>
@@ -113,8 +156,17 @@ export function TaskList({
     <ul className="app-list">
       {tasks.map((task) => (
         <li key={task.id} className={task.values.done ? "app-done" : undefined}>
-          <Checkbox checked={task.values.done} onChange={(event) => onDone(task.id, event.target.checked)} aria-label="Done" />
-          <EditableText className="app-list-title" value={task.values.title} label="Title" onRename={(title) => onRename(task.id, title)} />
+          <Checkbox
+            checked={task.values.done}
+            onChange={(event) => onDone(task.id, event.target.checked)}
+            aria-label="Done"
+          />
+          <EditableText
+            className="app-list-title"
+            value={task.values.title}
+            label="Title"
+            onRename={(title) => onRename(task.id, title)}
+          />
           <Button variant="ghost" size="sm" onClick={() => onDelete(task)} aria-label="Delete task">
             ×
           </Button>
@@ -125,7 +177,15 @@ export function TaskList({
 }
 
 /** Things to open, by name, or `empty` when there are none. */
-export function OpenList({ items, empty, onOpen }: { items: { id: string; name: string }[]; empty: string; onOpen: (id: string) => void }) {
+export function OpenList({
+  items,
+  empty,
+  onOpen,
+}: {
+  items: { id: string; name: string }[];
+  empty: string;
+  onOpen: (id: string) => void;
+}) {
   if (items.length === 0) return <p className="app-empty">{empty}</p>;
   return (
     <ul className="app-list">
@@ -149,7 +209,15 @@ export function Panel({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-export function ShareLink({ link, intro, warning }: { link: string; intro: string; warning: string }) {
+export function ShareLink({
+  link,
+  intro,
+  warning,
+}: {
+  link: string;
+  intro: string;
+  warning: string;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="app-share">

@@ -19,8 +19,15 @@ export type ContactRow = { id: string } & (
 );
 export type CopyState = { records: number; root: string | undefined };
 export type MainState = CopyState & { contacts: ContactRow[]; notes: number };
-export type DemoState = { main: MainState; agents: CopyState[]; merges: { agent: number; changed: number; root: string | undefined }[] };
-export type DemoReply = { id: number } & ({ kind: "state"; state: DemoState } | { kind: "failed"; message: string });
+export type DemoState = {
+  main: MainState;
+  agents: CopyState[];
+  merges: { agent: number; changed: number; root: string | undefined }[];
+};
+export type DemoReply = { id: number } & (
+  | { kind: "state"; state: DemoState }
+  | { kind: "failed"; message: string }
+);
 
 type Db = SharedDb<Crm>;
 type Open = { main: Db; agents: Db[] };
@@ -40,7 +47,9 @@ function copies(bytes: Uint8Array): Promise<Db[]> {
 async function start(): Promise<Open> {
   await close(open);
   const main = await openInMemory<Crm>("main");
-  await main.write(SEED.map(({ id, values }) => ({ op: "insert", collection: "contacts", id, values })));
+  await main.write(
+    SEED.map(({ id, values }) => ({ op: "insert", collection: "contacts", id, values })),
+  );
   return { main, agents: await copies(await main.toBytes()) };
 }
 
@@ -48,12 +57,17 @@ async function restore(saved: NonNullable<typeof finished>): Promise<Open> {
   await close(open);
   return {
     main: await openInMemory<Crm>("main", saved.main),
-    agents: await Promise.all(AGENTS.map((agent, index) => openInMemory<Crm>(agent.device, saved.agents[index]))),
+    agents: await Promise.all(
+      AGENTS.map((agent, index) => openInMemory<Crm>(agent.device, saved.agents[index])),
+    ),
   };
 }
 
 async function copyState(db: Db): Promise<CopyState> {
-  return { records: (await db.count("contacts")) + (await db.count("notes")), root: await db.root() };
+  return {
+    records: (await db.count("contacts")) + (await db.count("notes")),
+    root: await db.root(),
+  };
 }
 
 async function mainState(db: Db): Promise<MainState> {
@@ -81,7 +95,8 @@ async function handle(request: DemoRequest): Promise<DemoState> {
     case "write": {
       const step = AGENTS[request.agent].steps[request.step];
       const db = open.agents[request.agent];
-      if (step.kind === "insert" && step.collection === "contacts") await db.insert("contacts", step.id, step.values);
+      if (step.kind === "insert" && step.collection === "contacts")
+        await db.insert("contacts", step.id, step.values);
       else if (step.kind === "insert") await db.insert("notes", step.id, step.values);
       else if (step.kind === "update") await db.update(step.collection, step.id, step.values);
       else if (step.kind === "delete") await db.delete(step.collection, step.id);
@@ -105,7 +120,11 @@ async function handle(request: DemoRequest): Promise<DemoState> {
       for (const copy of open.agents) await open.main.sync((sent) => copy.answerSync(sent));
       break;
   }
-  return { main: await mainState(open.main), agents: await Promise.all(open.agents.map(copyState)), merges };
+  return {
+    main: await mainState(open.main),
+    agents: await Promise.all(open.agents.map(copyState)),
+    merges,
+  };
 }
 
 // One request at a time, so each reply shows the five databases as that request left them.
@@ -116,7 +135,11 @@ onmessage = (event: MessageEvent<{ id: number; request: DemoRequest }>) => {
     .then(() => handle(request))
     .then(
       (state): DemoReply => ({ id, kind: "state", state }),
-      (error: unknown): DemoReply => ({ id, kind: "failed", message: error instanceof Error ? error.message : String(error) }),
+      (error: unknown): DemoReply => ({
+        id,
+        kind: "failed",
+        message: error instanceof Error ? error.message : String(error),
+      }),
     )
     .then((reply) => postMessage(reply));
 };

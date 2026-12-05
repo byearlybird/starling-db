@@ -3,17 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bunx --bun astro dev",
-    "build": "bunx --bun astro build",
-    "preview": "bunx --bun astro preview",
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
     "check": "tsc -p snippets"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.13",
-    "satteri": "^0.10.3",
     "@starlingdb/core": "workspace:*",
-    "@starlingdb/editor": "workspace:*"
+    "@starlingdb/editor": "workspace:*",
+    "astro": "^7.4.13",
+    "satteri": "^0.10.3"
   },
   "devDependencies": {
     "typescript": "^5"

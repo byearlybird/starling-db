@@ -48,7 +48,9 @@ export class Project extends SyncedObject<Env> {
     const person = request.headers.get("X-Person")!;
     if (!this.isMember(person)) return new Response("not a member", { status: 403 });
     // The socket is tagged with the person, so `remove` can close theirs.
-    return request.headers.get("Upgrade") === "websocket" ? this.accept(person) : super.fetch(request);
+    return request.headers.get("Upgrade") === "websocket"
+      ? this.accept(person)
+      : super.fetch(request);
   }
 
   invite(person: string): string | undefined {
@@ -66,7 +68,8 @@ export class Project extends SyncedObject<Env> {
     delete invites[code];
     this.ctx.storage.kv.put("invites", invites);
     if (!expires || expires < Date.now()) return false;
-    if (!this.isMember(person)) this.ctx.storage.kv.put("members", [...this.members(), { person, name, owner: false }]);
+    if (!this.isMember(person))
+      this.ctx.storage.kv.put("members", [...this.members(), { person, name, owner: false }]);
     return true;
   }
 
@@ -76,7 +79,10 @@ export class Project extends SyncedObject<Env> {
     const remover = members.find((member) => member.person === by);
     const removed = members.find((member) => member.person === person);
     if (!remover || !removed || removed.owner || !(remover.owner || by === person)) return false;
-    this.ctx.storage.kv.put("members", members.filter((member) => member !== removed));
+    this.ctx.storage.kv.put(
+      "members",
+      members.filter((member) => member !== removed),
+    );
     for (const socket of this.ctx.getWebSockets(person)) socket.close(1000, "removed");
     return true;
   }
@@ -95,7 +101,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Sockets cannot send headers from a browser, so the key comes in the query there.
-    const key = url.searchParams.get("key") ?? request.headers.get("Authorization")?.replace(/^Bearer /, "");
+    const key =
+      url.searchParams.get("key") ?? request.headers.get("Authorization")?.replace(/^Bearer /, "");
     if (!key || !KEY.test(key)) return new Response("no key", { status: 401 });
     const person = await personOf(key);
     const home = (who: string) => env.HOMES.get(env.HOMES.idFromName(who));
@@ -104,7 +111,8 @@ export default {
     const route = `${request.method} ${url.pathname}`;
     let match: RegExpMatchArray | null;
 
-    if (route === "POST /api/home/sync" || (route === "GET /api/home/live" && isSocket)) return home(person).fetch(request);
+    if (route === "POST /api/home/sync" || (route === "GET /api/home/live" && isSocket))
+      return home(person).fetch(request);
 
     if (route === "POST /api/projects") {
       const { name, ownerName } = await request.json<{ name: string; ownerName: string }>();
@@ -133,7 +141,8 @@ export default {
       }
       if (action === "join" && request.method === "POST") {
         const { code, name } = await request.json<{ code: string; name: string }>();
-        if (!(await stub.join(code, person, name))) return new Response("that invite was used or has expired", { status: 410 });
+        if (!(await stub.join(code, person, name)))
+          return new Response("that invite was used or has expired", { status: 410 });
         await home(person).setMembership(id, true);
         return Response.json({ id });
       }

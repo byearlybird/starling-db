@@ -55,7 +55,11 @@ export function host(port: Port, databases: Record<string, DatabaseClass>, stora
       post({ type: "result", id: data.id, value: await database.handle(data) });
       if (data.type === "close") opened.delete(data.handle);
     } catch (error) {
-      post({ type: "error", id: data.id, message: error instanceof Error ? error.message : String(error) });
+      post({
+        type: "error",
+        id: data.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   };
 }
@@ -110,12 +114,19 @@ class Opened {
     if (message.type === "close") return this.close(message.destroy);
     const db = await this.db;
     const kind = this.kind!;
-    if (!this.methods.includes(message.name)) throw new Error(`"${message.name}" is not a method of "${this.options.database}"`);
+    if (!this.methods.includes(message.name))
+      throw new Error(`"${message.name}" is not a method of "${this.options.database}"`);
     let wrote = false;
     const result = await db.transaction((tx) => {
-      const instance = new kind(noting(tx, () => (wrote = true))) as unknown as Record<string, (...args: unknown[]) => unknown>;
+      const instance = new kind(noting(tx, () => (wrote = true))) as unknown as Record<
+        string,
+        (...args: unknown[]) => unknown
+      >;
       const result = instance[message.name](...message.args);
-      if (result instanceof Promise) throw new Error(`${message.name} is async: a database's methods run in a transaction, which is synchronous`);
+      if (result instanceof Promise)
+        throw new Error(
+          `${message.name} is async: a database's methods run in a transaction, which is synchronous`,
+        );
       return result;
     });
     if (wrote) {

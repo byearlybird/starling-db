@@ -29,13 +29,19 @@ const DELETED_SHOWN = 100;
 const FILE_DEVICE = "editor";
 
 /** What Verify last found, for the database being looked at. */
-type Check = { kind: "unchecked" } | { kind: "checking" } | { kind: "verified" } | { kind: "damaged"; message: string };
+type Check =
+  | { kind: "unchecked" }
+  | { kind: "checking" }
+  | { kind: "verified" }
+  | { kind: "damaged"; message: string };
 
 /**
  * The database being looked at: the one `mount` was given, or one opened from a file, which the
  * editor closes, and whose changes are lost unless it is downloaded.
  */
-type Source = { kind: "given"; db: SharedDb; name: string } | { kind: "file"; db: SharedDb; name: string; unsaved: boolean };
+type Source =
+  | { kind: "given"; db: SharedDb; name: string }
+  | { kind: "file"; db: SharedDb; name: string; unsaved: boolean };
 
 /**
  * What is being looked at. The query is the one last run, not what the bar holds while typing: a
@@ -71,7 +77,10 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     try {
       const sidebar = held?.sidebar ?? (await readSidebar(db));
       const collection = next.collection ?? sidebar.collections[0]?.name;
-      const page = collection === undefined ? { docs: [], total: 0, deletedIds: [] } : await readPage(db, collection, next, held);
+      const page =
+        collection === undefined
+          ? { docs: [], total: 0, deletedIds: [] }
+          : await readPage(db, collection, next, held);
       if (read !== reads) return;
       view = { ...next, collection };
       shown = { view, sidebar, page };
@@ -91,7 +100,12 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
 
   function showCheck(check: Check): void {
     const status = find(element, "[data-check]");
-    status.className = check.kind === "damaged" ? "st-sync st-sync-error" : check.kind === "verified" ? "st-sync" : "st-sync st-sync-offline";
+    status.className =
+      check.kind === "damaged"
+        ? "st-sync st-sync-error"
+        : check.kind === "verified"
+          ? "st-sync"
+          : "st-sync st-sync-offline";
     find(status, "[data-check-text]").textContent = {
       unchecked: "Not verified",
       checking: "Verifying",
@@ -124,7 +138,11 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   }
 
   async function openFile(file: File): Promise<void> {
-    if (source.kind === "file" && source.unsaved && !confirm(`Your changes to ${source.name} have not been downloaded. Open ${file.name} anyway?`)) {
+    if (
+      source.kind === "file" &&
+      source.unsaved &&
+      !confirm(`Your changes to ${source.name} have not been downloaded. Open ${file.name} anyway?`)
+    ) {
       return;
     }
     let opened: SharedDb;
@@ -208,7 +226,10 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     try {
       // Read again, as the card shows what was there when the page was read.
       const state = await source.db.state(collection, id);
-      if (state.kind !== "live") return showError(`${id} has been deleted since this page was read. Refresh to see it gone.`);
+      if (state.kind !== "live")
+        return showError(
+          `${id} has been deleted since this page was read. Refresh to see it gone.`,
+        );
       showEditForm(item, state.values, (await source.db.stamps(collection, id)) ?? {});
     } catch (failure) {
       showError(messageOf(failure));
@@ -227,9 +248,14 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
 
   async function insert(form: HTMLFormElement): Promise<void> {
     const fields = new FormData(form);
-    const parsed = parseRecord(String(fields.get("collection")), String(fields.get("id")), String(fields.get("values")));
+    const parsed = parseRecord(
+      String(fields.get("collection")),
+      String(fields.get("id")),
+      String(fields.get("values")),
+    );
     if (parsed.kind === "error") return showFormError(form, parsed.message);
-    if (!(await write(form, (db) => db.insert(parsed.collection, parsed.id, parsed.values)))) return;
+    if (!(await write(form, (db) => db.insert(parsed.collection, parsed.id, parsed.values))))
+      return;
     if (parsed.collection === view.collection) return show(view);
     queryForm.reset();
     await show({ collection: parsed.collection, query: {}, offset: 0 });
@@ -245,7 +271,11 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     event.preventDefault();
     const fields = new FormData(queryForm);
     const direction: Direction = fields.get("direction") === "desc" ? "desc" : "asc";
-    const parsed = parseQuery({ filter: String(fields.get("filter")), sortField: String(fields.get("sortField")), direction });
+    const parsed = parseQuery({
+      filter: String(fields.get("filter")),
+      sortField: String(fields.get("sortField")),
+      direction,
+    });
     if (parsed.kind === "error") return showError(parsed.message);
     void show({ ...view, query: parsed.query, offset: 0 });
   });
@@ -289,14 +319,21 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
         queryForm.reset();
         return void show({ ...view, query: {}, offset: 0 });
       case "page":
-        return void show({ ...view, offset: Math.max(0, view.offset + Number(button.dataset.step) * PAGE_SIZE) });
+        return void show({
+          ...view,
+          offset: Math.max(0, view.offset + Number(button.dataset.step) * PAGE_SIZE),
+        });
       case "refresh":
         // Another tab may have written to the file since. One opened from disk is this page's alone.
         if (source.kind === "given") outdate();
         shown = undefined;
         return void show(view);
       case "add-record":
-        return addRecordForm(find(element, "[data-docs]"), view.collection ?? "", crypto.randomUUID());
+        return addRecordForm(
+          find(element, "[data-docs]"),
+          view.collection ?? "",
+          crypto.randomUUID(),
+        );
       case "add-field": {
         const form = button.closest("form");
         if (form) addFieldRow(form);
@@ -327,20 +364,29 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
 
 async function readSidebar(db: SharedDb): Promise<Sidebar> {
   const collections = [];
-  for (const name of await db.collections()) collections.push({ name, count: await db.count(name) });
+  for (const name of await db.collections())
+    collections.push({ name, count: await db.count(name) });
   return { collections, sizeBytes: await db.sizeBytes(), root: await db.root() };
 }
 
 /** The page `view` asks for. What `held` already has for the same collection, search or page is kept, not read. */
-async function readPage(db: SharedDb, collection: string, view: View, held: Shown | undefined): Promise<Page> {
+async function readPage(
+  db: SharedDb,
+  collection: string,
+  view: View,
+  held: Shown | undefined,
+): Promise<Page> {
   const sameCollection = held?.view.collection === collection ? held : undefined;
   const sameSearch = sameCollection?.view.query === view.query ? sameCollection : undefined;
   const samePage = sameSearch?.view.offset === view.offset ? sameSearch : undefined;
   return {
-    docs: samePage?.page.docs ?? (await db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE })),
+    docs:
+      samePage?.page.docs ??
+      (await db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE })),
     // The same query as for the records, as `orderBy` leaves out records without the field.
     total: sameSearch?.page.total ?? (await db.count(collection, view.query)),
-    deletedIds: sameCollection?.page.deletedIds ?? (await db.deletedIds(collection, DELETED_SHOWN + 1)),
+    deletedIds:
+      sameCollection?.page.deletedIds ?? (await db.deletedIds(collection, DELETED_SHOWN + 1)),
   };
 }
 

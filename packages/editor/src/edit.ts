@@ -28,13 +28,17 @@ export function parseEdit(fields: FieldText[]): ParsedEdit {
     const parsed = parseJson(name, field.text);
     if (parsed.kind === "error") return parsed;
     // Compared as values, so that retyping the spaces of a value is not a change to it.
-    const unchanged = field.filledWith !== undefined && JSON.stringify(JSON.parse(field.filledWith)) === JSON.stringify(parsed.value);
+    const unchanged =
+      field.filledWith !== undefined &&
+      JSON.stringify(JSON.parse(field.filledWith)) === JSON.stringify(parsed.value);
     if (!unchanged) changed[name] = parsed.value;
   }
   return { kind: "ok", changed };
 }
 
-export type ParsedRecord = { kind: "ok"; collection: string; id: string; values: Values } | { kind: "error"; message: string };
+export type ParsedRecord =
+  | { kind: "ok"; collection: string; id: string; values: Values }
+  | { kind: "error"; message: string };
 
 export function parseRecord(collection: string, id: string, valuesText: string): ParsedRecord {
   if (collection.trim() === "") return { kind: "error", message: "The record needs a collection." };
@@ -43,13 +47,22 @@ export function parseRecord(collection: string, id: string, valuesText: string):
   if (parsed.kind === "error") return parsed;
   const values = parsed.value;
   if (typeof values !== "object" || values === null || Array.isArray(values)) {
-    return { kind: "error", message: 'The record must be an object, such as { "title": "Buy milk" }.' };
+    return {
+      kind: "error",
+      message: 'The record must be an object, such as { "title": "Buy milk" }.',
+    };
   }
   return { kind: "ok", collection: collection.trim(), id: id.trim(), values };
 }
 
-export function mergeReport(name: string, changed: { collection: string; id: string }[], same: boolean): string {
-  const after = same ? "The two now hold the same records." : "This database also holds changes the copy lacks.";
+export function mergeReport(
+  name: string,
+  changed: { collection: string; id: string }[],
+  same: boolean,
+): string {
+  const after = same
+    ? "The two now hold the same records."
+    : "This database also holds changes the copy lacks.";
   if (changed.length === 0) return `Merged ${name}: it held nothing new. ${after}`;
   const shown = changed.slice(0, 5).map(({ collection, id }) => `${collection}/${id}`);
   const more = changed.length > shown.length ? `, and ${changed.length - shown.length} more` : "";
@@ -62,7 +75,10 @@ export function valueText(value: Json): string {
   return holdsMore ? JSON.stringify(value, null, 2) : JSON.stringify(value);
 }
 
-function parseJson(name: string, text: string): { kind: "ok"; value: Json } | { kind: "error"; message: string } {
+function parseJson(
+  name: string,
+  text: string,
+): { kind: "ok"; value: Json } | { kind: "error"; message: string } {
   try {
     return { kind: "ok", value: JSON.parse(text) as Json };
   } catch {

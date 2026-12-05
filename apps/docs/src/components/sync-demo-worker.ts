@@ -43,14 +43,18 @@ async function seed(laptop: Db): Promise<void> {
 }
 
 async function deviceState(db: Db): Promise<DeviceState> {
-  return { todos: await db.query("todos", { orderBy: { field: "createdAtMs" } }), root: await db.root() };
+  return {
+    todos: await db.query("todos", { orderBy: { field: "createdAtMs" } }),
+    root: await db.root(),
+  };
 }
 
 async function handle(request: DemoRequest): Promise<DemoReply> {
   const dbs = await opened;
   switch (request.kind) {
     case "load": {
-      const empty = (await dbs.laptop.root()) === undefined && (await dbs.phone.root()) === undefined;
+      const empty =
+        (await dbs.laptop.root()) === undefined && (await dbs.phone.root()) === undefined;
       if (empty) await seed(dbs.laptop);
       break;
     }
@@ -87,6 +91,9 @@ let last: Promise<void> = Promise.resolve();
 onmessage = (event: MessageEvent<DemoRequest>) => {
   last = last
     .then(() => handle(event.data))
-    .catch((error: unknown): DemoReply => ({ kind: "failed", message: error instanceof Error ? error.message : String(error) }))
+    .catch((error: unknown): DemoReply => ({
+      kind: "failed",
+      message: error instanceof Error ? error.message : String(error),
+    }))
     .then((reply) => postMessage(reply));
 };

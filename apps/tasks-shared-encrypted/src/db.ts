@@ -3,7 +3,10 @@ import { Database } from "@starlingdb/worker";
 export type Task = { title: string; done: boolean; createdAt: number };
 type Member = { name: string; left: boolean };
 
-export class Home extends Database<{ projects: { secret: string; member: boolean }; profile: { name: string } }> {
+export class Home extends Database<{
+  projects: { secret: string; member: boolean };
+  profile: { name: string };
+}> {
   name() {
     return this.tx.get("profile", "me")?.name;
   }
@@ -74,13 +77,18 @@ export class Project extends Database<{ info: { name: string }; tasks: Task; mem
   }
 
   everything(): Everything {
-    return { info: this.tx.get("info", "project")!, tasks: this.tx.query("tasks"), members: this.tx.query("members") };
+    return {
+      info: this.tx.get("info", "project")!,
+      tasks: this.tx.query("tasks"),
+      members: this.tx.query("members"),
+    };
   }
 
   copyFrom(from: Everything, removed: string[]) {
     this.tx.insert("info", "project", from.info);
     for (const { id, values } of from.tasks) this.tx.insert("tasks", id, values);
-    for (const { id, values } of from.members) if (!removed.includes(id) && !values.left) this.tx.insert("members", id, values);
+    for (const { id, values } of from.members)
+      if (!removed.includes(id) && !values.left) this.tx.insert("members", id, values);
   }
 }
 

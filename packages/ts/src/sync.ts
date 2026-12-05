@@ -31,7 +31,8 @@ export async function askSync<D extends Db<any>>(
       for (;;) {
         const reply = await exchange(request);
         const { changed, next } = await call((db) => db.finishSync(session, reply));
-        for (const record of changed) all.set(JSON.stringify([record.collection, record.id]), record);
+        for (const record of changed)
+          all.set(JSON.stringify([record.collection, record.id]), record);
         if (next === "same") return { changed: [...all.values()], same: true };
         if (next === "differ") break; // a copy was written to meanwhile: compare again
         request = next;

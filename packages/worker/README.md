@@ -54,9 +54,9 @@ export const client = createClient(databases, {
 });
 const db = client.open("tasks");
 
-await db.add("Buy milk");           // (title: string) => Promise<void>
-const all = await db.all();          // Found<Task>[]
-db.onChange(() => render());         // after a write here or in another tab, or a sync
+await db.add("Buy milk"); // (title: string) => Promise<void>
+const all = await db.all(); // Found<Task>[]
+db.onChange(() => render()); // after a write here or in another tab, or a sync
 ```
 
 `new Worker(new URL(..., import.meta.url))` is the form bundlers (Vite, webpack, Parcel) find a
@@ -100,13 +100,13 @@ client.remove("project", id);
 
 An opener takes one argument at most: several values go in an object. Its options:
 
-| Option | |
-| --- | --- |
-| `file` | The file's name in this origin's OPFS, without an extension. |
-| `secret` | 32 bytes. Seals every record before it syncs, as `sealed` does. It keeps a second file, `<file>.sealed`. |
-| `sync.url` | Each request of a sync is POSTed here; the server answers with `answerSync`. |
-| `sync.live` | A WebSocket on which the server says "changed". The library syncs when it opens and on every message, and reconnects when it drops. |
-| `sync.headers` | Sent with every sync request, e.g. `Authorization`. |
+| Option         |                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `file`         | The file's name in this origin's OPFS, without an extension.                                                                        |
+| `secret`       | 32 bytes. Seals every record before it syncs, as `sealed` does. It keeps a second file, `<file>.sealed`.                            |
+| `sync.url`     | Each request of a sync is POSTed here; the server answers with `answerSync`.                                                        |
+| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when it opens and on every message, and reconnects when it drops. |
+| `sync.headers` | Sent with every sync request, e.g. `Authorization`.                                                                                 |
 
 On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`: it
 answers `url`, and is the socket at `live`.
@@ -133,6 +133,7 @@ random ID kept in `localStorage`.
 - `db.sync()` syncs now. It resolves once the database is in step, and rejects if it can't be.
 
 ## What's left to the app
+
 - When a database opens, closes or is deleted: `client.remove` deletes one, and `db.destroy()` one
   you have open.
 - Calls to its own server that aren't syncs, such as invites.
@@ -148,7 +149,10 @@ the worker's half in the same process, on databases in memory. It needs no worke
 ```ts
 import { createClientInMemory } from "@starlingdb/worker/memory";
 
-const client = createClientInMemory({ tasks: Tasks }, { open: { tasks: () => ({ file: "tasks" }) } });
+const client = createClientInMemory(
+  { tasks: Tasks },
+  { open: { tasks: () => ({ file: "tasks" }) } },
+);
 const db = client.open("tasks");
 await db.add("Buy milk");
 ```
@@ -156,7 +160,7 @@ await db.add("Buy milk");
 ## Tests
 
 ```bash
-bun run --filter @starlingdb/worker test
+pnpm --filter @starlingdb/worker test
 ```
 
 The tests run the page's and the worker's halves in one process, joined by a `MessageChannel`, on

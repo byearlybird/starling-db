@@ -66,39 +66,68 @@ export function shell(): HTMLElement {
   return root;
 }
 
-export function showSidebar(sidebar: HTMLElement, data: Sidebar, selected: string | undefined): void {
+export function showSidebar(
+  sidebar: HTMLElement,
+  data: Sidebar,
+  selected: string | undefined,
+): void {
   const collections = data.collections.map(({ name, count }) => {
-    const button = action("collection", "sde-item", [el("span", {}, [name]), el("span", {}, [count.toLocaleString()])]);
+    const button = action("collection", "sde-item", [
+      el("span", {}, [name]),
+      el("span", {}, [count.toLocaleString()]),
+    ]);
     button.dataset.collection = name;
     if (name === selected) button.setAttribute("aria-current", "true");
     return el("li", {}, [button]);
   });
   sidebar.replaceChildren(
     el("h2", { className: "sde-label" }, ["Collections"]),
-    el("ul", {}, collections.length > 0 ? collections : [el("li", { className: "sde-none" }, ["None yet"])]),
+    el(
+      "ul",
+      {},
+      collections.length > 0 ? collections : [el("li", { className: "sde-none" }, ["None yet"])],
+    ),
     el("h2", { className: "sde-label" }, ["File"]),
     el("ul", {}, [
-      el("li", { className: "sde-item" }, [el("span", {}, ["Size"]), el("span", {}, [formatBytes(data.sizeBytes)])]),
-      el("li", { className: "sde-item" }, [el("span", {}, ["Root"]), el("code", { title: data.root ?? "" }, [data.root?.slice(0, 12) ?? "none"])]),
+      el("li", { className: "sde-item" }, [
+        el("span", {}, ["Size"]),
+        el("span", {}, [formatBytes(data.sizeBytes)]),
+      ]),
+      el("li", { className: "sde-item" }, [
+        el("span", {}, ["Root"]),
+        el("code", { title: data.root ?? "" }, [data.root?.slice(0, 12) ?? "none"]),
+      ]),
     ]),
   );
 }
 
-export function showPage(element: HTMLElement, collection: string | undefined, page: Page, offset: number, deletedShown: number): void {
+export function showPage(
+  element: HTMLElement,
+  collection: string | undefined,
+  page: Page,
+  offset: number,
+  deletedShown: number,
+): void {
   find(element, "[data-title]").textContent = collection ?? "No collections";
   find(element, "[data-range]").textContent = pageLabel(offset, page.docs.length, page.total);
   find<HTMLButtonElement>(element, '[data-step="-1"]').disabled = offset === 0;
-  find<HTMLButtonElement>(element, '[data-step="1"]').disabled = offset + page.docs.length >= page.total;
+  find<HTMLButtonElement>(element, '[data-step="1"]').disabled =
+    offset + page.docs.length >= page.total;
   const docs = page.docs.map(card);
-  find(element, "[data-docs]").replaceChildren(...(docs.length > 0 ? docs : [el("li", { className: "sde-none" }, ["No records match."])]));
+  find(element, "[data-docs]").replaceChildren(
+    ...(docs.length > 0 ? docs : [el("li", { className: "sde-none" }, ["No records match."])]),
+  );
   showDeleted(element, page.deletedIds, deletedShown);
 }
 
 /** Kept, not rebuilt, so that it stays open across reads. Lists `shown` IDs at most. */
 function showDeleted(element: HTMLElement, ids: string[], shown: number): void {
   find(element, "[data-deleted]").hidden = ids.length === 0;
-  find(element, "[data-deleted-label]").textContent = ids.length > shown ? `Deleted (the first ${shown})` : `Deleted (${ids.length})`;
-  find(element, "[data-deleted-ids]").replaceChildren(...ids.slice(0, shown).map((id) => el("li", {}, [el("code", {}, [id])])));
+  find(element, "[data-deleted-label]").textContent =
+    ids.length > shown ? `Deleted (the first ${shown})` : `Deleted (${ids.length})`;
+  find(element, "[data-deleted-ids]").replaceChildren(
+    ...ids.slice(0, shown).map((id) => el("li", {}, [el("code", {}, [id])])),
+  );
 }
 
 function card({ id, values }: Doc): HTMLLIElement {
@@ -106,7 +135,10 @@ function card({ id, values }: Doc): HTMLLIElement {
     el("div", { className: "sde-id" }, [
       el("span", { className: "sde-label" }, ["ID"]),
       el("code", {}, [id]),
-      el("span", { className: "sde-actions" }, [action("edit", "st-btn st-btn-sm st-btn-ghost", ["Edit"]), action("delete", "st-btn st-btn-sm st-btn-ghost", ["Delete"])]),
+      el("span", { className: "sde-actions" }, [
+        action("edit", "st-btn st-btn-sm st-btn-ghost", ["Edit"]),
+        action("delete", "st-btn st-btn-sm st-btn-ghost", ["Delete"]),
+      ]),
     ]),
     fields(values),
   ]);
@@ -123,9 +155,17 @@ export function showDeleteConfirm(item: HTMLElement): void {
   );
 }
 
-export function showEditForm(item: HTMLElement, values: Untyped[string], stamps: { [field: string]: Stamp }): void {
+export function showEditForm(
+  item: HTMLElement,
+  values: Untyped[string],
+  stamps: { [field: string]: Stamp },
+): void {
   const rows = Object.entries(values).map(([name, value]) => {
-    const row = fieldRow(el("code", {}, [name]), textArea("value", valueText(value), `Value of ${name}`), stampLabel(stamps[name]));
+    const row = fieldRow(
+      el("code", {}, [name]),
+      textArea("value", valueText(value), `Value of ${name}`),
+      stampLabel(stamps[name]),
+    );
     row.dataset.name = name;
     return row;
   });
@@ -164,7 +204,10 @@ export function addRecordForm(list: HTMLElement, collection: string, id: string)
     labelled("ID", input("id", id, "ID")),
     labelled("Values", values),
     formError(),
-    el("div", { className: "sde-edit-actions" }, [action("cancel", "st-btn st-btn-sm", ["Cancel"]), submit("Insert record")]),
+    el("div", { className: "sde-edit-actions" }, [
+      action("cancel", "st-btn st-btn-sm", ["Cancel"]),
+      submit("Insert record"),
+    ]),
   ]);
   form.dataset.form = "add";
   list.prepend(el("li", { className: "sde-doc sde-doc-editing" }, [form]));
@@ -186,7 +229,12 @@ export function typedFields(form: HTMLElement): FieldText[] {
   return [...form.querySelectorAll<HTMLElement>(".sde-field-row")].map((row) => {
     const value = find<HTMLTextAreaElement>(row, "[name=value]");
     const name = row.dataset.name;
-    if (name === undefined) return { name: find<HTMLInputElement>(row, "[name=name]").value, text: value.value, filledWith: undefined };
+    if (name === undefined)
+      return {
+        name: find<HTMLInputElement>(row, "[name=name]").value,
+        text: value.value,
+        filledWith: undefined,
+      };
     return { name, text: value.value, filledWith: value.defaultValue };
   });
 }
@@ -194,7 +242,14 @@ export function typedFields(form: HTMLElement): FieldText[] {
 function stampLabel(stamp: Stamp | undefined): HTMLElement {
   if (!stamp) return el("span", { className: "sde-stamp" }, [""]);
   // A counter, not a time: stamps hold no clock.
-  return el("span", { className: "sde-stamp", title: `Last written by ${stamp.device}, at counter ${stamp.counter}` }, [`${stamp.device} #${stamp.counter}`]);
+  return el(
+    "span",
+    {
+      className: "sde-stamp",
+      title: `Last written by ${stamp.device}, at counter ${stamp.counter}`,
+    },
+    [`${stamp.device} #${stamp.counter}`],
+  );
 }
 
 function fieldRow(name: HTMLElement, value: HTMLElement, stamp: HTMLElement): HTMLElement {
@@ -202,7 +257,10 @@ function fieldRow(name: HTMLElement, value: HTMLElement, stamp: HTMLElement): HT
 }
 
 function labelled(text: string, control: HTMLElement): HTMLElement {
-  return el("label", { className: "sde-labelled" }, [el("span", { className: "sde-label" }, [text]), control]);
+  return el("label", { className: "sde-labelled" }, [
+    el("span", { className: "sde-label" }, [text]),
+    control,
+  ]);
 }
 
 function formError(): HTMLElement {
@@ -222,7 +280,12 @@ function input(name: string, value: string, label: string): HTMLInputElement {
 function textArea(name: string, value: string, label: string): HTMLTextAreaElement {
   const control = el("textarea", { className: "st-input sde-json" }, []);
   // Set as the default value, so the text the form was filled with can be told from what was typed.
-  Object.assign(control, { name, defaultValue: value, spellcheck: false, rows: Math.min(8, value.split("\n").length) });
+  Object.assign(control, {
+    name,
+    defaultValue: value,
+    spellcheck: false,
+    rows: Math.min(8, value.split("\n").length),
+  });
   control.setAttribute("aria-label", label);
   return control;
 }
@@ -242,14 +305,18 @@ function fields(value: Json[] | { [key: string]: Json }): HTMLElement {
   return el(
     "dl",
     { className: "sde-fields" },
-    Object.entries(value).map(([name, inner]) => el("div", {}, [el("dt", {}, [name]), el("dd", {}, [valueNode(inner)])])),
+    Object.entries(value).map(([name, inner]) =>
+      el("div", {}, [el("dt", {}, [name]), el("dd", {}, [valueNode(inner)])]),
+    ),
   );
 }
 
 function valueNode(value: Json): Node {
   // Empty ones too: there is nothing to unfold.
   if (value === null || typeof value !== "object" || Object.keys(value).length === 0) {
-    return el("span", { className: `sde-${value === null ? "null" : typeof value}` }, [JSON.stringify(value)]);
+    return el("span", { className: `sde-${value === null ? "null" : typeof value}` }, [
+      JSON.stringify(value),
+    ]);
   }
   return el("details", {}, [el("summary", {}, [foldLabel(value)]), fields(value)]);
 }

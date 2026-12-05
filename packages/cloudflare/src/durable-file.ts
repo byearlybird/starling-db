@@ -19,12 +19,19 @@ const PAGE_BYTES = 16 * 1024;
 /** The database's file in a Durable Object's storage, created empty if it is not there. */
 export function durableFile(storage: { sql: SqlStorage }): SyncFile {
   const { sql } = storage;
-  sql.exec("CREATE TABLE IF NOT EXISTS starling_pages (page INTEGER PRIMARY KEY, bytes BLOB NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS starling_pages (page INTEGER PRIMARY KEY, bytes BLOB NOT NULL)",
+  );
   sql.exec(
     "CREATE TABLE IF NOT EXISTS starling_file (id INTEGER PRIMARY KEY CHECK (id = 0), size_bytes INTEGER NOT NULL, page_bytes INTEGER NOT NULL)",
   );
-  sql.exec("INSERT OR IGNORE INTO starling_file (id, size_bytes, page_bytes) VALUES (0, 0, ?)", PAGE_BYTES);
-  const [stored] = sql.exec("SELECT size_bytes, page_bytes FROM starling_file WHERE id = 0").toArray();
+  sql.exec(
+    "INSERT OR IGNORE INTO starling_file (id, size_bytes, page_bytes) VALUES (0, 0, ?)",
+    PAGE_BYTES,
+  );
+  const [stored] = sql
+    .exec("SELECT size_bytes, page_bytes FROM starling_file WHERE id = 0")
+    .toArray();
   const pageBytes = Number(stored.page_bytes);
   // Only this object writes the file, so its size is read once.
   let sizeBytes = Number(stored.size_bytes);
@@ -36,7 +43,9 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
   }
 
   function load(first: number, last: number): Map<number, Uint8Array> {
-    const rows = sql.exec("SELECT page, bytes FROM starling_pages WHERE page BETWEEN ? AND ?", first, last).toArray();
+    const rows = sql
+      .exec("SELECT page, bytes FROM starling_pages WHERE page BETWEEN ? AND ?", first, last)
+      .toArray();
     return new Map(rows.map((row) => [Number(row.page), new Uint8Array(row.bytes as ArrayBuffer)]));
   }
 

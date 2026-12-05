@@ -13,7 +13,11 @@ export const client = createClient(databases, {
     tasks: () => ({
       file: key, // named by the access key, so that switching secrets never mixes two people's tasks
       secret,
-      sync: { url: "/api/sync", live: `/api/live?key=${key}`, headers: { Authorization: `Bearer ${key}` } },
+      sync: {
+        url: "/api/sync",
+        live: `/api/live?key=${key}`,
+        headers: { Authorization: `Bearer ${key}` },
+      },
     }),
   },
 });
@@ -26,8 +30,18 @@ export async function serverRecords() {
 }
 
 async function accessKey(secret: Uint8Array): Promise<string> {
-  const base = await crypto.subtle.importKey("raw", secret as Uint8Array<ArrayBuffer>, "HKDF", false, ["deriveBits"]);
+  const base = await crypto.subtle.importKey(
+    "raw",
+    secret as Uint8Array<ArrayBuffer>,
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
   const info = new TextEncoder().encode("tasks relay access");
-  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info }, base, 128);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info },
+    base,
+    128,
+  );
   return base64url(new Uint8Array(bits));
 }

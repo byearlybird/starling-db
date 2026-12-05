@@ -149,6 +149,11 @@ h1,
   font-weight: 400;
   letter-spacing: 0;
 }
+/* 16px tall puts each unit of the mark's 12×8 grid on exactly 2px; Starlight would fill the nav's height. */
+.site-title img {
+  height: 16px;
+  width: auto;
+}
 .hero h1 {
   font-size: clamp(48px, 9vw, 72px);
   line-height: 1;

@@ -8,7 +8,23 @@
 // seen half written. One left by a process that is gone is removed by one process at a time,
 // while it has `<path>.lock.break`.
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  fsyncSync,
+  ftruncateSync,
+  linkSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { SyncFile } from "./starlingdb.js";
@@ -77,7 +93,12 @@ function textOf(path: string): string | undefined {
 }
 
 function lock(path: string, lockPath: string): string {
-  const mine: Lock = { pid: process.pid, host: hostname(), started: startOf("self"), token: randomUUID() };
+  const mine: Lock = {
+    pid: process.pid,
+    host: hostname(),
+    started: startOf("self"),
+    token: randomUUID(),
+  };
   const breakPath = `${lockPath}.break`;
   for (let attempt = 0; attempt < 5; attempt++) {
     if (createWhole(lockPath, JSON.stringify(mine))) return mine.token;
@@ -90,7 +111,9 @@ function lock(path: string, lockPath: string): string {
       // Not a lock this wrote: nothing has the file.
     }
     if (held && isHeld(held)) {
-      throw new Error(`${path} is open in process ${held.pid}: only one Db can have a file open. If no process has it, delete ${lockPath}`);
+      throw new Error(
+        `${path} is open in process ${held.pid}: only one Db can have a file open. If no process has it, delete ${lockPath}`,
+      );
     }
     // The lock is left over. Only the process with the break file removes it, and only if it is
     // still the lock that was read: another process may have replaced it with its own by now.
@@ -100,7 +123,10 @@ function lock(path: string, lockPath: string): string {
       } finally {
         rmSync(breakPath, { force: true });
       }
-    } else if (Date.now() - (statSync(breakPath, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > BREAK_MS) {
+    } else if (
+      Date.now() - (statSync(breakPath, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) >
+      BREAK_MS
+    ) {
       rmSync(breakPath, { force: true }); // left by a process that stopped while it had it
     }
   }
@@ -127,7 +153,9 @@ function syncDirectory(path: string) {
  */
 export function diskFile(path: string): SyncFile {
   // One name for the file however it was reached, so that every open of it meets the same lock.
-  const full = existsSync(path) ? realpathSync(path) : join(realpathSync(dirname(resolve(path))), basename(path));
+  const full = existsSync(path)
+    ? realpathSync(path)
+    : join(realpathSync(dirname(resolve(path))), basename(path));
   const lockPath = `${full}.lock`;
   const token = lock(path, lockPath);
   let descriptor: number;

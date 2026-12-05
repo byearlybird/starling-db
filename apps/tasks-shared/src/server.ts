@@ -15,10 +15,12 @@ export const server = {
     return `${location.origin}/#invite=${id}.${code}`;
   },
 
-  join: (id: string, code: string, name: string) => call("POST", `/api/projects/${id}/join`, { code, name }),
+  join: (id: string, code: string, name: string) =>
+    call("POST", `/api/projects/${id}/join`, { code, name }),
 
   /** With this person's own ID, leaves the project. */
-  removeMember: (id: string, member: string) => call("DELETE", `/api/projects/${id}/members/${member}`),
+  removeMember: (id: string, member: string) =>
+    call("DELETE", `/api/projects/${id}/members/${member}`),
 };
 
 async function call(method: string, path: string, body?: unknown) {

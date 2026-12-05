@@ -41,11 +41,11 @@ You choose the ID of each record. Which kind of ID to use depends on the record:
 
 <Code code={region(source, "writes")} lang="ts" />
 
-| Call | What it does |
-| --- | --- |
-| `insert` | Creates a record. It fails if the ID is in use or was deleted. |
+| Call     | What it does                                                              |
+| -------- | ------------------------------------------------------------------------- |
+| `insert` | Creates a record. It fails if the ID is in use or was deleted.            |
 | `update` | Changes the fields you give and keeps the others. It can add a new field. |
-| `delete` | Deletes the record. |
+| `delete` | Deletes the record.                                                       |
 
 :::caution
 You cannot reuse the ID of a deleted record, on this copy or on any other copy.
@@ -91,14 +91,14 @@ fields of a record, not fields nested inside an object.
 
 <Code code={region(source, "where")} lang="ts" />
 
-| Test | Records it matches |
-| --- | --- |
-| A value | The field equals the value. |
-| `not` | The field holds a different value. Records without the field do not match. |
-| `in` | The field equals any value in the list. |
-| `lt`, `lte`, `gt`, `gte` | The field is a number or a string within the limits. |
+| Test                                 | Records it matches                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| A value                              | The field equals the value.                                                                        |
+| `not`                                | The field holds a different value. Records without the field do not match.                         |
+| `in`                                 | The field equals any value in the list.                                                            |
+| `lt`, `lte`, `gt`, `gte`             | The field is a number or a string within the limits.                                               |
 | `startsWith`, `endsWith`, `includes` | The field is a string that starts with, ends with or holds the text. The tests are case-sensitive. |
-| `contains` | The field is an array that includes the value. |
+| `contains`                           | The field is an array that includes the value.                                                     |
 
 To combine conditions in other ways, put a list of `where`s under `any` or `all`, next to the other
 conditions in an object. A record matches `any` when it matches at least one of them, and `all`

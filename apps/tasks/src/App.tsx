@@ -20,7 +20,9 @@ export function App() {
         onDelete={(task) => db.remove(task.id)}
       />
       <div className="app-actions">
-        <Button onClick={() => setSharing(!sharing)}>{sharing ? "Hide the link" : "Add a device"}</Button>
+        <Button onClick={() => setSharing(!sharing)}>
+          {sharing ? "Hide the link" : "Add a device"}
+        </Button>
       </div>
       {sharing && (
         <Panel title="Add a device">

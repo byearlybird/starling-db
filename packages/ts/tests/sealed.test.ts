@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vite-plus/test";
 import { answerSync, generateSecret, memoryFile, openInMemory, sealed } from "@starlingdb/core";
 import type { SyncReply, SyncRequest } from "@starlingdb/core";
 import init, { Db } from "@starlingdb/core/wasm";
@@ -10,7 +10,8 @@ type Schema = { todos: Todo };
 
 function relay() {
   const db = new Db(memoryFile(), "server");
-  const exchange = async (request: SyncRequest): Promise<SyncReply> => structuredClone(answerSync(db, structuredClone(request)));
+  const exchange = async (request: SyncRequest): Promise<SyncReply> =>
+    structuredClone(answerSync(db, structuredClone(request)));
   return { db, exchange };
 }
 
@@ -28,11 +29,19 @@ test("two devices sync through a server that cannot read their records", async (
   const [laptop, phone] = [await device("laptop", secret), await device("phone", secret)];
 
   await laptop.insert("todos", "milk", { title: "Buy oat milk", done: false });
-  await phone.transaction((tx) => tx.insert("todos", "call", { title: "Call grandma", done: false }));
+  await phone.transaction((tx) =>
+    tx.insert("todos", "call", { title: "Call grandma", done: false }),
+  );
 
   await laptop.sync(exchange);
-  expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "milk" }], same: true });
-  expect(await laptop.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "call" }], same: true });
+  expect(await phone.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "milk" }],
+    same: true,
+  });
+  expect(await laptop.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "call" }],
+    same: true,
+  });
   expect(await phone.get("todos", "milk")).toEqual({ title: "Buy oat milk", done: false });
   expect(await laptop.query("todos")).toHaveLength(2);
 
@@ -63,11 +72,20 @@ test("two devices that change different fields of one record while apart keep bo
   await laptop.update("todos", "milk", { title: "Buy oat milk" });
   await phone.update("todos", "milk", { done: true });
   await laptop.sync(exchange);
-  expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "milk" }], same: true });
-  expect(await laptop.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "milk" }], same: true });
+  expect(await phone.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "milk" }],
+    same: true,
+  });
+  expect(await laptop.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "milk" }],
+    same: true,
+  });
   for (const db of [laptop, phone]) {
     expect(await db.get("todos", "milk")).toEqual({ title: "Buy oat milk", done: true });
-    expect(await db.stamps("todos", "milk")).toEqual({ title: { counter: 2, device: "laptop" }, done: { counter: 2, device: "phone" } });
+    expect(await db.stamps("todos", "milk")).toEqual({
+      title: { counter: 2, device: "laptop" },
+      done: { counter: 2, device: "phone" },
+    });
   }
   // A sync that follows finds nothing to do: the same record seals to the same bytes on each device.
   expect(await phone.sync(exchange)).toEqual({ changed: [], same: true });

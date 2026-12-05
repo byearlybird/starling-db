@@ -5,7 +5,7 @@ SQLite storage, and `SyncedObject` is the object devices sync with, over the pro
 `@starlingdb/core/http`. The [main README](../../README.md#syncing-through-a-server) shows both.
 
 ```bash
-bun run --filter @starlingdb/core build
-bun run --filter @starlingdb/cloudflare build
-bun run --filter @starlingdb/cloudflare test   # bundles tests/worker.js with wrangler, and runs it in Miniflare
+pnpm --filter @starlingdb/core build
+pnpm --filter @starlingdb/cloudflare build
+pnpm --filter @starlingdb/cloudflare test   # bundles tests/worker.js with wrangler, and runs it in Miniflare
 ```

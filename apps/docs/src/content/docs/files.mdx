@@ -49,9 +49,9 @@ You can keep a database in a file or in memory.
 
 A commit saves all of its changes or none of them. How safe a commit is depends on what goes wrong:
 
-| What happens | What you keep |
-| --- | --- |
-| Your app crashes | Every commit that finished. |
+| What happens                                     | What you keep                                       |
+| ------------------------------------------------ | --------------------------------------------------- |
+| Your app crashes                                 | Every commit that finished.                         |
 | The operating system crashes, or the power fails | Every commit except, possibly, the most recent one. |
 
 The most recent commit becomes safe from a power failure when the next commit finishes, or when you

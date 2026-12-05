@@ -1,10 +1,15 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "vite-plus/test";
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 import { createClient } from "../src/client";
 import { Database } from "../src/database";
 import { host } from "../src/host";
 import { createClientInMemory } from "../src/memory";
 import type { OpenOptions } from "../src/protocol";
+
+/** Lets the messages already posted between the two sides arrive. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 type Task = { title: string; done: boolean };
 
@@ -23,7 +28,9 @@ class Tasks extends Database<{ tasks: Task }> {
     this.add(second, second); // throws if `second` is taken
   }
   all() {
-    return this.tx.query("tasks", { orderBy: { field: "title" } }).map(({ id, values }) => ({ id, ...values }));
+    return this.tx
+      .query("tasks", { orderBy: { field: "title" } })
+      .map(({ id, values }) => ({ id, ...values }));
   }
   count() {
     return this.tx.count("tasks");
@@ -60,7 +67,11 @@ function setup() {
     },
   });
   // Each test says how its database is opened: the opener passes its options on as they are.
-  const starling = createClient(databases, { worker: () => channel.port2 as any, device: "laptop", open: { tasks: (options: OpenOptions) => options } });
+  const starling = createClient(databases, {
+    worker: () => channel.port2 as any,
+    device: "laptop",
+    open: { tasks: (options: OpenOptions) => options },
+  });
   return { starling, files, closed, close: () => channel.port1.close() };
 }
 
@@ -107,11 +118,11 @@ test("onChange hears every action, and stops when asked", async () => {
   const stop = db.onChange(() => heard++);
   await db.add("a", "One");
   await db.add("b", "Two");
-  await Bun.sleep(0);
+  await nextTask();
   expect(heard).toBe(2);
   stop();
   await db.add("c", "Three");
-  await Bun.sleep(0);
+  await nextTask();
   expect(heard).toBe(2);
 });
 
@@ -119,7 +130,14 @@ test("a class can't name a method as a handle's own", () => {
   class Clashes extends Database<{}> {
     sync() {}
   }
-  const client = createClient({ clashes: Clashes }, { worker: () => new MessageChannel().port1 as any, device: "x", open: { clashes: () => ({ file: "c" }) } });
+  const client = createClient(
+    { clashes: Clashes },
+    {
+      worker: () => new MessageChannel().port1 as any,
+      device: "x",
+      open: { clashes: () => ({ file: "c" }) },
+    },
+  );
   expect(() => client.open("clashes")).toThrow('"sync"');
 });
 
@@ -130,10 +148,10 @@ test("a method that reads only tells no one: one that writes tells the page", as
   db.onChange(() => heard++);
   await db.all();
   await db.count();
-  await Bun.sleep(0);
+  await nextTask();
   expect(heard).toBe(0);
   await db.add("a", "One");
-  await Bun.sleep(0);
+  await nextTask();
   expect(heard).toBe(1);
 });
 
@@ -150,7 +168,10 @@ test("each call gets a new instance, so a field keeps nothing between calls", as
       return ++this.calls;
     }
   }
-  const starling = createClientInMemory({ counts: Counts }, { open: { counts: () => ({ file: "counts" }) } });
+  const starling = createClientInMemory(
+    { counts: Counts },
+    { open: { counts: () => ({ file: "counts" }) } },
+  );
   const db = starling.open("counts");
   expect(starling.file("counts")).toBe("counts");
   expect([await db.call(), await db.call()]).toEqual([1, 1]);
@@ -168,14 +189,20 @@ test("a closed database's calls reject; destroy removes its files", async () => 
 test("remove deletes a database's files, sealed or not, closing it first if it's open", async () => {
   const { starling, files, closed } = setup();
   const left = () => [...files.keys(), ...closed.keys()].filter((file) => file.startsWith("old"));
-  const db = starling.open("tasks", { file: "old", secret: crypto.getRandomValues(new Uint8Array(32)) });
+  const db = starling.open("tasks", {
+    file: "old",
+    secret: crypto.getRandomValues(new Uint8Array(32)),
+  });
   await db.add("a", "One");
   expect(left().length).toBeGreaterThan(0);
   await starling.remove("tasks", { file: "old" }); // open: by its name alone, without its secret
   expect(left()).toEqual([]);
   expect(await rejection(db.all())).toBe("that database was closed");
 
-  const again = starling.open("tasks", { file: "old", secret: crypto.getRandomValues(new Uint8Array(32)) });
+  const again = starling.open("tasks", {
+    file: "old",
+    secret: crypto.getRandomValues(new Uint8Array(32)),
+  });
   await again.add("a", "One");
   await again.close();
   await starling.remove("tasks", { file: "old" }); // closed
@@ -185,7 +212,10 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
 
 test("a sealed database keeps a second file, the sealed mirror", async () => {
   const { starling, files } = setup();
-  const db = starling.open("tasks", { file: "secret", secret: crypto.getRandomValues(new Uint8Array(32)) });
+  const db = starling.open("tasks", {
+    file: "secret",
+    secret: crypto.getRandomValues(new Uint8Array(32)),
+  });
   await db.add("a", "Hidden");
   expect([...files.keys()].sort()).toEqual(["secret.sealed", "secret.starling"]);
   const mirror = await files.get("secret.sealed")!;
@@ -200,7 +230,10 @@ test("it syncs with the server after each action, and reports its status", async
   }) as typeof fetch;
 
   const { starling } = setup();
-  const db = starling.open("tasks", { file: "synced", sync: { url: "/api/sync", headers: { Authorization: "Bearer key" } } });
+  const db = starling.open("tasks", {
+    file: "synced",
+    sync: { url: "/api/sync", headers: { Authorization: "Bearer key" } },
+  });
   expect(starling.status).toBe("syncing");
   const statuses: string[] = [];
   db.onStatus((status) => statuses.push(status));
@@ -222,7 +255,8 @@ test("a server that's down makes it offline; one that answers 410 makes it gone,
   expect(db.status).toBe("offline");
   expect(starling.status).toBe("offline");
 
-  globalThis.fetch = (async () => new Response("closed", { status: 410 })) as unknown as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response("closed", { status: 410 })) as unknown as typeof fetch;
   expect(await rejection(db.sync())).toBe("the server no longer has this database");
   expect(db.status).toBe("gone");
   expect(starling.status).toBe("synced"); // a database that's gone doesn't count against the rest
@@ -252,7 +286,7 @@ test("the client hears every database's changes, and closes them all", async () 
   starling.onChange(() => heard++);
   await one.add("a", "One");
   await two.add("b", "Two");
-  await Bun.sleep(0);
+  await nextTask();
   expect(heard).toBe(2);
   await starling.close();
   expect(await rejection(one.count())).toBe("that database was closed");
@@ -278,8 +312,11 @@ async function typesOnly() {
   starling.open("tasks");
   // @ts-expect-error: every database needs an opener
   createClient(databases, { worker: () => null as never, open: {} });
-  // @ts-expect-error: an opener takes one argument at most
-  createClient(databases, { worker: () => null as never, open: { tasks: (file: string, secret: Uint8Array) => ({ file, secret }) } });
+  createClient(databases, {
+    worker: () => null as never,
+    // @ts-expect-error: an opener takes one argument at most
+    open: { tasks: (file: string, secret: Uint8Array) => ({ file, secret }) },
+  });
   // @ts-expect-error: `add` takes strings
   await db.add("a", 1);
   return [toggled, all];

@@ -12,7 +12,11 @@ export const person = await personOf(key);
 export type HomeDb = Handle<typeof Home>;
 
 function syncAt(path: string): OpenOptions["sync"] {
-  return { url: `${path}/sync`, live: `${path}/live?key=${key}`, headers: { Authorization: `Bearer ${key}` } };
+  return {
+    url: `${path}/sync`,
+    live: `${path}/live?key=${key}`,
+    headers: { Authorization: `Bearer ${key}` },
+  };
 }
 
 export const client = createClient(databases, {
@@ -20,7 +24,10 @@ export const client = createClient(databases, {
   // Files are named by person, so each person who uses this browser has a set of their own.
   open: {
     home: () => ({ file: `${person}-home`, sync: syncAt("/api/home") }),
-    project: (id: string) => ({ file: `${person}-project-${id}`, sync: syncAt(`/api/projects/${id}`) }),
+    project: (id: string) => ({
+      file: `${person}-project-${id}`,
+      sync: syncAt(`/api/projects/${id}`),
+    }),
   },
 });
 
@@ -28,7 +35,8 @@ export const { useDatabase, useDatabases, useQuery, useSyncStatus } = createHook
 
 export function useProjects(home: HomeDb | undefined) {
   const memberships = useQuery(home, (home) => home.memberships());
-  const ids = (member: boolean) => memberships?.filter(({ values }) => values.member === member).map(({ id }) => id) ?? [];
+  const ids = (member: boolean) =>
+    memberships?.filter(({ values }) => values.member === member).map(({ id }) => id) ?? [];
   const joined = ids(true);
   const left = ids(false);
   const dbs = useDatabases("project", joined);

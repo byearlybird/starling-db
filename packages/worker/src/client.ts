@@ -3,7 +3,9 @@ import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol
 
 type Remote<F> = F extends (...args: infer Args) => infer R ? (...args: Args) => Promise<R> : never;
 
-type Methods<C> = { [K in keyof C as C[K] extends (...args: any[]) => unknown ? K : never]: Remote<C[K]> };
+type Methods<C> = {
+  [K in keyof C as C[K] extends (...args: any[]) => unknown ? K : never]: Remote<C[K]>;
+};
 
 /** A database the page opened: its class's methods, and these. */
 export type Controls = {
@@ -36,18 +38,27 @@ export type OverallStatus = Exclude<SyncStatus, "gone">;
 export type Openers<Databases> = { [K in keyof Databases]: (arg?: any) => OpenOptions };
 
 /** What `createClient` gives: the page's way to its databases. Each is named by its opener's argument. */
-export type Client<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases> = Openers<Databases>> = {
+export type Client<
+  Databases extends Record<string, DatabaseClass>,
+  Open extends Openers<Databases> = Openers<Databases>,
+> = {
   /**
    * Opens a database of the class `database` names in `databases`, as its opener says. The
    * handle can be used at once: calls wait until it's open. Opening a file that's open already
    * gives the same handle, and counts: it closes when each `open` has closed.
    */
-  open<K extends keyof Databases & string>(database: K, ...arg: Parameters<Open[K]>): Handle<Databases[K]>;
+  open<K extends keyof Databases & string>(
+    database: K,
+    ...arg: Parameters<Open[K]>
+  ): Handle<Databases[K]>;
   /**
    * Deletes a database's files from this browser, sealed or not, closing it first if it's open
    * in this tab.
    */
-  remove<K extends keyof Databases & string>(database: K, ...arg: Parameters<Open[K]>): Promise<void>;
+  remove<K extends keyof Databases & string>(
+    database: K,
+    ...arg: Parameters<Open[K]>
+  ): Promise<void>;
   /** The name of the file a database is kept in, as its opener says: two that give the same name are one database. */
   file<K extends keyof Databases & string>(database: K, ...arg: Parameters<Open[K]>): string;
   /** The worst status of the open databases that sync: what to show as the app's. */
@@ -65,14 +76,20 @@ export type Client<Databases extends Record<string, DatabaseClass>, Open extends
  * database is opened. `device` names this browser's copy of the data in its writes; by default
  * it's a random ID kept in localStorage.
  */
-export function createClient<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases>>(
+export function createClient<
+  Databases extends Record<string, DatabaseClass>,
+  Open extends Openers<Databases>,
+>(
   databases: Databases,
   options: { worker: () => Port; device?: string; open: Open },
 ): Client<Databases, Open> {
   const device = options.device ?? deviceId();
   let worker: Port | undefined;
   let nextId = 0;
-  const waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+  const waiting = new Map<
+    number,
+    { resolve: (value: any) => void; reject: (error: Error) => void }
+  >();
   const handles = new Map<number, HandleState>();
   const statusListeners = new Set<(status: OverallStatus) => void>();
   const changeListeners = new Set<() => void>();
@@ -125,7 +142,11 @@ export function createClient<Databases extends Record<string, DatabaseClass>, Op
 
   function updateOverall() {
     const all = [...handles.values()].map((handle) => handle.status);
-    const next: OverallStatus = all.includes("offline") ? "offline" : all.includes("syncing") ? "syncing" : "synced";
+    const next: OverallStatus = all.includes("offline")
+      ? "offline"
+      : all.includes("syncing")
+        ? "syncing"
+        : "synced";
     if (next === overall) return;
     overall = next;
     for (const listener of statusListeners) listener(next);
@@ -169,7 +190,12 @@ export function createClient<Databases extends Record<string, DatabaseClass>, Op
       }
       const methods = methodNames(kind);
       const handle = ++nextId;
-      const state: HandleState = { status: openOptions.sync ? "syncing" : undefined, changeListeners: new Set(), statusListeners: new Set(), shut: () => shut(false) };
+      const state: HandleState = {
+        status: openOptions.sync ? "syncing" : undefined,
+        changeListeners: new Set(),
+        statusListeners: new Set(),
+        shut: () => shut(false),
+      };
       handles.set(handle, state);
       updateOverall();
       // Posted before any call on it, so every call reaches the worker after its database is opened.
@@ -205,8 +231,12 @@ export function createClient<Databases extends Record<string, DatabaseClass>, Op
         },
         destroy: () => shut(true),
       };
-      const db: Record<string, unknown> = Object.defineProperties({}, Object.getOwnPropertyDescriptors(controls));
-      for (const name of methods) db[name] = (...args: unknown[]) => request({ type: "call", handle, name, args });
+      const db: Record<string, unknown> = Object.defineProperties(
+        {},
+        Object.getOwnPropertyDescriptors(controls),
+      );
+      for (const name of methods)
+        db[name] = (...args: unknown[]) => request({ type: "call", handle, name, args });
       shared.set(sharedAs, { db: db as Handle<any>, opens: 1, shut: () => shut(false) });
       return db as Handle<Databases[typeof database]>;
     },

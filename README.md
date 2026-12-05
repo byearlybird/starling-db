@@ -9,15 +9,15 @@ records have the same root hash, and comparing two copies reads only the parts t
 Alpha: the file format and the API can still change. `FEATURES.md` compares it with SQLite, and
 the documentation site in `apps/docs` is the guide to using it.
 
-| Folder | What it is |
-| --- | --- |
-| `packages/core` | The Rust crate, `starlingdb` |
-| `packages/derive` | Its derive macro, `starlingdb-derive` |
-| `packages/cli` | `starlingdb`, a command line tool that reads, writes, branches, diffs and merges database files, printing JSON |
-| `packages/ts` | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare |
-| `packages/cloudflare` | `@starlingdb/cloudflare`: a database's file in a Durable Object's storage, and `SyncedObject`, the sync server |
-| `packages/editor` | `@starlingdb/editor`, an editor for a database's records in the page |
-| `apps/docs` | The documentation site. Its pages show code from `apps/docs/snippets` and `packages/core/examples/guide_*.rs`, which `bun run --filter docs check` and `cargo test` compile |
+| Folder                | What it is                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/core`       | The Rust crate, `starlingdb`                                                                                                                                             |
+| `packages/derive`     | Its derive macro, `starlingdb-derive`                                                                                                                                    |
+| `packages/cli`        | `starlingdb`, a command line tool that reads, writes, branches, diffs and merges database files, printing JSON                                                           |
+| `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                                                              |
+| `packages/cloudflare` | `@starlingdb/cloudflare`: a database's file in a Durable Object's storage, and `SyncedObject`, the sync server                                                           |
+| `packages/editor`     | `@starlingdb/editor`, an editor for a database's records in the page                                                                                                     |
+| `apps/docs`           | The documentation site. Its pages show code from `apps/docs/snippets` and `packages/core/examples/guide_*.rs`, which `pnpm --filter docs check` and `cargo test` compile |
 
 ```bash
 cargo test --release --workspace
@@ -97,10 +97,11 @@ The same crate builds to WebAssembly, with its file in the origin private file s
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked   # the version in Cargo.lock
-bun install
-bun run --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
-bun run --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
-bun run --filter docs dev               # the documentation site, which needs the package built
+pnpm install
+pnpm --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
+pnpm --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
+pnpm --filter docs dev               # the documentation site, which needs the package built
+pnpm exec vp check                    # formatting, lint and types, across the repository
 ```
 
 `open(name, device)` in `packages/ts/src/index.ts` is the entry point: a database that every tab
@@ -174,14 +175,14 @@ export class UserDb extends SyncedObject {}
 return userDb.fetch(request); // a POST is one request of a sync; a WebSocket upgrade hears of changes
 ```
 
-| | |
-| --- | --- |
-| `db` | The copy, for methods of your own to read and write. |
-| `fetch(request)` | Answers a device's sync (410 once closed), or accepts its socket. |
-| `sync(request)` | One request of a sync, as a method: `undefined` once closed. |
-| `changed()` | Tells every open socket to sync. Call it after a method of yours writes to `db`. |
-| `accept(...tags)` | Accepts a socket with tags, for a `fetch` of your own that checks who is asking first. |
-| `close()` | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
+|                   |                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `db`              | The copy, for methods of your own to read and write.                                    |
+| `fetch(request)`  | Answers a device's sync (410 once closed), or accepts its socket.                       |
+| `sync(request)`   | One request of a sync, as a method: `undefined` once closed.                            |
+| `changed()`       | Tells every open socket to sync. Call it after a method of yours writes to `db`.        |
+| `accept(...tags)` | Accepts a socket with tags, for a `fetch` of your own that checks who is asking first.  |
+| `close()`         | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
 
 The copy writes under the name "server", which no device may share. A constructor that calls
 `super(ctx, env, "tasks-server")` gives it another.
@@ -232,7 +233,11 @@ field too. Collections, IDs and field names are hidden behind a keyed hash.
 import { generateSecret, open, sealed } from "@starlingdb/core";
 
 const secret = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
-const db = await sealed(await open("app.starling", device), await open("app.sealed", device), secret);
+const db = await sealed(
+  await open("app.starling", device),
+  await open("app.sealed", device),
+  secret,
+);
 await db.insert("todos", "t1", { title: "Buy milk", done: false });
 await db.sync(exchange);
 ```
@@ -248,18 +253,18 @@ and `packages/ts/tests/sealed.test.ts` the tests.
 
 Each layer uses only the ones above it. Paths are within `packages/core`.
 
-| File | What it does |
-| --- | --- |
-| `src/hash.rs`, `src/text.rs` | The hash the tree is built on, and the escaping of the text it hashes |
-| `src/mst.rs` | Merkle search tree: get, range, put, remove, diff, and the node hashes a sync compares |
-| `src/file.rs` | The one file a store lives in, and the only platform-specific code: a file on disk, an OPFS file, or bytes in memory, each behind the `Storage` trait, which the simulation's disk also implements |
-| `src/slots.rs`, `src/slot_format.rs` | The tree's layout in that file: reusable slots and transactions (`SlotStore`) |
-| `src/records.rs` | A record's encoding and the merge rule (pure) |
-| `src/query.rs` | Filters, ordering and counts (pure) |
-| `src/db.rs` | Collections, writes, queries and merging (`Db`) |
-| `src/sync.rs` | The rules by which one copy syncs with another, by comparing the hashes of their trees' nodes, and their JSON |
-| `src/typed.rs`, `../derive` | The same operations checked against a Rust record type, a layer over `Db`, and its `#[derive(Collection)]` |
-| `src/wasm.rs`, `src/wasm.d.ts` | `Db` as a JavaScript class, in the wasm build only, and its TypeScript types |
+| File                                 | What it does                                                                                                                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/hash.rs`, `src/text.rs`         | The hash the tree is built on, and the escaping of the text it hashes                                                                                                                              |
+| `src/mst.rs`                         | Merkle search tree: get, range, put, remove, diff, and the node hashes a sync compares                                                                                                             |
+| `src/file.rs`                        | The one file a store lives in, and the only platform-specific code: a file on disk, an OPFS file, or bytes in memory, each behind the `Storage` trait, which the simulation's disk also implements |
+| `src/slots.rs`, `src/slot_format.rs` | The tree's layout in that file: reusable slots and transactions (`SlotStore`)                                                                                                                      |
+| `src/records.rs`                     | A record's encoding and the merge rule (pure)                                                                                                                                                      |
+| `src/query.rs`                       | Filters, ordering and counts (pure)                                                                                                                                                                |
+| `src/db.rs`                          | Collections, writes, queries and merging (`Db`)                                                                                                                                                    |
+| `src/sync.rs`                        | The rules by which one copy syncs with another, by comparing the hashes of their trees' nodes, and their JSON                                                                                      |
+| `src/typed.rs`, `../derive`          | The same operations checked against a Rust record type, a layer over `Db`, and its `#[derive(Collection)]`                                                                                         |
+| `src/wasm.rs`, `src/wasm.d.ts`       | `Db` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                       |
 
 The format of the file is described at the top of `slots.rs` and `slot_format.rs`, and a record's
 at the top of `records.rs`.
@@ -269,11 +274,11 @@ at the top of `records.rs`.
 Four web apps, a step apart, each a React page with its database in a worker and a Cloudflare
 Worker as its server. Each folder's README says how to run it on your laptop and phone.
 
-| App | Shows |
-| --- | --- |
-| `apps/tasks` | One person's tasks, synced between their devices |
-| `apps/tasks-encrypted` | The same, end-to-end encrypted with `sealed`: the server can't read them |
-| `apps/tasks-shared` | Projects shared between people, with the server deciding who's in each |
+| App                           | Shows                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| `apps/tasks`                  | One person's tasks, synced between their devices                                   |
+| `apps/tasks-encrypted`        | The same, end-to-end encrypted with `sealed`: the server can't read them           |
+| `apps/tasks-shared`           | Projects shared between people, with the server deciding who's in each             |
 | `apps/tasks-shared-encrypted` | Shared projects, end-to-end encrypted: each project has a secret its members share |
 
 They run their databases with `packages/worker` (`@starlingdb/worker`), which starts the worker and

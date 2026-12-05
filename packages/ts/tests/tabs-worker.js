@@ -8,7 +8,8 @@ const actions = {
   insert: ({ id, values }) => db.insert("counters", id, values),
   get: ({ id }) => db.get("counters", id),
   // Read, then write what was read plus one: lost if another tab's write could come between.
-  addOne: ({ id }) => db.transaction((tx) => tx.update("counters", id, { count: tx.get("counters", id).count + 1 })),
+  addOne: ({ id }) =>
+    db.transaction((tx) => tx.update("counters", id, { count: tx.get("counters", id).count + 1 })),
   close: () => db.close(),
 };
 

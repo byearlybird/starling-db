@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vite-plus/test";
 import { answerSync, memoryFile, openInMemory } from "@starlingdb/core";
 import type { SyncReply, SyncRequest } from "@starlingdb/core";
 import init, { Db } from "@starlingdb/core/wasm";
@@ -42,7 +42,10 @@ const todos = (count: number) =>
 
 test("two devices sync through a server's copy", async () => {
   const { db, requests, replies, exchange } = server();
-  const [laptop, phone] = [await openInMemory<Schema>("laptop"), await openInMemory<Schema>("phone")];
+  const [laptop, phone] = [
+    await openInMemory<Schema>("laptop"),
+    await openInMemory<Schema>("phone"),
+  ];
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
@@ -52,8 +55,14 @@ test("two devices sync through a server's copy", async () => {
     { root: (await laptop.root())! },
     { changes: [expect.objectContaining({ id: "a" })] },
   ]);
-  expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "a" }], same: true });
-  expect(await laptop.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "b" }], same: true });
+  expect(await phone.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "a" }],
+    same: true,
+  });
+  expect(await laptop.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "b" }],
+    same: true,
+  });
   expect(await laptop.root()).toBe(db.root());
   expect(await phone.root()).toBe(db.root());
 
@@ -73,27 +82,37 @@ test("two devices sync through a server's copy", async () => {
 
 test("a sync moves what differs, within 512 KB a message", async () => {
   const { db, requests, replies, exchange } = server();
-  const [laptop, phone] = [await openInMemory<Schema>("laptop"), await openInMemory<Schema>("phone")];
+  const [laptop, phone] = [
+    await openInMemory<Schema>("laptop"),
+    await openInMemory<Schema>("phone"),
+  ];
   await laptop.write(todos(9000));
   await laptop.sync(exchange);
   // The phone holds nothing: it takes every record, a page at a time.
   requests.length = replies.length = 0;
   expect((await phone.sync(exchange)).changed.length).toBe(9000);
   expect(requests.length).toBeGreaterThan(1);
-  for (const message of [...requests, ...replies]) expect(JSON.stringify(message).length).toBeLessThanOrEqual(512 * 1024);
+  for (const message of [...requests, ...replies])
+    expect(JSON.stringify(message).length).toBeLessThanOrEqual(512 * 1024);
 
   // One record changed on each side: both come from the server, and the phone sends back only its own.
   await phone.update("todos", "t0042", { done: true });
   db.update("todos", "t2042", { done: true });
   requests.length = replies.length = 0;
-  expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "t2042" }], same: true });
+  expect(await phone.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "t2042" }],
+    same: true,
+  });
   expect([sum(requests.map(sent)), sum(replies.map(received))]).toEqual([1, 1]);
   expect(await phone.root()).toBe(db.root());
 });
 
 test("an answer that never arrives needs no making up for", async () => {
   const { db, requests, replies, state, exchange } = server();
-  const [laptop, phone] = [await openInMemory<Schema>("laptop"), await openInMemory<Schema>("phone")];
+  const [laptop, phone] = [
+    await openInMemory<Schema>("laptop"),
+    await openInMemory<Schema>("phone"),
+  ];
   await laptop.write(todos(2000));
   await laptop.sync(exchange);
   await phone.sync(exchange);
@@ -107,7 +126,10 @@ test("an answer that never arrives needs no making up for", async () => {
 
   // Nothing was remembered, so the next sync is like any other: only what differs travels.
   requests.length = replies.length = 0;
-  expect(await phone.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "b" }], same: true });
+  expect(await phone.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "b" }],
+    same: true,
+  });
   expect(sum(requests.map(sent))).toBe(1);
   expect(sum(replies.map(received))).toBe(1);
   expect(await phone.root()).toBe(db.root());
@@ -128,7 +150,10 @@ test("a record written while a request is out goes with the same call", async ()
   };
   // The write lands between the steps of the comparison; the roots differ at its end, and the
   // sync compares again.
-  expect(await laptop.sync(exchange)).toEqual({ changed: [{ collection: "todos", id: "t0100" }], same: true });
+  expect(await laptop.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "t0100" }],
+    same: true,
+  });
   expect(await laptop.root()).toBe(db.root());
   expect(db.count("todos")).toBe(501);
 });
@@ -151,7 +176,10 @@ test("a device that is always being written to stops asking, and loses nothing",
 });
 
 test("a copy in a page answers, and its steps can be taken one at a time", async () => {
-  const [laptop, phone] = [await openInMemory<Schema>("laptop"), await openInMemory<Schema>("phone")];
+  const [laptop, phone] = [
+    await openInMemory<Schema>("laptop"),
+    await openInMemory<Schema>("phone"),
+  ];
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
@@ -168,14 +196,19 @@ test("a copy in a page answers, and its steps can be taken one at a time", async
   session.free();
 
   await phone.insert("todos", "c", { title: "Water plants", done: false });
-  expect(await phone.sync((request) => laptop.answerSync(request))).toEqual({ changed: [], same: true });
+  expect(await phone.sync((request) => laptop.answerSync(request))).toEqual({
+    changed: [],
+    same: true,
+  });
   expect(await phone.root()).toBe(await laptop.root());
 });
 
 test("a request that is not one changes nothing", async () => {
   const { db } = server();
   expect(() => answerSync(db, { nodes: "abc" })).toThrow("`nodes`");
-  expect(() => answerSync(db, { changes: [{ collection: "todos", id: "a", record: "nonsense" }] })).toThrow("not a record");
+  expect(() =>
+    answerSync(db, { changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
+  ).toThrow("not a record");
   expect(db.root()).toBeUndefined();
 });
 
@@ -193,7 +226,10 @@ test("an answer that brings nothing asked for ends the sync, where it would have
   db.insert("todos", "b", { title: "Call home", done: false });
   const laptop = await openInMemory<Schema>("laptop");
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
-  const withoutRecords = async (request: SyncRequest) => ({ ...(await exchange(request)), changes: undefined });
+  const withoutRecords = async (request: SyncRequest) => ({
+    ...(await exchange(request)),
+    changes: undefined,
+  });
   await expect(laptop.sync(withoutRecords)).rejects.toThrow("none of the records asked for");
   expect((await laptop.sync(exchange)).same).toBe(true);
 });

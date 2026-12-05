@@ -34,19 +34,19 @@ There is no provider: the hooks hold the client. Render the app as it is.
 function Tasks() {
   const db = useDatabase("tasks");
   const tasks = useQuery(db, (db) => db.all()); // again after each change, here or synced
-  const status = useSyncStatus();               // "syncing" | "synced" | "offline"
+  const status = useSyncStatus(); // "syncing" | "synced" | "offline"
   if (!db || !tasks) return null;
   return <List tasks={tasks} onAdd={(title) => db.add(title)} />;
 }
 ```
 
-| Hook | Gives |
-| --- | --- |
-| `useDatabase(name, arg?)` | The database's handle, open while the component is. `arg` is its opener's, typed from it: `useDatabase("project", id)`. `undefined` until it's open. Components that open the same file share one handle. |
-| `useDatabases(name, items)` | One handle for each of a list: `useDatabases("project", ids)`. An item is the opener's argument. One that leaves the list is closed; one that stays keeps its handle. |
+| Hook                            | Gives                                                                                                                                                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `useDatabase(name, arg?)`       | The database's handle, open while the component is. `arg` is its opener's, typed from it: `useDatabase("project", id)`. `undefined` until it's open. Components that open the same file share one handle.                      |
+| `useDatabases(name, items)`     | One handle for each of a list: `useDatabases("project", ids)`. An item is the opener's argument. One that leaves the list is closed; one that stays keeps its handle.                                                          |
 | `useQuery(source, load, deps?)` | What `load(source)` resolves to, loaded again after each change. `source` is a handle, or the client for a change to any database. `undefined` while `source` is. A load that rejects is thrown to the nearest error boundary. |
-| `useSyncStatus()` | The worst status across every open database, for one badge. |
-| `useSyncStatus(db)` | That database's own status, `gone` included. |
+| `useSyncStatus()`               | The worst status across every open database, for one badge.                                                                                                                                                                    |
+| `useSyncStatus(db)`             | That database's own status, `gone` included.                                                                                                                                                                                   |
 
 Outside a component's life, as in an event handler, use the client itself: `client.open("project", id)`
 and `client.remove("project", id)` name a database as the hooks do.
@@ -79,7 +79,7 @@ The four apps in [`apps/`](../../apps) use the hooks.
 ## Tests
 
 ```bash
-bun run --filter @starlingdb/react test
+pnpm --filter @starlingdb/react test
 ```
 
 They render the hooks in StrictMode, in happy-dom, on databases in memory.

@@ -19,7 +19,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Sockets cannot send headers from a browser, so the key comes in the query there.
-    const key = url.searchParams.get("key") ?? request.headers.get("Authorization")?.replace(/^Bearer /, "");
+    const key =
+      url.searchParams.get("key") ?? request.headers.get("Authorization")?.replace(/^Bearer /, "");
     if (!key || !ACCESS_KEY.test(key)) return new Response("no access key", { status: 401 });
     const relay = env.RELAYS.get(env.RELAYS.idFromName(key));
 

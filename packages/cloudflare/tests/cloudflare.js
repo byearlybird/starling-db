@@ -26,7 +26,10 @@ function start() {
       { type: "CompiledWasm", include: ["**/*.wasm"] },
     ],
     compatibilityDate: "2025-01-01",
-    durableObjects: { COPY: { className: "Copy", useSQLite: true }, SHARED: { className: "Shared", useSQLite: true } },
+    durableObjects: {
+      COPY: { className: "Copy", useSQLite: true },
+      SHARED: { className: "Shared", useSQLite: true },
+    },
     durableObjectsPersist: storage,
   });
 }
@@ -34,7 +37,10 @@ function start() {
 let worker = start();
 
 async function call(name, method, ...parameters) {
-  const response = await worker.dispatchFetch(`http://worker/${name}/${method}`, { method: "POST", body: JSON.stringify(parameters) });
+  const response = await worker.dispatchFetch(`http://worker/${name}/${method}`, {
+    method: "POST",
+    body: JSON.stringify(parameters),
+  });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }
@@ -46,7 +52,9 @@ try {
   assert.ok(made.pages > 1);
   // Files as versions with other page sizes would have left them: read and written as they are.
   for (const pageBytes of [1, 7, 64]) {
-    assert.ok((await call(`file-${pageBytes}`, "checkFile", 1500, 300, pageBytes)).longest <= pageBytes);
+    assert.ok(
+      (await call(`file-${pageBytes}`, "checkFile", 1500, 300, pageBytes)).longest <= pageBytes,
+    );
   }
   console.log("a durable file reads back what a file would: passed");
 
@@ -56,7 +64,10 @@ try {
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
   await laptop.sync(exchange);
-  assert.deepEqual(await phone.sync(exchange), { changed: [{ collection: "todos", id: "a" }], same: true });
+  assert.deepEqual(await phone.sync(exchange), {
+    changed: [{ collection: "todos", id: "a" }],
+    same: true,
+  });
   await laptop.sync(exchange);
 
   // Each writes another field of the record while apart: both changes are kept.
@@ -70,7 +81,8 @@ try {
 
   // Enough records to fill many pages of the object's file, then half of them deleted.
   await laptop.transaction((tx) => {
-    for (let n = 0; n < 1000; n++) tx.insert("todos", `bulk-${n}`, { title: `Todo ${n} ${"x".repeat(n % 700)}`, done: false });
+    for (let n = 0; n < 1000; n++)
+      tx.insert("todos", `bulk-${n}`, { title: `Todo ${n} ${"x".repeat(n % 700)}`, done: false });
   });
   await laptop.sync(exchange);
   await laptop.transaction((tx) => {
@@ -88,8 +100,12 @@ try {
   // `SyncedObject`: a device syncs by POSTing to it, and hears of changes on a socket.
   const device = "http://worker/shared/device";
   const post = async (request) => {
-    const response = await worker.dispatchFetch(device, { method: "POST", body: JSON.stringify(request) });
-    if (!response.ok) throw Object.assign(new Error(await response.text()), { status: response.status });
+    const response = await worker.dispatchFetch(device, {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+    if (!response.ok)
+      throw Object.assign(new Error(await response.text()), { status: response.status });
     return response.json();
   };
   // A real socket, as a browser opens one, to the address the runtime listens at.
@@ -116,7 +132,8 @@ try {
   // Closed: what it held is deleted, a sync is answered 410, and sockets are closed with 4410:
   // the one that was open, and one opened after. Node's socket waits some seconds for the
   // connection to drop before it says so.
-  const closeCode = (socket) => new Promise((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
+  const closeCode = (socket) =>
+    new Promise((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
   const hungUp = closeCode(webSocket);
   await call("shared", "close");
   assert.equal(await tablet.sync(post).catch((error) => error.status), 410);

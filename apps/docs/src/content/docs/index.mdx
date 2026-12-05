@@ -45,23 +45,23 @@ Like SQLite, each copy of a StarlingDB database is one file that your app reads 
 with one writer.
 Unlike SQLite, it stores JSON records and not tables, it has no SQL, and its copies merge.
 
-| | StarlingDB | SQLite |
-| --- | --- | --- |
-| Data | JSON records in named collections | Tables, queried with SQL |
-| Transactions | Yes | Yes |
-| Filters | Equals, not equal, ranges, `in`, starts with, ends with, substrings, array contains, and, or | All of those, and `like`, matching without case, nested fields |
-| Sort | Any number of fields, then ID | Any expressions |
-| Limit, offset, count, count by a field | Yes | Yes |
-| Sum, min, max, average | No | Yes |
-| Joins | No | Yes |
-| Indexes | No. Every query reads its whole collection | Yes |
-| Unique and foreign-key constraints | No | Yes |
-| Full-text search | No | Yes |
-| Concurrent readers | No | Yes |
-| In memory | Yes | Yes |
-| In a browser | Yes, with the npm package | Yes, with its WebAssembly build |
-| Merge between copies | Yes, field by field, in any order | No. Its session extension records changes, but you must resolve conflicts |
-| A quick check that two copies match | Yes, compare their roots | No |
+|                                        | StarlingDB                                                                                   | SQLite                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Data                                   | JSON records in named collections                                                            | Tables, queried with SQL                                                  |
+| Transactions                           | Yes                                                                                          | Yes                                                                       |
+| Filters                                | Equals, not equal, ranges, `in`, starts with, ends with, substrings, array contains, and, or | All of those, and `like`, matching without case, nested fields            |
+| Sort                                   | Any number of fields, then ID                                                                | Any expressions                                                           |
+| Limit, offset, count, count by a field | Yes                                                                                          | Yes                                                                       |
+| Sum, min, max, average                 | No                                                                                           | Yes                                                                       |
+| Joins                                  | No                                                                                           | Yes                                                                       |
+| Indexes                                | No. Every query reads its whole collection                                                   | Yes                                                                       |
+| Unique and foreign-key constraints     | No                                                                                           | Yes                                                                       |
+| Full-text search                       | No                                                                                           | Yes                                                                       |
+| Concurrent readers                     | No                                                                                           | Yes                                                                       |
+| In memory                              | Yes                                                                                          | Yes                                                                       |
+| In a browser                           | Yes, with the npm package                                                                    | Yes, with its WebAssembly build                                           |
+| Merge between copies                   | Yes, field by field, in any order                                                            | No. Its session extension records changes, but you must resolve conflicts |
+| A quick check that two copies match    | Yes, compare their roots                                                                     | No                                                                        |
 
 ## Speed compared with SQLite
 
@@ -75,17 +75,17 @@ SQLite is set up the way an app might use it for the same data:
 
 If you add an index on a field, SQLite filters on that field much faster than either column here.
 
-| | StarlingDB | SQLite |
-| --- | ---: | ---: |
-| Load 100,000 in one commit | 313 ms | 200 ms |
-| Every record | 69 ms | 63 ms |
-| One list (1 in 20) | 22 ms | 52 ms |
-| Newest 25 | 17 ms | 60 ms |
-| Count not done, by list | 25 ms | 85 ms |
-| 10,000 gets by ID | 12 ms | 53 ms |
-| 1,000 inserts, a commit each | 108 ms | 246 ms |
-| 1,000 updates of two fields, a commit each | 170 ms | 237 ms |
-| 1,000 deletes, a commit each | 122 ms | 227 ms |
+|                                            | StarlingDB | SQLite |
+| ------------------------------------------ | ---------: | -----: |
+| Load 100,000 in one commit                 |     313 ms | 200 ms |
+| Every record                               |      69 ms |  63 ms |
+| One list (1 in 20)                         |      22 ms |  52 ms |
+| Newest 25                                  |      17 ms |  60 ms |
+| Count not done, by list                    |      25 ms |  85 ms |
+| 10,000 gets by ID                          |      12 ms |  53 ms |
+| 1,000 inserts, a commit each               |     108 ms | 246 ms |
+| 1,000 updates of two fields, a commit each |     170 ms | 237 ms |
+| 1,000 deletes, a commit each               |     122 ms | 227 ms |
 
 To run the benchmark yourself, use `cargo run --release --example bench_queries 100000`. It checks
 that both databases return the same records before it times them.

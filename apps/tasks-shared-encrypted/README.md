@@ -9,17 +9,17 @@ every database, and the people who share a project share its secret.
 Build the database packages once, from the repository's root (see the main README):
 
 ```bash
-bun install
-bun run --filter @starlingdb/core build
-bun run --filter @starlingdb/cloudflare build
-bun run --filter @starlingdb/worker build
-bun run --filter @starlingdb/react build
+pnpm install
+pnpm --filter @starlingdb/core build
+pnpm --filter @starlingdb/cloudflare build
+pnpm --filter @starlingdb/worker build
+pnpm --filter @starlingdb/react build
 ```
 
 Then, in this folder:
 
 ```bash
-bun run dev          # http://localhost:5173
+pnpm dev          # http://localhost:5173
 ```
 
 ### On your phone too, and with other people
@@ -28,21 +28,21 @@ Browsers only give a page its own files (OPFS) and WebCrypto on `https://` or `l
 phone can't use `http://<your-laptop>:5173`. Either:
 
 - **Tunnel** the dev server to a temporary `https://` address, with no account:
-  `bunx cloudflared tunnel --url http://localhost:5173`
-- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `bun run deploy`
+  `pnpm dlx cloudflared tunnel --url http://localhost:5173`
+- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `pnpm run deploy`
 
 Make a project, tap **Show members**, tap **Invite someone**, and send the link to someone else.
 **Add a device** on the list of projects puts all your projects on your phone.
 
 ## Secrets all the way down
 
-| Database | Sealed with | Holds |
-| --- | --- | --- |
-| Home, one per person | the person's secret | `projects`: each project's secret. `profile`: their name. |
-| Project, one per project | the project's secret | `info`: its name. `tasks`. `members`: who joined. |
+| Database                 | Sealed with          | Holds                                                     |
+| ------------------------ | -------------------- | --------------------------------------------------------- |
+| Home, one per person     | the person's secret  | `projects`: each project's secret. `profile`: their name. |
+| Project, one per project | the project's secret | `info`: its name. `tasks`. `members`: who joined.         |
 
-Each is opened with `sealed(app, mirror, secret)` and synced with a relay named by an *access
-key* that HKDF derives from its secret (`src/client.ts`). The server is one kind of relay
+Each is opened with `sealed(app, mirror, secret)` and synced with a relay named by an _access
+key_ that HKDF derives from its secret (`src/client.ts`). The server is one kind of relay
 (`server/index.ts`), and it can't tell a home from a project.
 
 - **Your devices:** the **Add a device** link carries your secret. A device with it opens

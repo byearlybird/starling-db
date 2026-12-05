@@ -56,7 +56,8 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
   /** Each mirror ID this device has worked out, to the record it stands for: a deletion names no record. */
   const names = new Map<string, { collection: string; id: string }>();
 
-  const hashed = async (name: string) => base64url(new Uint8Array(await crypto.subtle.sign("HMAC", keys.names, utf8(name)), 0, 16));
+  const hashed = async (name: string) =>
+    base64url(new Uint8Array(await crypto.subtle.sign("HMAC", keys.names, utf8(name)), 0, 16));
 
   async function mirrorId(collection: string, id: string): Promise<string> {
     const hid = await hashed(`${collection}/${id}`);
@@ -64,14 +65,23 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     return hid;
   }
 
-  async function sealField(hid: string, name: string, stamp: string, text: string): Promise<RecordField> {
+  async function sealField(
+    hid: string,
+    name: string,
+    stamp: string,
+    text: string,
+  ): Promise<RecordField> {
     const additionalData = utf8(`${hid}\n${name}\n${stamp}`);
     const payload = utf8(text);
     const nonceInput = new Uint8Array(additionalData.length + 1 + payload.length);
     nonceInput.set(additionalData);
     nonceInput.set(payload, additionalData.length + 1);
     const iv = new Uint8Array(await crypto.subtle.sign("HMAC", keys.nonces, nonceInput), 0, 12);
-    const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData }, keys.records, payload);
+    const box = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData },
+      keys.records,
+      payload,
+    );
     const sealedBytes = new Uint8Array(12 + box.byteLength);
     sealedBytes.set(iv);
     sealedBytes.set(new Uint8Array(box), 12);
@@ -81,7 +91,11 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
   async function openField(hid: string, { name, stamp, json }: RecordField): Promise<string> {
     const sealedBytes = unbase64(JSON.parse(json));
     const opened = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: sealedBytes.subarray(0, 12), additionalData: utf8(`${hid}\n${name}\n${stamp}`) },
+      {
+        name: "AES-GCM",
+        iv: sealedBytes.subarray(0, 12),
+        additionalData: utf8(`${hid}\n${name}\n${stamp}`),
+      },
       keys.records,
       sealedBytes.subarray(12),
     );
@@ -95,7 +109,9 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     const sealedFields = [await sealField(hid, NAME, NAME_STAMP, `${collection}/${id}`)];
     for (const { name, stamp, json } of fields) {
       // A field name holds no whitespace, so the first space ends it.
-      sealedFields.push(await sealField(hid, await hashed(`${collection}/${id}/${name}`), stamp, `${name} ${json}`));
+      sealedFields.push(
+        await sealField(hid, await hashed(`${collection}/${id}/${name}`), stamp, `${name} ${json}`),
+      );
     }
     return { collection: SEALED, id: hid, record: recordText(sealedFields) };
   }
@@ -112,12 +128,16 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     const name = await openField(hid, nameField);
     // Neither a collection nor an ID holds a slash.
     const [collection, id] = [name.slice(0, name.indexOf("/")), name.slice(name.indexOf("/") + 1)];
-    if ((await mirrorId(collection, id)) !== hid) throw new Error(`mirror record ${hid} does not match what it seals`);
+    if ((await mirrorId(collection, id)) !== hid)
+      throw new Error(`mirror record ${hid} does not match what it seals`);
     const fields: RecordField[] = [];
     for (const field of sealedFields) {
       if (field === nameField) continue;
       const text = await openField(hid, field);
-      const [fieldName, json] = [text.slice(0, text.indexOf(" ")), text.slice(text.indexOf(" ") + 1)];
+      const [fieldName, json] = [
+        text.slice(0, text.indexOf(" ")),
+        text.slice(text.indexOf(" ") + 1),
+      ];
       if ((await hashed(`${collection}/${id}/${fieldName}`)) !== field.name) {
         throw new Error(`mirror record ${hid} does not match what it seals`);
       }
@@ -157,7 +177,9 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
 
   // Brings the two into agreement. Where a record's stamps differ, each gives its version to the
   // other and both merges keep the later fields, so the rule for which wins lives only in the merge.
-  const inMirror = new Map((await mirror.changes()).filter((c) => c.collection === SEALED).map((c) => [c.id, c]));
+  const inMirror = new Map(
+    (await mirror.changes()).filter((c) => c.collection === SEALED).map((c) => [c.id, c]),
+  );
   const toSeal: Change[] = [];
   const toOpen: Change[] = [];
   for (const change of await app.changes()) {
@@ -242,18 +264,45 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
 function stampsOf(record: string): string {
   const fields = recordFields(record);
   if (!fields) return DELETED;
-  const stamps = fields.filter((field) => field.name !== NAME || field.stamp !== NAME_STAMP).map((field) => field.stamp);
+  const stamps = fields
+    .filter((field) => field.name !== NAME || field.stamp !== NAME_STAMP)
+    .map((field) => field.stamp);
   return stamps.sort().join(" ");
 }
 
 async function deriveKeys(secret: Uint8Array) {
-  const base = await crypto.subtle.importKey("raw", secret as Uint8Array<ArrayBuffer>, "HKDF", false, ["deriveKey"]);
-  const derive = (info: string, algorithm: AesKeyGenParams | HmacImportParams, usages: KeyUsage[]) =>
-    crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: utf8(info) }, base, algorithm, false, usages);
+  const base = await crypto.subtle.importKey(
+    "raw",
+    secret as Uint8Array<ArrayBuffer>,
+    "HKDF",
+    false,
+    ["deriveKey"],
+  );
+  const derive = (
+    info: string,
+    algorithm: AesKeyGenParams | HmacImportParams,
+    usages: KeyUsage[],
+  ) =>
+    crypto.subtle.deriveKey(
+      { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: utf8(info) },
+      base,
+      algorithm,
+      false,
+      usages,
+    );
   return {
-    records: await derive("starlingdb sealed records", { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]),
-    names: await derive("starlingdb sealed names", { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]),
-    nonces: await derive("starlingdb sealed nonces", { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]),
+    records: await derive("starlingdb sealed records", { name: "AES-GCM", length: 256 }, [
+      "encrypt",
+      "decrypt",
+    ]),
+    names: await derive("starlingdb sealed names", { name: "HMAC", hash: "SHA-256", length: 256 }, [
+      "sign",
+    ]),
+    nonces: await derive(
+      "starlingdb sealed nonces",
+      { name: "HMAC", hash: "SHA-256", length: 256 },
+      ["sign"],
+    ),
   };
 }
 
@@ -261,7 +310,8 @@ const utf8 = (text: string) => new TextEncoder().encode(text);
 
 function base64(bytes: Uint8Array): string {
   let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
 

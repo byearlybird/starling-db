@@ -42,11 +42,11 @@ You choose the ID of each record. Which kind of ID to use depends on the record:
 
 <Code code={region(source, "writes")} lang="rust" />
 
-| Call | What it does |
-| --- | --- |
+| Call     | What it does                                                   |
+| -------- | -------------------------------------------------------------- |
 | `insert` | Creates a record. It fails if the ID is in use or was deleted. |
-| `update` | Changes the fields you give and keeps the others. |
-| `delete` | Deletes the record. |
+| `update` | Changes the fields you give and keeps the others.              |
+| `delete` | Deletes the record.                                            |
 
 Changes are saved when you call `commit`. If you drop the transaction without calling `commit`,
 nothing is saved.
@@ -80,15 +80,15 @@ top-level fields of a record, not fields nested inside an object.
 The tests you can use depend on the type of the field. The compiler rejects a test that does not
 fit.
 
-| Test | Field types | Records it matches |
-| --- | --- | --- |
-| `eq` | Booleans, numbers, strings | The field equals the value. |
-| `ne` | Booleans, numbers, strings | The field holds a different value. Records without the field do not match. |
-| `is_in` | Booleans, numbers, strings | The field equals any value in the list. |
-| `lt`, `lte`, `gt`, `gte` | Numbers, strings | The field is within the limits. |
-| `starts_with`, `ends_with`, `includes` | Strings | The field starts with, ends with or holds the text. The tests are case-sensitive. |
-| `contains` | `Vec` | The array includes the value. |
-| `is_null` | `Option` | The field holds `null`. |
+| Test                                   | Field types                | Records it matches                                                                |
+| -------------------------------------- | -------------------------- | --------------------------------------------------------------------------------- |
+| `eq`                                   | Booleans, numbers, strings | The field equals the value.                                                       |
+| `ne`                                   | Booleans, numbers, strings | The field holds a different value. Records without the field do not match.        |
+| `is_in`                                | Booleans, numbers, strings | The field equals any value in the list.                                           |
+| `lt`, `lte`, `gt`, `gte`               | Numbers, strings           | The field is within the limits.                                                   |
+| `starts_with`, `ends_with`, `includes` | Strings                    | The field starts with, ends with or holds the text. The tests are case-sensitive. |
+| `contains`                             | `Vec`                      | The array includes the value.                                                     |
+| `is_null`                              | `Option`                   | The field holds `null`.                                                           |
 
 Combine filters with `and` and `or`.
 

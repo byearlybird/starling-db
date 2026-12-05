@@ -1,4 +1,4 @@
-// The Records and queries page shows the regions. Type-checked by `bun run --filter docs check`.
+// The Records and queries page shows the regions. Type-checked by `pnpm --filter docs check`.
 import { open } from "@starlingdb/core";
 
 // #region schema
@@ -37,8 +37,18 @@ function toggleDone(id: string) {
 
 // #region bulk
 await db.write([
-  { op: "insert", collection: "todos", id: crypto.randomUUID(), values: { title: "Ship", done: false, priority: 3, tags: [] } },
-  { op: "insert", collection: "todos", id: crypto.randomUUID(), values: { title: "Book flights", done: false, priority: 1, tags: ["home"] } },
+  {
+    op: "insert",
+    collection: "todos",
+    id: crypto.randomUUID(),
+    values: { title: "Ship", done: false, priority: 3, tags: [] },
+  },
+  {
+    op: "insert",
+    collection: "todos",
+    id: crypto.randomUUID(),
+    values: { title: "Book flights", done: false, priority: 1, tags: ["home"] },
+  },
   { op: "update", collection: "lists", id: "home", values: { name: "At home" } },
 ]);
 // #endregion
@@ -59,7 +69,9 @@ await db.query("todos", { where: { tags: { contains: "home" } } });
 
 // #region nested
 // Not done, and either urgent or due soon.
-await db.query("todos", { where: { done: false, any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] } });
+await db.query("todos", {
+  where: { done: false, any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] },
+});
 
 // `all` holds conditions that one object cannot, such as two `any`s.
 await db.query("todos", {

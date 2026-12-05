@@ -9,17 +9,17 @@ decides who's in each project.
 Build the database packages once, from the repository's root (see the main README):
 
 ```bash
-bun install
-bun run --filter @starlingdb/core build
-bun run --filter @starlingdb/cloudflare build
-bun run --filter @starlingdb/worker build
-bun run --filter @starlingdb/react build
+pnpm install
+pnpm --filter @starlingdb/core build
+pnpm --filter @starlingdb/cloudflare build
+pnpm --filter @starlingdb/worker build
+pnpm --filter @starlingdb/react build
 ```
 
 Then, in this folder:
 
 ```bash
-bun run dev          # http://localhost:5173
+pnpm dev          # http://localhost:5173
 ```
 
 ### On your phone too, and with other people
@@ -28,18 +28,18 @@ Browsers only give a page its own files (OPFS) and WebCrypto on `https://` or `l
 phone can't use `http://<your-laptop>:5173`. Either:
 
 - **Tunnel** the dev server to a temporary `https://` address, with no account:
-  `bunx cloudflared tunnel --url http://localhost:5173`
-- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `bun run deploy`
+  `pnpm dlx cloudflared tunnel --url http://localhost:5173`
+- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `pnpm run deploy`
 
 Make a project, tap **Show members**, tap **Invite someone**, and send the link to someone else.
 **Add a device** on the list of projects puts your own projects on your phone.
 
 ## The databases
 
-| Database | One for | Holds | Written by |
-| --- | --- | --- | --- |
-| Home | each person | `projects`: the projects they're in. `profile`: their name. | `projects` by the server, `profile` by their devices |
-| Project | each project | `info`: its name. `tasks`. | its members' devices |
+| Database | One for      | Holds                                                       | Written by                                           |
+| -------- | ------------ | ----------------------------------------------------------- | ---------------------------------------------------- |
+| Home     | each person  | `projects`: the projects they're in. `profile`: their name. | `projects` by the server, `profile` by their devices |
+| Project  | each project | `info`: its name. `tasks`.                                  | its members' devices                                 |
 
 Each is a file on each device and a Durable Object on the server (`Home` and `Project` in
 `server/index.ts`), synced the way the `tasks` app's one database is.

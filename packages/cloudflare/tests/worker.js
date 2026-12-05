@@ -35,10 +35,15 @@ export class Copy extends DurableObject {
     const model = checkFile(durableFile(this.ctx.storage), { steps, span, seed: pageBytes ?? 0 });
     const again = durableFile(this.ctx.storage);
     const held = new Uint8Array(model.length + 1);
-    if (again.read(held, { at: 0 }) !== model.length || held.subarray(0, model.length).some((byte, index) => byte !== model[index])) {
+    if (
+      again.read(held, { at: 0 }) !== model.length ||
+      held.subarray(0, model.length).some((byte, index) => byte !== model[index])
+    ) {
       throw new Error("the file opened again differs from the model");
     }
-    const [{ pages, longest }] = this.ctx.storage.sql.exec("SELECT COUNT(*) AS pages, MAX(LENGTH(bytes)) AS longest FROM starling_pages").toArray();
+    const [{ pages, longest }] = this.ctx.storage.sql
+      .exec("SELECT COUNT(*) AS pages, MAX(LENGTH(bytes)) AS longest FROM starling_pages")
+      .toArray();
     return { pages, longest };
   }
 }
@@ -55,10 +60,15 @@ export default {
   async fetch(request, env) {
     const [, name, method] = new URL(request.url).pathname.split("/");
     // A device's own requests go to the object as they are: it answers both a sync and a socket.
-    if (name === "shared" && method === "device") return env.SHARED.get(env.SHARED.idFromName("shared")).fetch(request);
+    if (name === "shared" && method === "device")
+      return env.SHARED.get(env.SHARED.idFromName("shared")).fetch(request);
     if (name === "shared") {
       try {
-        return Response.json((await env.SHARED.get(env.SHARED.idFromName("shared"))[method](...(await request.json()))) ?? null);
+        return Response.json(
+          (await env.SHARED.get(env.SHARED.idFromName("shared"))[method](
+            ...(await request.json()),
+          )) ?? null,
+        );
       } catch (error) {
         return new Response(String(error), { status: 500 });
       }

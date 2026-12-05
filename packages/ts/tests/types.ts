@@ -27,22 +27,51 @@ new DbClass<{ todos: Todo }>(handle, "laptop");
 new DbClass<{ todos: Todo }>(file, "server");
 
 const open: Found<Todo>[] = db.query("todos", {
-  where: { done: false, listID: null, due: { gte: "2026-11-01", lt: "2026-12-01" }, priority: { gte: 2 } },
+  where: {
+    done: false,
+    listID: null,
+    due: { gte: "2026-11-01", lt: "2026-12-01" },
+    priority: { gte: 2 },
+  },
   orderBy: { field: "due", direction: "desc" },
   limit: 25,
 });
 db.query("todos", { where: [{ done: true }, { priority: 3 }] });
 db.query("lists");
-db.query("todos", { orderBy: [{ field: "priority", direction: "desc" }, { field: "due" }], limit: 25 });
-db.query("todos", { where: { priority: { not: 3, in: [1, 2] }, title: { startsWith: "Buy" }, done: { not: true } } });
+db.query("todos", {
+  orderBy: [{ field: "priority", direction: "desc" }, { field: "due" }],
+  limit: 25,
+});
+db.query("todos", {
+  where: { priority: { not: 3, in: [1, 2] }, title: { startsWith: "Buy" }, done: { not: true } },
+});
 db.query("todos", { where: { title: { endsWith: "milk", includes: "y m" } } });
-db.query("todos", { where: { listID: { in: ["inbox", null] }, due: { startsWith: "2026-11", gte: "2026-11-10" } } });
+db.query("todos", {
+  where: { listID: { in: ["inbox", null] }, due: { startsWith: "2026-11", gte: "2026-11-10" } },
+});
 db.query("todos", { where: { tags: { contains: "home" }, done: false } });
-db.query("todos", { where: { done: false, any: [{ priority: 3 }, { all: [{ due: { lt: "2026-12-01" } }, [{ listID: null }]] }] } });
-db.count("todos", { where: { all: [{ any: [{ priority: 1 }, { done: true }] }, { any: [{ tags: { contains: "home" } }, { listID: "inbox" }] }] } });
+db.query("todos", {
+  where: {
+    done: false,
+    any: [{ priority: 3 }, { all: [{ due: { lt: "2026-12-01" } }, [{ listID: null }]] }],
+  },
+});
+db.count("todos", {
+  where: {
+    all: [
+      { any: [{ priority: 1 }, { done: true }] },
+      { any: [{ tags: { contains: "home" } }, { listID: "inbox" }] },
+    ],
+  },
+});
 untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
 (db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
-const total: number = db.count("todos", { where: { done: false }, orderBy: { field: "due" }, offset: 50, limit: 25 });
+const total: number = db.count("todos", {
+  where: { done: false },
+  orderBy: { field: "due" },
+  offset: 50,
+  limit: 25,
+});
 const names: string[] = db.collections();
 const writer: string | undefined = db.stamps("todos", "t1")?.title?.device;
 const gone: string[] = db.deletedIds("todos", 25);
@@ -52,10 +81,14 @@ db.insert("lists", "inbox", { name: "Inbox" });
 db.update("todos", "t1", { done: true });
 db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 } }]);
 
-const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", { done: false });
+const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", {
+  done: false,
+});
 const byList: Map<string | null | undefined, number> = db.countBy("todos", "listID");
 
-const changed: { collection: string; id: string }[] = db.merge([{ collection: "todos", id: "t1", record: "deleted" }]);
+const changed: { collection: string; id: string }[] = db.merge([
+  { collection: "todos", id: "t1", record: "deleted" },
+]);
 
 const title: string | undefined = db.transaction((tx) => {
   tx.update("todos", "t1", { done: true });
@@ -149,4 +182,4 @@ db.answerSync({ device: "laptop" });
 db.finishSync({ request: () => ({}) }, {});
 
 // @ts-expect-error a file must have all six methods
-new DbClass(({ read: () => 0, write: () => 0 }), "server");
+new DbClass({ read: () => 0, write: () => 0 }, "server");

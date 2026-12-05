@@ -17,7 +17,15 @@ const homeKey = await accessKey(mySecret);
 export const me = await derive(mySecret, "tasks member id");
 
 function sealedAt(key: string, secret: Uint8Array): OpenOptions {
-  return { file: key, secret, sync: { url: "/api/sync", live: `/api/live?key=${key}`, headers: { Authorization: `Bearer ${key}` } } };
+  return {
+    file: key,
+    secret,
+    sync: {
+      url: "/api/sync",
+      live: `/api/live?key=${key}`,
+      headers: { Authorization: `Bearer ${key}` },
+    },
+  };
 }
 
 export const client = createClient(databases, {
@@ -32,7 +40,10 @@ export const { useDatabase, useDatabases, useQuery, useSyncStatus } = createHook
 
 export function useProjects(home: HomeDb | undefined) {
   const memberships = useQuery(home, (home) => home.memberships());
-  const projects = (member: boolean) => memberships?.filter(({ values }) => values.member === member).map(({ id, values }) => ({ id, secret: values.secret })) ?? [];
+  const projects = (member: boolean) =>
+    memberships
+      ?.filter(({ values }) => values.member === member)
+      .map(({ id, values }) => ({ id, secret: values.secret })) ?? [];
   const joined = projects(true);
   const left = projects(false);
   const dbs = useDatabases("project", joined);
@@ -43,7 +54,12 @@ export function useProjects(home: HomeDb | undefined) {
     for (const project of left) void client.remove("project", project);
   }, [left.map(({ id }) => id).join()]);
 
-  return memberships && { open: joined.map((project, i) => ({ ...project, db: dbs[i] })), left: left.map(({ id }) => id) };
+  return (
+    memberships && {
+      open: joined.map((project, i) => ({ ...project, db: dbs[i] })),
+      left: left.map(({ id }) => id),
+    }
+  );
 }
 
 export async function createProject(home: HomeDb, name: string) {
@@ -81,7 +97,9 @@ export async function removeMembers(home: HomeDb, id: string, db: ProjectDb, rem
   const everything = await db.everything();
   const secret = crypto.getRandomValues(new Uint8Array(32));
   const fresh = await addProject(home, secret);
-  await withProject({ id: fresh, secret: base64url(secret) }, (db) => db.copyFrom(everything, removed));
+  await withProject({ id: fresh, secret: base64url(secret) }, (db) =>
+    db.copyFrom(everything, removed),
+  );
 
   // A project's ID is its access key.
   await fetch("/api/close", { method: "POST", headers: { Authorization: `Bearer ${id}` } });
@@ -100,7 +118,10 @@ async function addProject(home: HomeDb, secret: Uint8Array) {
 }
 
 // For a project `useProjects` hasn't opened yet, as just after adding it.
-async function withProject<T>(project: { id: string; secret: string }, run: (db: ProjectDb) => Promise<T>) {
+async function withProject<T>(
+  project: { id: string; secret: string },
+  run: (db: ProjectDb) => Promise<T>,
+) {
   const db = client.open("project", project);
   try {
     return await run(db);
@@ -114,8 +135,18 @@ function accessKey(secret: Uint8Array) {
 }
 
 async function derive(secret: Uint8Array, purpose: string): Promise<string> {
-  const base = await crypto.subtle.importKey("raw", secret as Uint8Array<ArrayBuffer>, "HKDF", false, ["deriveBits"]);
+  const base = await crypto.subtle.importKey(
+    "raw",
+    secret as Uint8Array<ArrayBuffer>,
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
   const info = new TextEncoder().encode(purpose);
-  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info }, base, 128);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info },
+    base,
+    128,
+  );
   return base64url(new Uint8Array(bits));
 }

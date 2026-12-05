@@ -99,4 +99,7 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   }
 }
 
-declare const WebSocketPair: new () => Record<string, { send(message: string): void; close(code?: number, reason?: string): void }>;
+declare const WebSocketPair: new () => Record<
+  string,
+  { send(message: string): void; close(code?: number, reason?: string): void }
+>;

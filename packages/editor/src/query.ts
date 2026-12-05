@@ -6,7 +6,9 @@ export type Direction = "asc" | "desc";
 
 export type QueryText = { filter: string; sortField: string; direction: Direction };
 
-export type ParsedQuery = { kind: "ok"; query: Query<Untyped[string]> } | { kind: "error"; message: string };
+export type ParsedQuery =
+  | { kind: "ok"; query: Query<Untyped[string]> }
+  | { kind: "error"; message: string };
 
 export function parseQuery(text: QueryText): ParsedQuery {
   const query: Query<Untyped[string]> = {};
@@ -16,10 +18,16 @@ export function parseQuery(text: QueryText): ParsedQuery {
     try {
       where = JSON.parse(filter);
     } catch (error) {
-      return { kind: "error", message: `The filter is not JSON: ${error instanceof Error ? error.message : String(error)}` };
+      return {
+        kind: "error",
+        message: `The filter is not JSON: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
     if (typeof where !== "object" || where === null) {
-      return { kind: "error", message: 'The filter must be an object, such as { "done": false }, or an array of them.' };
+      return {
+        kind: "error",
+        message: 'The filter must be an object, such as { "done": false }, or an array of them.',
+      };
     }
     query.where = where as Query<Untyped[string]>["where"];
   }

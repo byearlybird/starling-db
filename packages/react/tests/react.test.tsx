@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vite-plus/test";
 import { Component, StrictMode, act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Database } from "@starlingdb/worker";
@@ -46,7 +46,7 @@ async function render(ui: ReactNode) {
 
 /** Lets messages to and from the worker side, and the renders they cause, finish. */
 async function settle() {
-  for (let i = 0; i < 5; i++) await act(() => Bun.sleep(5));
+  for (let i = 0; i < 5; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 }
 
 test("a query shows what the database holds, and again after each change", async () => {
@@ -154,7 +154,11 @@ test("useDatabases opens one database per item, and closes one that leaves the l
   function Lists({ files }: { files: string[] }) {
     const dbs = useDatabases("notes", files);
     const ready = dbs.every((db) => db !== undefined);
-    const counts = useQuery(client, async () => (ready ? Promise.all(dbs.map((db) => db!.texts())) : undefined), [files.join(), ready]);
+    const counts = useQuery(
+      client,
+      async () => (ready ? Promise.all(dbs.map((db) => db!.texts())) : undefined),
+      [files.join(), ready],
+    );
     return <p>{counts ? counts.map((texts) => texts.length).join(",") : "loading"}</p>;
   }
   const b = client.open("notes", "b");
@@ -164,7 +168,13 @@ test("useDatabases opens one database per item, and closes one that leaves the l
   const { container, root } = await render(<Lists files={["a", "b"]} />);
   await settle();
   expect(container.textContent).toBe("0,1");
-  await act(async () => root.render(<StrictMode><Lists files={["b", "c"]} /></StrictMode>));
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <Lists files={["b", "c"]} />
+      </StrictMode>,
+    ),
+  );
   await settle();
   expect(container.textContent).toBe("1,0");
   // "b" stayed open across the change; "a" was closed.

@@ -10,7 +10,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 /** Label it with a verb and an object: "Add task", not "Add". */
 export function Button({ variant = "secondary", size = "md", className, ...rest }: ButtonProps) {
-  return <button type="button" {...rest} className={cx("st-btn", `st-btn-${variant}`, size === "sm" && "st-btn-sm", className)} />;
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={cx("st-btn", `st-btn-${variant}`, size === "sm" && "st-btn-sm", className)}
+    />
+  );
 }
 
 export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -28,7 +34,13 @@ export function TextField({ label, hint, id, className, ...rest }: TextFieldProp
           {label}
         </label>
       )}
-      <input className="st-input" type="text" {...rest} id={inputId} aria-describedby={hint ? `${inputId}-hint` : undefined} />
+      <input
+        className="st-input"
+        type="text"
+        {...rest}
+        id={inputId}
+        aria-describedby={hint ? `${inputId}-hint` : undefined}
+      />
       {hint && (
         <p id={`${inputId}-hint`} className="st-field-hint" style={{ margin: 0 }}>
           {hint}
@@ -52,7 +64,11 @@ export function Checkbox({ label, className, ...rest }: CheckboxProps) {
 }
 
 export type SyncState = "synced" | "syncing" | "offline";
-const syncNames: Record<SyncState, string> = { synced: "Synced", syncing: "Syncing", offline: "Offline" };
+const syncNames: Record<SyncState, string> = {
+  synced: "Synced",
+  syncing: "Syncing",
+  offline: "Offline",
+};
 
 /** Offline is a normal state: say so in `detail`. */
 export function SyncStatus({ state, detail }: { state: SyncState; detail?: string }) {
