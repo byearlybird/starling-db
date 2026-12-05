@@ -5,7 +5,7 @@
   Tests that workers sharing one database (src/index.ts) pass its file between them. Two workers of
   one page stand in for two tabs: Web Locks, BroadcastChannel and OPFS treat them the same.
 
-    bun run --filter starlingdb build
+    bun run --filter @starlingdb/core build
     python3 -m http.server 8765        (in the repository root)
     open http://localhost:8765/packages/ts/tests/tabs.html
 

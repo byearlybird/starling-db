@@ -1,7 +1,7 @@
 // What a database is: a class whose type argument is its schema and whose methods are what the
 // page can do with it. Both sides import it: the worker runs the methods, and the page learns
 // their names and types from the class.
-import type { Collections, Tx } from "starlingdb";
+import type { Collections, Tx } from "@starlingdb/core";
 
 /** Names a database handle has already, so no method may take them. */
 export const RESERVED = ["status", "onChange", "onStatus", "sync", "close", "destroy"];

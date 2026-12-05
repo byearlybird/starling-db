@@ -1,6 +1,6 @@
 // The package under Node, which the other tests do not run on: a server's copy in a file on disk
 // answering a device, and processes and threads that race to open one file. Run by
-// `bun run --filter starlingdb test`, after a build.
+// `bun run --filter @starlingdb/core test`, after a build.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -8,8 +8,8 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { openInMemory } from "../dist/index.js";
-import { Db, answerSync, diskFile } from "../dist/node.js";
+import { openInMemory } from "@starlingdb/core";
+import { Db, answerSync, diskFile } from "@starlingdb/core/node";
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), "starling-")), "user.starling");
 const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));

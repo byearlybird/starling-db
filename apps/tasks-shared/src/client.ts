@@ -2,8 +2,8 @@
 // they're in, and each project has a database of its own. The library opens and syncs each one;
 // `useProjects` decides which are open: one for each project the home database lists.
 import { useEffect } from "react";
-import { createHooks } from "starlingdb-react";
-import { createClient, type Handle, type OpenOptions } from "starlingdb-worker";
+import { createHooks } from "@starlingdb/react";
+import { createClient, type Handle, type OpenOptions } from "@starlingdb/worker";
 import { personOf } from "../server/person";
 import { databases, type Home } from "./db";
 import { personKey } from "./identity";

@@ -1,4 +1,4 @@
-/* Everything an app needs: import "starling-mono/styles.css" once. */
+/* Everything an app needs: import "@starlingdb/mono/styles.css" once. */
 @import "./tokens.css";
 @import "./components.css";
 @import "./app.css";

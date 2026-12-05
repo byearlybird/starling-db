@@ -28,16 +28,16 @@ import type {
   Where,
   Write,
 } from "./starlingdb.js";
-import { memoryFile } from "./memory-file.js";
-import { askSync } from "./sync.js";
-import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
+import { memoryFile } from "./memory-file";
+import { askSync } from "./sync";
+import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
 
-export { memoryFile } from "./memory-file.js";
-export { answerSync } from "./sync.js";
-export { generateSecret, sealed } from "./sealed.js";
-export type { SealedDb } from "./sealed.js";
-export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync.js";
-export type { Change, Changed, Collections, Found, Query, Stamp, State, Tx, Where, Write } from "./starlingdb.js";
+export { memoryFile } from "./memory-file";
+export { answerSync } from "./sync";
+export { generateSecret, sealed } from "./sealed";
+export type { SealedDb } from "./sealed";
+export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
+export type { Change, Changed, Collections, Found, Query, Stamp, State, SyncFile, Tx, Where, Write } from "./starlingdb.js";
 
 /** `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does. */
 export type SharedDb<Schema extends Collections<Schema> = Untyped> = {

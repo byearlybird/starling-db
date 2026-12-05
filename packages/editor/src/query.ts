@@ -1,7 +1,7 @@
 // The editor's pure parts: what the query bar's text means, and how a page of results is labelled.
 // The database checks a `where` in full and says what is wrong with it, so this only turns the
 // text into JSON and catches what the database could not explain as well.
-import type { Json, Query, Untyped } from "starlingdb/wasm";
+import type { Json, Query, Untyped } from "@starlingdb/core/wasm";
 
 export type Direction = "asc" | "desc";
 

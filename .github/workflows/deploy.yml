@@ -41,8 +41,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
 
-      - run: bun run --filter starlingdb build
-      - run: bun run --filter starlingdb-editor build
+      - run: bun run --filter @starlingdb/core build
+      - run: bun run --filter @starlingdb/editor build
       - run: bun run --filter docs check
       - run: bun run --filter docs build
 

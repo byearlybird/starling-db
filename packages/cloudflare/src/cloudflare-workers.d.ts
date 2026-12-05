@@ -1,7 +1,7 @@
 // What synced-object.ts uses of the Workers runtime, so this package builds without Cloudflare's
-// own types. An app that imports `starlingdb/cloudflare` has those, and they take this one's place.
+// own types. An app that imports `@starlingdb/cloudflare` has those, and they take this one's place.
 declare module "cloudflare:workers" {
-  import type { SqlStorage } from "./durable-file.js";
+  import type { SqlStorage } from "./durable-file";
 
   type Socket = { send(message: string): void; close(code?: number, reason?: string): void };
 

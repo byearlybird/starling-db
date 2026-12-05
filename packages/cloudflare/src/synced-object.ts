@@ -1,8 +1,8 @@
 // The server's half of syncing, as a Durable Object to extend: it holds one database's copy,
 // answers each device's sync, and tells the devices with a socket open when the copy changed.
-// It speaks what starlingdb-worker's `sync` option expects of a server.
+// It speaks what @starlingdb/worker's `sync` option expects of a server.
 //
-//   import { SyncedObject } from "starlingdb/cloudflare";
+//   import { SyncedObject } from "@starlingdb/cloudflare";
 //
 //   export class Account extends SyncedObject<Env> {}
 //
@@ -11,15 +11,13 @@
 //
 // The Worker decides who may reach which object; the object does the rest.
 import { DurableObject } from "cloudflare:workers";
-import { durableFile } from "./durable-file.js";
-import { Db } from "./starlingdb.js";
-import { answerSync, type SyncReply, type SyncRequest } from "./sync.js";
+import { answerSync, type SyncReply, type SyncRequest } from "@starlingdb/core";
+import { CHANGED, GONE_CLOSE_CODE, handleSync } from "@starlingdb/core/http";
+import { Db } from "@starlingdb/core/wasm";
+import { durableFile } from "./durable-file";
 
 /** What the runtime passes a Durable Object's constructor first: its `DurableObjectState`. */
 type State = ConstructorParameters<typeof DurableObject>[0];
-
-/** The close code that tells a device's socket what 410 tells its sync: the database is gone. */
-const GONE = 4410;
 
 /**
  * A Durable Object that holds a database's copy and syncs it with devices. Extend it, and add
@@ -70,9 +68,12 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
    */
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") === "websocket") return this.accept();
-    if (request.method !== "POST") return new Response("POST a sync request, or open a WebSocket", { status: 405 });
-    const reply = this.sync(await request.json());
-    return reply ? Response.json(reply) : new Response("closed", { status: 410 });
+    // Closed, the storage under `db` is gone: only the 410 is answered, without reading it.
+    if (this.closed) return handleSync(request, undefined);
+    const before = this.db.root();
+    const response = await handleSync(request, this.db);
+    if (this.db.root() !== before) this.changed();
+    return response;
   }
 
   /**
@@ -80,7 +81,7 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
    * it; call it after a method of yours writes to `db`.
    */
   protected changed(): void {
-    for (const socket of this.ctx.getWebSockets()) socket.send("changed");
+    for (const socket of this.ctx.getWebSockets()) socket.send(CHANGED);
   }
 
   /**
@@ -91,7 +92,7 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   protected accept(...tags: string[]): Response {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, tags);
-    if (this.closed) server.close(GONE, "closed");
+    if (this.closed) server.close(GONE_CLOSE_CODE, "closed");
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
@@ -111,7 +112,7 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   async close(): Promise<void> {
     await this.ctx.storage.deleteAll();
     this.ctx.storage.kv.put("starling_closed", true);
-    for (const socket of this.ctx.getWebSockets()) socket.close(GONE, "closed");
+    for (const socket of this.ctx.getWebSockets()) socket.close(GONE_CLOSE_CODE, "closed");
   }
 }
 

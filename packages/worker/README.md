@@ -1,4 +1,4 @@
-# starlingdb-worker
+# @starlingdb/worker
 
 [starlingdb](../ts) in a web worker, without writing the worker.
 
@@ -16,7 +16,7 @@ It can also sync each database with a server and keep it in step.
 
 ```ts
 // db.ts: imported by both the page and the worker
-import { Database } from "starlingdb-worker";
+import { Database } from "@starlingdb/worker";
 
 export class Tasks extends Database<{ tasks: { title: string; done: boolean } }> {
   add(title: string) {
@@ -35,7 +35,7 @@ export const databases = { tasks: Tasks };
 
 ```ts
 // db.worker.ts
-import { serve } from "starlingdb-worker/serve";
+import { serve } from "@starlingdb/worker/serve";
 import { databases } from "./db";
 
 serve(databases);
@@ -43,7 +43,7 @@ serve(databases);
 
 ```ts
 // client.ts: the page's side
-import { createClient } from "starlingdb-worker";
+import { createClient } from "@starlingdb/worker";
 import { databases } from "./db";
 
 export const client = createClient(databases, {
@@ -108,7 +108,7 @@ An opener takes one argument at most: several values go in an object. Its option
 | `sync.live` | A WebSocket on which the server says "changed". The library syncs when it opens and on every message, and reconnects when it drops. |
 | `sync.headers` | Sent with every sync request, e.g. `Authorization`. |
 
-On Cloudflare, `SyncedObject` from `starlingdb/cloudflare` is the server's half of `sync`: it
+On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`: it
 answers `url`, and is the socket at `live`.
 
 - **`client.open`** returns the database at once. Its calls wait until it's open. Opening a file
@@ -142,11 +142,11 @@ The four apps in [`apps/`](../../apps) use it, from one database to many, sealed
 
 ## Testing an app
 
-`createClientInMemory` (from `starlingdb-worker/memory`) is `createClient` without a worker: it runs
+`createClientInMemory` (from `@starlingdb/worker/memory`) is `createClient` without a worker: it runs
 the worker's half in the same process, on databases in memory. It needs no worker and no OPFS, so it works in Bun, Node or a test runner's DOM:
 
 ```ts
-import { createClientInMemory } from "starlingdb-worker/memory";
+import { createClientInMemory } from "@starlingdb/worker/memory";
 
 const client = createClientInMemory({ tasks: Tasks }, { open: { tasks: () => ({ file: "tasks" }) } });
 const db = client.open("tasks");
@@ -156,7 +156,7 @@ await db.add("Buy milk");
 ## Tests
 
 ```bash
-bun run --filter starlingdb-worker test
+bun run --filter @starlingdb/worker test
 ```
 
 The tests run the page's and the worker's halves in one process, joined by a `MessageChannel`, on

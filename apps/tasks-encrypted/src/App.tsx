@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AddForm, Button, Page, Panel, ShareLink, TaskList } from "starling-mono";
+import { AddForm, Button, Page, Panel, ShareLink, TaskList } from "@starlingdb/mono";
 import { secretLink } from "./secret";
 import { secret, serverRecords, useDatabase, useQuery, useSyncStatus } from "./client";
 

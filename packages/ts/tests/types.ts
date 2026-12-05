@@ -1,7 +1,7 @@
 // What the TypeScript declarations accept and refuse. Nothing here runs: it passes when
 // `tsc` finds no error, and each `@ts-expect-error` line is one the compiler must refuse.
 //
-//   bun run --filter starlingdb test
+//   bun run --filter @starlingdb/core test
 import type { Db, Found, SyncFile } from "../../core/src/wasm";
 
 type Todo = {

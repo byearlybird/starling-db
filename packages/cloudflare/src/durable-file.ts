@@ -9,7 +9,7 @@
 // Durable Objects commit what one request wrote together, before its response leaves, so `flush`
 // has nothing to do. The object must be SQLite-backed (`new_sqlite_classes` in its migration):
 // only those have the synchronous `sql` this reads and writes through.
-import type { SyncFile } from "./starlingdb.js";
+import type { SyncFile } from "@starlingdb/core";
 
 /** What this needs of a Durable Object's `ctx.storage.sql`. */
 export type SqlStorage = {

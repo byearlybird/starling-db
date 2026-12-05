@@ -1,18 +1,18 @@
-# starlingdb-react
+# @starlingdb/react
 
-React hooks for [starlingdb-worker](../worker): for a client's databases, what they hold, and how
+React hooks for [@starlingdb/worker](../worker): for a client's databases, what they hold, and how
 they sync.
 
 ## Setup
 
-`createHooks` makes the hooks for a client (see starlingdb-worker's README for the client, the
+`createHooks` makes the hooks for a client (see @starlingdb/worker's README for the client, the
 database classes and the worker file), so every hook knows the databases' methods and how each is
 opened:
 
 ```ts
 // client.ts
-import { createHooks } from "starlingdb-react";
-import { createClient } from "starlingdb-worker";
+import { createHooks } from "@starlingdb/react";
+import { createClient } from "@starlingdb/worker";
 import { databases } from "./db";
 
 export const client = createClient(databases, {
@@ -66,7 +66,7 @@ and `client.remove("project", id)` name a database as the hooks do.
 
 ## Testing
 
-`createClientInMemory` from `starlingdb-worker/memory` is a client with no worker, on databases in
+`createClientInMemory` from `@starlingdb/worker/memory` is a client with no worker, on databases in
 memory. Give `createHooks` one in place of the real client:
 
 ```ts
@@ -79,7 +79,7 @@ The four apps in [`apps/`](../../apps) use the hooks.
 ## Tests
 
 ```bash
-bun run --filter starlingdb-react test
+bun run --filter @starlingdb/react test
 ```
 
 They render the hooks in StrictMode, in happy-dom, on databases in memory.

@@ -10,9 +10,10 @@ Build the database packages once, from the repository's root (see the main READM
 
 ```bash
 bun install
-bun run --filter starlingdb build
-bun run --filter starlingdb-worker build
-bun run --filter starlingdb-react build
+bun run --filter @starlingdb/core build
+bun run --filter @starlingdb/cloudflare build
+bun run --filter @starlingdb/worker build
+bun run --filter @starlingdb/react build
 ```
 
 Then, in this folder:

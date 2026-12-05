@@ -3,7 +3,7 @@
 //
 // Who may sync a project is the server's to say: the member list lives in the project object's
 // own storage, beside the database rather than in it, so no member can edit it by syncing.
-import { SyncedObject } from "starlingdb/cloudflare";
+import { SyncedObject } from "@starlingdb/cloudflare";
 import { base64url, personOf } from "./person";
 
 type Env = { HOMES: DurableObjectNamespace<Home>; PROJECTS: DurableObjectNamespace<Project> };

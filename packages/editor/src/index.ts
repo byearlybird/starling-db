@@ -1,8 +1,8 @@
 // An editor for a starlingdb database: its collections, and the records of one
 // collection as documents, found with the same `where` and `orderBy` as the API, and edited in place.
 //
-//   import { mount } from "starlingdb-editor";
-//   import "starlingdb-editor/editor.css";   // needs Starling Mono's tokens and stylesheet
+//   import { mount } from "@starlingdb/editor";
+//   import "@starlingdb/editor/editor.css";   // needs Starling Mono's tokens and stylesheet
 //   mount(document.querySelector("#editor"), await open("app.starling", "editor"), "app.starling");
 //
 // It reads and writes through the `SharedDb` it is given, so on the app's own origin it works on
@@ -12,10 +12,10 @@
 // Open file reads a file from disk into a database in memory: changes to it are kept only by
 // downloading the file again. Merge a copy merges every record of another file into the database
 // being looked at, as syncing with that copy would, and leaves the copy's file as it was.
-import { openInMemory, type SharedDb } from "starlingdb";
-import type { Query, Untyped } from "starlingdb/wasm";
-import { mergeReport, parseEdit, parseRecord } from "./edit.js";
-import { type Direction, parseQuery } from "./query.js";
+import { openInMemory, type SharedDb } from "@starlingdb/core";
+import type { Query, Untyped } from "@starlingdb/core/wasm";
+import { mergeReport, parseEdit, parseRecord } from "./edit";
+import { type Direction, parseQuery } from "./query";
 import {
   addFieldRow,
   addRecordForm,
@@ -30,7 +30,7 @@ import {
   showPage,
   showSidebar,
   typedFields,
-} from "./render.js";
+} from "./render";
 
 const PAGE_SIZE = 20;
 /** One more than that are read, to tell whether there are more. */

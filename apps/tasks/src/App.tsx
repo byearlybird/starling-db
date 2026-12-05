@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AddForm, Button, Page, Panel, ShareLink, TaskList } from "starling-mono";
+import { AddForm, Button, Page, Panel, ShareLink, TaskList } from "@starlingdb/mono";
 import { accountLink } from "./account";
 import { account, useDatabase, useQuery, useSyncStatus } from "./client";
 

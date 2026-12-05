@@ -1,12 +1,12 @@
-# starling-mono
+# @starlingdb/mono
 
 [Starling Mono](https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg), the design system, as CSS and
 React components, for the four tasks apps in `apps/`. It's a workspace package, used from
 source: there is no build step.
 
 ```tsx
-import "starling-mono/styles.css";
-import { Button, Page, TaskList } from "starling-mono";
+import "@starlingdb/mono/styles.css";
+import { Button, Page, TaskList } from "@starlingdb/mono";
 ```
 
 | File | What it holds |

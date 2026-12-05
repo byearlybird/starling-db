@@ -1,7 +1,7 @@
 // The relay: one Durable Object for each secret, holding that person's tasks sealed. It's the same
 // server as the tasks app's: syncing reads only each record's stamp, never what it holds, so the
 // relay needs no key and never sees one.
-import { SyncedObject } from "starlingdb/cloudflare";
+import { SyncedObject } from "@starlingdb/cloudflare";
 
 type Env = { RELAYS: DurableObjectNamespace<Relay> };
 

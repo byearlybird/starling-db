@@ -1,7 +1,7 @@
 // The TypeScript quickstart's code, type-checked by `bun run --filter docs check`. The pages show
 // the regions.
 // #region open
-import { open } from "starlingdb";
+import { open } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean; due?: string };
 
@@ -23,7 +23,7 @@ for (const { id, values } of notDone) console.log(id, values.title);
 // #endregion
 
 // #region merge
-import { openInMemory } from "starlingdb";
+import { openInMemory } from "@starlingdb/core";
 
 const phone = await openInMemory<{ todos: Todo }>("phone");
 // The phone asks, and this copy answers each request.

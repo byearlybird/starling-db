@@ -11,10 +11,11 @@
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "starling-mono": "workspace:*",
-    "starlingdb": "workspace:*",
-    "starlingdb-react": "workspace:*",
-    "starlingdb-worker": "workspace:*"
+    "@starlingdb/mono": "workspace:*",
+    "@starlingdb/cloudflare": "workspace:*",
+    "@starlingdb/core": "workspace:*",
+    "@starlingdb/react": "workspace:*",
+    "@starlingdb/worker": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.0",

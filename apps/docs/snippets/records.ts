@@ -1,5 +1,5 @@
 // The code of the TypeScript "Records and queries" page, type-checked by `bun run --filter docs check`.
-import { open } from "starlingdb";
+import { open } from "@starlingdb/core";
 
 // #region schema
 type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };

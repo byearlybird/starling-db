@@ -1,17 +1,16 @@
 // A server's copy in a Cloudflare Durable Object, on the Workers runtime that Miniflare runs
 // locally: the file `durableFile` keeps in the object's storage, and devices syncing with the
-// copy in it. Run under Node by `bun run --filter starlingdb test`, after a build.
+// copy in it. Run under Node by `bun run --filter @starlingdb/cloudflare test`, after core and this package are built.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
-import { openInMemory } from "../dist/index.js";
-import { initSync } from "../dist/starlingdb.js";
-
-// Loads the wasm from its file: `openInMemory` would fetch it, which Node cannot do from disk.
-initSync({ module: readFileSync(new URL("../dist/starlingdb_bg.wasm", import.meta.url)) });
+import { openInMemory } from "@starlingdb/core";
+// Sets up the wasm from its file, for the devices here: `openInMemory` would fetch it, which Node
+// cannot do from disk.
+import "@starlingdb/core/node";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const storage = mkdtempSync(join(tmpdir(), "starling-objects-"));
@@ -19,8 +18,9 @@ const storage = mkdtempSync(join(tmpdir(), "starling-objects-"));
 function start() {
   return new Miniflare({
     modules: true,
-    modulesRoot: join(here, ".."),
-    scriptPath: join(here, "cloudflare-worker.js"),
+    // tests/worker.js, as wrangler bundled it.
+    modulesRoot: join(here, ".wrangler/test"),
+    scriptPath: join(here, ".wrangler/test/worker.js"),
     modulesRules: [
       { type: "ESModule", include: ["**/*.js"] },
       { type: "CompiledWasm", include: ["**/*.wasm"] },

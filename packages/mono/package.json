@@ -1,5 +1,5 @@
 {
-  "name": "starling-mono",
+  "name": "@starlingdb/mono",
   "private": true,
   "description": "Starling Mono, the design system, as CSS and React components, for the example apps",
   "type": "module",

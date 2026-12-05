@@ -1,8 +1,8 @@
-// starlingdb-worker in React: hooks for a client's databases, what they hold and how they sync.
+// @starlingdb/worker in React: hooks for a client's databases, what they hold and how they sync.
 // `createHooks` makes them for one client, which says how each database is opened, so a
 // component only names the database it wants. There is no provider: the hooks hold the client.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { Client, DatabaseClass, Handle, Openers, OverallStatus, SyncStatus } from "starlingdb-worker";
+import type { Client, DatabaseClass, Handle, Openers, OverallStatus, SyncStatus } from "@starlingdb/worker";
 
 /** Anything that says when it changed: a database's handle, or the client for every database. */
 export type Changing = { onChange(listener: () => void): () => void };

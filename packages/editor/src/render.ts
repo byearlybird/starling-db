@@ -1,8 +1,8 @@
 // The editor's DOM: what it builds from what it read. Record data goes in as text, never as markup.
 // Buttons say what they do in `data-action`, which mount's one click listener reads.
-import type { Found, Json, Stamp, Untyped } from "starlingdb/wasm";
-import { type FieldText, valueText } from "./edit.js";
-import { foldLabel, pageLabel } from "./query.js";
+import type { Found, Json, Stamp, Untyped } from "@starlingdb/core/wasm";
+import { type FieldText, valueText } from "./edit";
+import { foldLabel, pageLabel } from "./query";
 
 export type Doc = Found<Untyped[string]>;
 

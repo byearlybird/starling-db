@@ -1,7 +1,7 @@
 // What tests/node.js runs many of at once: opens the file named, keeps it a moment, and says
 // whether it got it. As a thread it reports to the thread that started it, as a process it prints.
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { diskFile } from "../dist/disk-file.js";
+import { diskFile } from "@starlingdb/core/node";
 
 const [path, startAtMs, holdMs] = isMainThread ? process.argv.slice(2) : workerData;
 const say = (message) => (isMainThread ? console.log(message) : parentPort.postMessage(message));

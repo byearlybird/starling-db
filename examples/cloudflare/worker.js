@@ -1,13 +1,13 @@
 // A whole sync server: one Durable Object for each user, holding a copy of that user's database
 // that each of their devices syncs with.
 //
-//   bun run --filter starlingdb build
+//   bun run --filter @starlingdb/core build && bun run --filter @starlingdb/cloudflare build
 //   cd examples/cloudflare && bunx wrangler@4 dev
 //   bun devices.ts http://localhost:8787        # in another terminal: two devices, syncing
 //
 // `devices.ts` is the other side: what an app does on each device.
 import { DurableObject } from "cloudflare:workers";
-import { Db, answerSync, durableFile } from "../../packages/ts/dist/cloudflare.js"; // in an app: "starlingdb/cloudflare"
+import { Db, answerSync, durableFile } from "../../packages/cloudflare/dist/index.js"; // in an app: "@starlingdb/cloudflare"
 
 export class UserDb extends DurableObject {
   // The object's SQLite storage as the database's file. An object runs one call at a time and

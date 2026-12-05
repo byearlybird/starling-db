@@ -1,7 +1,7 @@
 // The person's secret: 32 random bytes that seal their home database, which lists their projects
 // and holds each project's own secret. Every device of the person has the same one, and the
 // server never gets it. Links carry secrets after `#`, which browsers never send to a server.
-import { generateSecret } from "starlingdb";
+import { generateSecret } from "@starlingdb/core";
 import { base64url } from "./base64";
 
 const linked = new URLSearchParams(location.hash.slice(1));

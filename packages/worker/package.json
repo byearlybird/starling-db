@@ -1,5 +1,5 @@
 {
-  "name": "starlingdb-worker",
+  "name": "@starlingdb/worker",
   "version": "0.1.0",
   "private": true,
   "description": "Runs starlingdb in a web worker for you: define a database once, call it from the page",
@@ -21,15 +21,17 @@
   },
   "files": ["dist"],
   "scripts": {
-    "build": "tsc",
-    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom --allowImportingTsExtensions --types bun tests/worker.test.ts && bun test"
+    "build": "bun --bun tsdown",
+    "check": "tsc",
+    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom --types bun tests/worker.test.ts && bun test"
   },
   "peerDependencies": {
-    "starlingdb": "workspace:*"
+    "@starlingdb/core": "workspace:*"
   },
   "devDependencies": {
+    "@starlingdb/core": "workspace:*",
     "@types/bun": "latest",
-    "starlingdb": "workspace:*",
+    "tsdown": "^0.23",
     "typescript": "^5"
   }
 }

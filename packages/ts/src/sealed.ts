@@ -24,7 +24,7 @@
 // Writes through the returned database are sealed into the mirror once they commit. One that
 // commits but is not sealed, as when a tab closes between the two, is sealed the next time the
 // pair is opened, when `sealed` compares every record of the two.
-import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index.js";
+import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index";
 import type { Change, Changed, Collections, Tx, Untyped } from "./starlingdb.js";
 
 /** The one collection of the mirror. */

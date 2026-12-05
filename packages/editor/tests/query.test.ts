@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { foldLabel, pageLabel, parseQuery } from "../src/query.ts";
+import { foldLabel, pageLabel, parseQuery } from "../src/query";
 
 test("an empty query bar asks for every record in ID order", () => {
   expect(parseQuery({ filter: "  ", sortField: "", direction: "asc" })).toEqual({ kind: "ok", query: {} });

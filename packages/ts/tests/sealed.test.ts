@@ -1,8 +1,8 @@
 // End-to-end encrypted sync through a server that holds no key, run on the built package.
 import { expect, test } from "bun:test";
-import { answerSync, generateSecret, memoryFile, openInMemory, sealed } from "../dist/index.js";
-import type { SyncReply, SyncRequest } from "../dist/index.js";
-import init, { Db } from "../dist/starlingdb.js";
+import { answerSync, generateSecret, memoryFile, openInMemory, sealed } from "@starlingdb/core";
+import type { SyncReply, SyncRequest } from "@starlingdb/core";
+import init, { Db } from "@starlingdb/core/wasm";
 
 await init();
 

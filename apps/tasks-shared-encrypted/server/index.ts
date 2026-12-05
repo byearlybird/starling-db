@@ -4,7 +4,7 @@
 //
 // The one thing it adds to tasks-encrypted's relay is `close`: a project's members close its old
 // relay when they move it to a new secret, to leave someone out.
-import { SyncedObject } from "starlingdb/cloudflare";
+import { SyncedObject } from "@starlingdb/cloudflare";
 
 type Env = { RELAYS: DurableObjectNamespace<Relay> };
 

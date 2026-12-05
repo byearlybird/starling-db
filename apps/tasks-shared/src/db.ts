@@ -1,6 +1,6 @@
 // The two kinds of database a person has, and what the page can do with each. Both sides import
 // this: the worker runs the methods, each in one transaction, and the page calls them (see client.ts).
-import { Database } from "starlingdb-worker";
+import { Database } from "@starlingdb/worker";
 
 export type Task = { title: string; done: boolean; createdAt: number };
 

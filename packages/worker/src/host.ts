@@ -1,8 +1,9 @@
 // The worker's side: opens the databases the page asks for, runs their methods, and
 // keeps each in sync with its server. `serve` (serve.ts) runs this on OPFS; tests run it in memory.
-import { sealed, type SealedDb, type SharedDb, type SyncReply, type SyncRequest } from "starlingdb";
-import { methodNames, type Database, type DatabaseClass } from "./database.js";
-import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol.js";
+import { sealed, type SealedDb, type SharedDb } from "@starlingdb/core";
+import { GONE_CLOSE_CODE, httpExchange, SyncGone } from "@starlingdb/core/http";
+import { methodNames, type Database, type DatabaseClass } from "./database";
+import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
 /** Where databases live: OPFS in a browser, memory in tests. */
 export type Storage = {
@@ -29,9 +30,6 @@ function noting<T extends object>(tx: T, wrote: () => void): T {
     },
   });
 }
-
-/** The server said it no longer has the database. */
-class Gone extends Error {}
 
 /** How long to wait before opening a live socket again. */
 const RECONNECT_MS = 3000;
@@ -100,7 +98,7 @@ class Opened {
       return secret ? sealed(app, await storage.open(files[1], device), secret) : app;
     })();
     this.db.catch(() => {}); // a call made on it says why it didn't open
-    this.tabs = new BroadcastChannel(`starlingdb-worker:${file}`);
+    this.tabs = new BroadcastChannel(`@starlingdb/worker:${file}`);
     this.tabs.onmessage = () => this.changed(false);
     if (options.sync) {
       this.status("syncing");
@@ -159,28 +157,17 @@ class Opened {
     try {
       do {
         this.again = false;
-        const { changed } = await (await this.db).sync((request) => this.exchange(request));
+        const { url, headers } = this.options.sync!;
+        const { changed } = await (await this.db).sync(httpExchange(url, headers));
         if (changed.length) this.changed(true);
       } while (this.again && !this.closed);
       this.status("synced");
     } catch (error) {
       // Offline, or the server is down: what was written waits here, and goes with the next sync.
-      if (error instanceof Gone) this.stop();
+      if (error instanceof SyncGone) this.stop();
       else this.status("offline");
       throw error;
     }
-  }
-
-  private async exchange(request: SyncRequest): Promise<SyncReply> {
-    const { url, headers } = this.options.sync!;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(request),
-    });
-    if (response.status === 410) throw new Gone("the server no longer has this database");
-    if (!response.ok) throw new Error(`sync failed: ${response.status} ${await response.text()}`);
-    return response.json();
   }
 
   /**
@@ -196,7 +183,7 @@ class Opened {
     socket.onmessage = () => this.sync().catch(() => {});
     socket.onclose = (event) => {
       if (this.closed) return;
-      if (event.code === 4410) return this.stop(); // the server's way to say 410 on a socket
+      if (event.code === GONE_CLOSE_CODE) return this.stop();
       this.status("offline");
       setTimeout(() => this.listen(), RECONNECT_MS);
     };

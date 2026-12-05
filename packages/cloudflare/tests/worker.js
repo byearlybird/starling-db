@@ -1,8 +1,8 @@
 // The Worker that tests/cloudflare.js runs in the Workers runtime: a Durable Object that holds a
 // server's copy, and checks its file against a model of one.
 import { DurableObject } from "cloudflare:workers";
-import { Db, SyncedObject, answerSync, durableFile } from "../dist/cloudflare.js";
-import { checkFile } from "./file-model.js";
+import { Db, SyncedObject, answerSync, durableFile } from "@starlingdb/cloudflare";
+import { checkFile } from "@starlingdb/core/testing";
 
 export class Copy extends DurableObject {
   #db;

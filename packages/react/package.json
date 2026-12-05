@@ -1,8 +1,8 @@
 {
-  "name": "starlingdb-react",
+  "name": "@starlingdb/react",
   "version": "0.1.0",
   "private": true,
-  "description": "React hooks for a starlingdb-worker client: databases, queries and sync status",
+  "description": "React hooks for a @starlingdb/worker client: databases, queries and sync status",
   "license": "MPL-2.0",
   "type": "module",
   "exports": {
@@ -13,22 +13,24 @@
   },
   "files": ["dist"],
   "scripts": {
-    "build": "tsc",
-    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom,dom.iterable --jsx react-jsx --allowImportingTsExtensions --types bun tests/react.test.tsx && bun test"
+    "build": "bun --bun tsdown",
+    "check": "tsc",
+    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom,dom.iterable --jsx react-jsx --types bun tests/react.test.tsx && bun test"
   },
   "peerDependencies": {
     "react": "^19",
-    "starlingdb-worker": "workspace:*"
+    "@starlingdb/worker": "workspace:*"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20",
+    "@starlingdb/core": "workspace:*",
+    "@starlingdb/worker": "workspace:*",
     "@types/bun": "latest",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "starlingdb": "workspace:*",
-    "starlingdb-worker": "workspace:*",
+    "tsdown": "^0.23",
     "typescript": "^5"
   }
 }

@@ -1,13 +1,13 @@
 // A database's file on disk and in memory, run on the built package under Bun:
-// `bun run --filter starlingdb build`, then `bun run --filter starlingdb test`.
+// `bun run --filter @starlingdb/core build`, then `bun run --filter @starlingdb/core test`.
 //
 // tests/node.js runs the same file under Node, with processes and threads that race for it.
 import { expect, test } from "bun:test";
-import { Db, diskFile, memoryFile } from "../dist/node.js";
+import { Db, diskFile, memoryFile } from "@starlingdb/core/node";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkFile } from "./file-model.js";
+import { checkFile } from "@starlingdb/core/testing";
 
 type Schema = { todos: { title: string; done: boolean } };
 

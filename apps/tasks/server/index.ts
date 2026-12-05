@@ -1,6 +1,6 @@
 // The sync server: one Durable Object for each account, holding the account's copy of its tasks.
 // Each device syncs with it, and keeps a WebSocket open to hear when another device changed it.
-import { SyncedObject } from "starlingdb/cloudflare";
+import { SyncedObject } from "@starlingdb/cloudflare";
 
 type Env = { ACCOUNTS: DurableObjectNamespace<Account> };
 

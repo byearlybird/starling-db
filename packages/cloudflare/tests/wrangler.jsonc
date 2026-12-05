@@ -1,0 +1,14 @@
+// The Worker tests/cloudflare.js runs. `bun run test` bundles it with wrangler, as an app's
+// Worker is bundled, into tests/.wrangler/test.
+{
+  "name": "starlingdb-cloudflare-test",
+  "main": "worker.js",
+  "compatibility_date": "2025-01-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "COPY", "class_name": "Copy" },
+      { "name": "SHARED", "class_name": "Shared" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Copy", "Shared"] }]
+}

@@ -12,8 +12,8 @@
     "@astrojs/starlight": "^0.43.2",
     "astro": "^7.4.13",
     "satteri": "^0.10.3",
-    "starlingdb": "workspace:*",
-    "starlingdb-editor": "workspace:*"
+    "@starlingdb/core": "workspace:*",
+    "@starlingdb/editor": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5"

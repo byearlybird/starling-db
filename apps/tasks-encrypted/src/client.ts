@@ -1,8 +1,8 @@
 // The client for the app's tasks database, sealed, and the hooks made from it: `secret` seals every record before it leaves
 // this browser. Beside the tasks app, the only change is `secret`, and that the server knows the
 // tasks by a key derived from it (see `accessKey`).
-import { createHooks } from "starlingdb-react";
-import { createClient } from "starlingdb-worker";
+import { createHooks } from "@starlingdb/react";
+import { createClient } from "@starlingdb/worker";
 import { databases } from "./db";
 import { base64url, loadSecret } from "./secret";
 

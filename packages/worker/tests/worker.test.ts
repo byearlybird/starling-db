@@ -1,12 +1,12 @@
 // Both sides in one process: the page's client and the worker's `host`, joined by a
 // MessageChannel, with databases in memory in place of OPFS.
 import { afterEach, expect, test } from "bun:test";
-import { openInMemory, type SharedDb } from "starlingdb";
-import { createClient } from "../src/client.ts";
-import { Database } from "../src/database.ts";
-import { host } from "../src/host.ts";
-import { createClientInMemory } from "../src/memory.ts";
-import type { OpenOptions } from "../src/protocol.ts";
+import { openInMemory, type SharedDb } from "@starlingdb/core";
+import { createClient } from "../src/client";
+import { Database } from "../src/database";
+import { host } from "../src/host";
+import { createClientInMemory } from "../src/memory";
+import type { OpenOptions } from "../src/protocol";
 
 type Task = { title: string; done: boolean };
 

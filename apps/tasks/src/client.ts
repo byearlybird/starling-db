@@ -1,8 +1,8 @@
 // The page's side: the client for the app's database (see db.ts), which says how it's opened, and
 // the hooks made from it. The worker line stays here: bundlers find a worker only by
 // `new URL("…", import.meta.url)` in the app's own code.
-import { createHooks } from "starlingdb-react";
-import { createClient } from "starlingdb-worker";
+import { createHooks } from "@starlingdb/react";
+import { createClient } from "@starlingdb/worker";
 import { accountKey } from "./account";
 import { databases } from "./db";
 

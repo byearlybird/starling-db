@@ -3,9 +3,9 @@
 import { expect, test } from "bun:test";
 import { Component, StrictMode, act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Database } from "starlingdb-worker";
-import { createClientInMemory } from "starlingdb-worker/memory";
-import { createHooks, useQuery } from "../src/index.ts";
+import { Database } from "@starlingdb/worker";
+import { createClientInMemory } from "@starlingdb/worker/memory";
+import { createHooks, useQuery } from "../src/index";
 
 class Notes extends Database<{ notes: { text: string } }> {
   add(id: string, text: string) {

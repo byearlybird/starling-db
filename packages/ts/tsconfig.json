@@ -5,13 +5,11 @@
     "lib": ["es2022", "webworker"],
     "module": "esnext",
     "moduleResolution": "bundler",
-    "declaration": true,
-    "rootDir": "src",
-    "outDir": "dist",
-    // src/index.ts imports ./starlingdb.js, which wasm-bindgen writes into dist, beside where
-    // index.js is emitted.
+    // src imports ./starlingdb.js, which wasm-bindgen writes into dist, and which the built entries
+    // in dist import as it is.
     "rootDirs": ["src", "dist"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noEmit": true
   },
   "include": ["src"]
 }

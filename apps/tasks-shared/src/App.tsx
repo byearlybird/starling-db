@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AddForm, Button, EditableText, NameForm, OpenList, Page, Panel, ShareLink, TaskList } from "starling-mono";
+import { AddForm, Button, EditableText, NameForm, OpenList, Page, Panel, ShareLink, TaskList } from "@starlingdb/mono";
 import { keyLink, linkedInvite } from "./identity";
 import { server, type Member } from "./server";
 import { client, key, person, useDatabase, useProjects, useQuery, useSyncStatus, type HomeDb } from "./client";

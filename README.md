@@ -11,8 +11,9 @@ the documentation site in `apps/docs` is the guide to using it.
 | --- | --- |
 | `packages/core` | The Rust crate, `starlingdb` |
 | `packages/derive` | Its derive macro, `starlingdb-derive` |
-| `packages/ts` | The npm package: the crate built for browsers, Node, Bun and Cloudflare |
-| `packages/editor` | `starlingdb-editor`, an editor for a database's records in the page |
+| `packages/ts` | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare |
+| `packages/cloudflare` | `@starlingdb/cloudflare`: a database's file in a Durable Object's storage, and `SyncedObject`, the sync server |
+| `packages/editor` | `@starlingdb/editor`, an editor for a database's records in the page |
 | `apps/docs` | The documentation site. Its pages show code from `apps/docs/snippets` and `packages/core/examples/guide_*.rs`, which `bun run --filter docs check` and `cargo test` compile |
 | `examples/web` | The JavaScript API, running in a page |
 | `examples/cloudflare` | A sync server in a Cloudflare Durable Object, and two devices syncing through it |
@@ -42,8 +43,8 @@ The same crate builds to WebAssembly, with its file in the origin private file s
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked   # the version in Cargo.lock
 bun install
-bun run --filter starlingdb build      # compiles the crate into packages/ts/dist
-bun run --filter starlingdb test       # what the TypeScript types accept and refuse, then the sync and server tests
+bun run --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
+bun run --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
 bun run --filter docs dev               # the documentation site, which needs the package built
 python3 -m http.server 8765             # then open http://localhost:8765/examples/web/
 ```
@@ -51,7 +52,7 @@ python3 -m http.server 8765             # then open http://localhost:8765/exampl
 `open(name, device)` in `packages/ts/src/index.ts` is the entry point: a database that every tab
 of an app shares, whose calls each return a promise. The tabs pass the file between them, since
 only one synchronous file handle can be open on a file at a time, and browsers give one out only
-in a dedicated worker. The class under it is exported as `starlingdb/wasm`, and its TypeScript
+in a dedicated worker. The class under it is exported as `@starlingdb/core/wasm`, and its TypeScript
 types are `packages/core/src/wasm.d.ts`; `packages/ts/tests/types.ts` shows what they accept and
 refuse.
 
@@ -90,13 +91,13 @@ device with no records skips the comparing and takes every record a page at a ti
 with none is sent every record the same way. A lost answer, a copy the server has never seen and a copy restored from a backup need no
 repair: sync again.
 
-`starlingdb/cloudflare` runs that copy in a Cloudflare Durable Object, one for each user:
+[`@starlingdb/cloudflare`](packages/cloudflare) runs that copy in a Cloudflare Durable Object, one for each user:
 `durableFile(ctx.storage)` is a database's file kept in the object's SQLite storage, in pages of
 16 KiB, a row each, so a commit writes only the pages it touched.
 
 ```js
 import { DurableObject } from "cloudflare:workers";
-import { Db, answerSync, durableFile } from "starlingdb/cloudflare";
+import { Db, answerSync, durableFile } from "@starlingdb/cloudflare";
 
 export class UserDb extends DurableObject {
   db = new Db(durableFile(this.ctx.storage), "server");
@@ -111,7 +112,7 @@ each device when another changed the copy, and a way to close a database for goo
 send it each device's requests:
 
 ```js
-import { SyncedObject } from "starlingdb/cloudflare";
+import { SyncedObject } from "@starlingdb/cloudflare";
 
 export class UserDb extends SyncedObject {}
 
@@ -131,19 +132,29 @@ return userDb.fetch(request); // a POST is one request of a sync; a WebSocket up
 The copy writes under the name "server", which no device may share. A constructor that calls
 `super(ctx, env, "tasks-server")` gives it another.
 
-It speaks what [starlingdb-worker](packages/worker)'s `sync` option expects of a server. The four
+It speaks what [@starlingdb/worker](packages/worker)'s `sync` option expects of a server. The four
 apps in [`apps/`](apps) use it.
 
-On a server of your own, `starlingdb/node` keeps that copy in a file on disk, under Node or Bun:
+On a server of your own, `@starlingdb/core/node` keeps that copy in a file on disk, under Node or Bun:
 `diskFile(path)` is the file, with a `<path>.lock` beside it while it is open so that no second
 process on the machine opens it too. `Db` is ready on import.
 
 ```js
-import { Db, answerSync, diskFile } from "starlingdb/node";
+import { Db, answerSync, diskFile } from "@starlingdb/core/node";
 
 const db = new Db(diskFile(`/data/${user}.db`), "server"); // once for each user, then kept
 const reply = answerSync(db, request); // for each request a device's `db.sync` sends
 ```
+
+`@starlingdb/core/http` is that exchange over HTTP, the protocol `SyncedObject` and
+`@starlingdb/worker` speak: `handleSync(request, db)` answers a device's POST with a `Response`, in
+any runtime with `Request` and `Response`, and `httpExchange(url, headers)` is the device's side,
+for `db.sync`. 410 says the server no longer has the database; a server with a live WebSocket sends
+`CHANGED` on it, and closes it with `GONE_CLOSE_CODE`.
+
+A database's file is any `SyncFile`: six synchronous methods, as `memoryFile`, `diskFile` and
+`durableFile` have. `checkFile` from `@starlingdb/core/testing` checks a file of your own against a
+model of one before a database is put in it.
 
 `examples/cloudflare` is a whole Worker, and a script of two devices that sync through it:
 
@@ -154,8 +165,9 @@ bun examples/cloudflare/devices.ts http://localhost:8787    # in another termina
 
 The Worker in the example trusts the user its path names: a real one takes the user from a session
 it has checked. In `packages/ts/tests`, `sync.test.ts` tests the sync and `files.test.ts` the file
-on disk; `node.js` runs a server's copy under Node, with processes that race to open one file; and
-`cloudflare.js` runs one in a Durable Object, on the Workers runtime that Miniflare runs locally.
+on disk; and `node.js` runs a server's copy under Node, with processes that race to open one file.
+`packages/cloudflare/tests/cloudflare.js` runs one in a Durable Object, on the Workers runtime that
+Miniflare runs locally.
 
 In Rust, `db.sync_with(|request| …)` and `db.answer_sync(&request)` are the same sync, by the rules
 in `src/sync.rs`. `SyncRequest`, `SyncReply` and `Change` each have a `to_json` and a `from_json`,
@@ -163,14 +175,14 @@ the same JSON in Rust and JavaScript, so a server in one answers a device in the
 
 ## Syncing end-to-end encrypted
 
-`sealed(app, mirror, secret)` from `starlingdb` syncs a device through a server that holds its
+`sealed(app, mirror, secret)` from `@starlingdb/core` syncs a device through a server that holds its
 records sealed, so whoever runs the server cannot read them. The server is the same `answerSync`
 and needs no key, since a merge reads only a record's stamp. The device keeps two databases: `app`
 holds the records in plain text, for queries, and `mirror` holds them sealed with AES-GCM and is
 the copy that syncs. Collections and IDs are hidden too, behind a keyed hash.
 
 ```js
-import { generateSecret, open, sealed } from "starlingdb";
+import { generateSecret, open, sealed } from "@starlingdb/core";
 
 const secret = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
 const db = await sealed(await open("app.starling", device), await open("app.sealed", device), secret);
@@ -216,8 +228,9 @@ Worker as its server. Each folder's README says how to run it on your laptop and
 | `apps/tasks-shared` | Projects shared between people, with the server deciding who's in each |
 | `apps/tasks-shared-encrypted` | Shared projects, end-to-end encrypted: each project has a secret its members share |
 
-They run their databases with `packages/worker` (`starlingdb-worker`), which starts the worker and
-calls it for them; they reach them from React with `packages/react` (`starlingdb-react`)'s hooks;
+They run their databases with `packages/worker` (`@starlingdb/worker`), which starts the worker and
+calls it for them; their servers extend `SyncedObject` from `packages/cloudflare` (`@starlingdb/cloudflare`);
+they reach them from React with `packages/react` (`@starlingdb/react`)'s hooks;
 and they're styled with `packages/mono`, the Starling Mono design system as CSS and React
 components.
 

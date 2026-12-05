@@ -1,5 +1,5 @@
 {
-  "name": "starlingdb-editor",
+  "name": "@starlingdb/editor",
   "version": "0.1.0",
   "private": true,
   "description": "An editor for a starlingdb database, mounted in a page",
@@ -14,15 +14,17 @@
   },
   "files": ["dist", "editor.css"],
   "scripts": {
-    "build": "tsc",
+    "build": "bun --bun tsdown",
+    "check": "tsc",
     "test": "bun test"
   },
   "peerDependencies": {
-    "starlingdb": "workspace:*"
+    "@starlingdb/core": "workspace:*"
   },
   "devDependencies": {
+    "@starlingdb/core": "workspace:*",
     "@types/bun": "latest",
-    "starlingdb": "workspace:*",
+    "tsdown": "^0.23",
     "typescript": "^5"
   }
 }

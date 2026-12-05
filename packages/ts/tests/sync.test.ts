@@ -1,11 +1,11 @@
 // The sync between a device and a server's copy, run on the built package:
-// `bun run --filter starlingdb build`, then `bun run --filter starlingdb test`.
+// `bun run --filter @starlingdb/core build`, then `bun run --filter @starlingdb/core test`.
 //
 // tests/cloudflare.js runs a server's copy in a Durable Object.
 import { expect, test } from "bun:test";
-import { answerSync, memoryFile, openInMemory } from "../dist/index.js";
-import type { SyncReply, SyncRequest } from "../dist/index.js";
-import init, { Db } from "../dist/starlingdb.js";
+import { answerSync, memoryFile, openInMemory } from "@starlingdb/core";
+import type { SyncReply, SyncRequest } from "@starlingdb/core";
+import init, { Db } from "@starlingdb/core/wasm";
 
 await init();
 

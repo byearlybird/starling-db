@@ -1,8 +1,8 @@
 // Two devices of one user, syncing through the Worker in worker.js. Each is a database in memory
-// here; in an app it is `open("app.starling", device)`. packages/ts/tests/cloudflare.js tests the same.
+// here; in an app it is `open("app.starling", device)`. packages/cloudflare/tests/cloudflare.js tests the same.
 //
 //   bun devices.ts http://localhost:8787
-import { openInMemory } from "../../packages/ts/dist/index.js"; // in an app: "starlingdb"
+import { openInMemory } from "../../packages/ts/dist/index.js"; // in an app: "@starlingdb/core"
 import type { SyncReply, SyncRequest } from "../../packages/ts/dist/index.js";
 
 type Todo = { title: string; done: boolean };

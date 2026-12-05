@@ -1,7 +1,7 @@
 // What the editor's forms mean: a record's fields as typed, turned into the writes to make; and
 // what a merge did, put into words. Values are typed as JSON, so text goes in quotes; anything else
 // would have to guess whether `12` is a number or text.
-import type { Json } from "starlingdb/wasm";
+import type { Json } from "@starlingdb/core/wasm";
 
 type Values = { [field: string]: Json };
 

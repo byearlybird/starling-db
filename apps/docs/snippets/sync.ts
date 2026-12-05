@@ -1,6 +1,6 @@
 // The TypeScript code of the Merging and Files pages, type-checked by `bun run --filter docs check`.
-import { open, openInMemory } from "starlingdb";
-import type { SharedDb, SyncReply, SyncRequest } from "starlingdb";
+import { open, openInMemory } from "@starlingdb/core";
+import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
 declare function refresh(collection: string, id: string): void;

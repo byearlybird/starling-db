@@ -2,13 +2,13 @@
 // synchronous file handles starlingdb stores its files through.
 //
 //   // db.worker.ts
-//   import { serve } from "starlingdb-worker/serve";
+//   import { serve } from "@starlingdb/worker/serve";
 //   import { databases } from "./db";
 //   serve(databases);
-import { open } from "starlingdb";
-import type { DatabaseClass } from "./database.js";
-import { host } from "./host.js";
-import type { Port } from "./protocol.js";
+import { open } from "@starlingdb/core";
+import type { DatabaseClass } from "./database";
+import { host } from "./host";
+import type { Port } from "./protocol";
 
 /** Answers the page's client for `databases`, the same classes, by the same names, as the page passes it. */
 export function serve(databases: Record<string, DatabaseClass>) {

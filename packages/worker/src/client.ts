@@ -1,7 +1,7 @@
 // The page's side: starts the worker, and gives each database it opens as an object whose methods
 // are its class's, each an async call to the worker.
-import { methodNames, type DatabaseClass } from "./database.js";
-import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol.js";
+import { methodNames, type DatabaseClass } from "./database";
+import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
 /** A method as the page calls it: async, as it runs in the worker. */
 type Remote<F> = F extends (...args: infer Args) => infer R ? (...args: Args) => Promise<R> : never;

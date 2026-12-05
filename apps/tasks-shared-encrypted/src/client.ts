@@ -9,8 +9,8 @@
 //   - the server can't say who is in a project, so it can't take anyone out. Leaving someone out
 //     is moving the project to a new secret (`removeMembers`) that they aren't given.
 import { useEffect } from "react";
-import { createHooks } from "starlingdb-react";
-import { createClient, type Handle, type OpenOptions } from "starlingdb-worker";
+import { createHooks } from "@starlingdb/react";
+import { createClient, type Handle, type OpenOptions } from "@starlingdb/worker";
 import { base64url, unbase64url } from "./base64";
 import { databases, type Home, type Project } from "./db";
 import { personSecret } from "./secret";

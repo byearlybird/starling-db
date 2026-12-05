@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mergeReport, parseEdit, parseRecord, valueText } from "../src/edit.ts";
+import { mergeReport, parseEdit, parseRecord, valueText } from "../src/edit";
 
 const original = { title: "Buy milk", done: false, place: { city: "Oslo", floor: 2 } };
 

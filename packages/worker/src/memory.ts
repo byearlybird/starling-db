@@ -3,11 +3,11 @@
 //
 //   const client = createClientInMemory({ tasks: Tasks }, { open: { tasks: () => ({ file: "tasks" }) } });
 //   const db = client.open("tasks");
-import { openInMemory, type SharedDb } from "starlingdb";
-import { createClient, type Client, type Openers } from "./client.js";
-import type { DatabaseClass } from "./database.js";
-import { host } from "./host.js";
-import type { Port } from "./protocol.js";
+import { openInMemory, type SharedDb } from "@starlingdb/core";
+import { createClient, type Client, type Openers } from "./client";
+import type { DatabaseClass } from "./database";
+import { host } from "./host";
+import type { Port } from "./protocol";
 
 /** `createClient` without a worker: the same `open`, and no `worker`. */
 export function createClientInMemory<Databases extends Record<string, DatabaseClass>, Open extends Openers<Databases>>(

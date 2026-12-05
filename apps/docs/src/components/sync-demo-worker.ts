@@ -3,7 +3,7 @@
 // with files that no longer open. The page sends one request at a time and gets back what both
 // hold. While "online", every request ends with the two syncing, as two devices would over a
 // network.
-import { openInMemory, type SharedDb } from "starlingdb";
+import { openInMemory, type SharedDb } from "@starlingdb/core";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
 export type DeviceName = "laptop" | "phone";
