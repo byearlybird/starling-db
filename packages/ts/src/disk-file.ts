@@ -154,9 +154,10 @@ function syncDirectory(path: string) {
 
 /**
  * Opens the file at `path`, and creates it empty if it is not there. Its directory must exist.
+ * With `create: false`, it throws an error with the code `ENOENT` instead of creating the file.
  * The file belongs to this process alone until it is closed. `Db.close` closes it.
  */
-export function diskFile(path: string): SyncFile {
+export function diskFile(path: string, { create = true }: { create?: boolean } = {}): SyncFile {
   // Use one name for the file, however it was reached, so that every open of it meets the same lock.
   const full = existsSync(path)
     ? realpathSync(path)
@@ -165,8 +166,8 @@ export function diskFile(path: string): SyncFile {
   const token = lock(path, lockPath);
   let descriptor: number;
   try {
-    descriptor = openSync(full, constants.O_RDWR | constants.O_CREAT);
-    syncDirectory(full);
+    descriptor = openSync(full, constants.O_RDWR | (create ? constants.O_CREAT : 0));
+    if (create) syncDirectory(full); // makes a new file's name durable
   } catch (error) {
     rmSync(lockPath, { force: true });
     throw error;

@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 use crate::{Error, Result};
 
@@ -484,6 +484,57 @@ pub fn check(text: &str) -> Result<()> {
         return Err(damaged(text, "not in canonical form"));
     }
     Ok(())
+}
+
+/// How one record differs between two versions of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Comparison {
+    /// Each version's state: `"live"`, `"deleted"`, or `"absent"` if there is no such version.
+    pub before: &'static str,
+    pub after: &'static str,
+    /// Each field whose value differs, with its value before and after. A side is `None` where
+    /// that version lacks the field. A deleted or absent version has no fields.
+    pub fields: BTreeMap<String, (Option<Json>, Option<Json>)>,
+}
+
+impl Comparison {
+    /// `{ before, after, fields: { <name>: { before, after } } }`, leaving out a side that lacks
+    /// the field.
+    pub fn to_json(&self) -> Json {
+        let fields = self.fields.iter().map(|(name, (before, after))| {
+            let mut field = json!({});
+            if let Some(before) = before {
+                field["before"] = before.clone();
+            }
+            if let Some(after) = after {
+                field["after"] = after.clone();
+            }
+            (name.clone(), field)
+        });
+        json!({ "before": self.before, "after": self.after, "fields": Json::Object(fields.collect()) })
+    }
+}
+
+/// Compares two versions of a record, each in its text encoding, or `None` for a version that does
+/// not exist. It compares values and not stamps. So `fields` is empty when only stamps differ.
+pub fn compare(before: Option<&str>, after: Option<&str>) -> Result<Comparison> {
+    let read = |text: Option<&str>| -> Result<(&'static str, BTreeMap<String, Field>)> {
+        Ok(match text.map(decode).transpose()? {
+            None => ("absent", BTreeMap::new()),
+            Some(Record::Deleted) => ("deleted", BTreeMap::new()),
+            Some(Record::Live(fields)) => ("live", fields),
+        })
+    };
+    let ((before, was), (after, mut is)) = (read(before)?, read(after)?);
+    let mut fields = BTreeMap::new();
+    for (name, from) in was {
+        let to = is.remove(&name).map(|field| field.value);
+        if to.as_ref() != Some(&from.value) {
+            fields.insert(name, (Some(from.value), to));
+        }
+    }
+    fields.extend(is.into_iter().map(|(name, to)| (name, (None, Some(to.value)))));
+    Ok(Comparison { before, after, fields })
 }
 
 /// Reads a record from its text, which is checked as `check` does.

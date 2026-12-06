@@ -1,0 +1,42 @@
+{
+  "name": "@starlingdb/cli",
+  "version": "0.1.0",
+  "description": "starlingdb, the command line tool for StarlingDB files: read, write, branch, diff and merge. Runs on Node and Bun.",
+  "keywords": [
+    "cli",
+    "database",
+    "local-first",
+    "merge"
+  ],
+  "homepage": "https://starlingdb.dev",
+  "bugs": "https://github.com/byearlybird/starlingdb/issues",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byearlybird/starlingdb.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "starlingdb": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "vp pack -F cli",
+    "check": "tsc",
+    "test": "vp test --root ../.. --project cli"
+  },
+  "dependencies": {
+    "@starlingdb/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

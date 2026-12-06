@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 use crate::file::File;
 use crate::hash::Hash;
@@ -60,10 +60,133 @@ pub struct RecordDiff {
     pub after: Option<Record>,
 }
 
+/// A `RecordDiff` with each record in its text encoding, as a `Change` holds it. A merge returns
+/// these too. There, `before` is the record before the merge and `after` is the record after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangeDiff {
+    pub collection: String,
+    pub id: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+impl From<ChangeDiff> for Changed {
+    fn from(diff: ChangeDiff) -> Changed {
+        Changed {
+            collection: diff.collection,
+            id: diff.id,
+        }
+    }
+}
+
+impl ChangeDiff {
+    /// `{ collection, id, before, after }`, leaving out a record that its store never held.
+    pub fn to_json(&self) -> Json {
+        let mut json = json!({ "collection": self.collection, "id": self.id });
+        if let Some(before) = &self.before {
+            json["before"] = before.as_str().into();
+        }
+        if let Some(after) = &self.after {
+            json["after"] = after.as_str().into();
+        }
+        json
+    }
+}
+
+/// Which copy a value comes from in a merge. `Ours` is the store merged into. `Theirs` is the
+/// store merged from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Ours,
+    Theirs,
+}
+
+impl Side {
+    fn name(self) -> &'static str {
+        match self {
+            Side::Ours => "ours",
+            Side::Theirs => "theirs",
+        }
+    }
+}
+
+/// An edit that a merge drops. An edit is a field that one side wrote since the base, the point
+/// where the two copies last agreed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Conflict {
+    /// Both sides set `field` since the base, to different values. `kept` names the side whose
+    /// value the merge keeps. `base` is the field's value at the base, or `None` if the base lacks
+    /// it.
+    Field {
+        collection: String,
+        id: String,
+        field: String,
+        base: Option<Json>,
+        ours: Json,
+        theirs: Json,
+        kept: Side,
+    },
+    /// `deleted_by` deleted the record, and the other side edited the fields in `dropped`. A
+    /// deletion wins, so the merge drops those edits.
+    Deleted {
+        collection: String,
+        id: String,
+        deleted_by: Side,
+        dropped: BTreeMap<String, Json>,
+    },
+}
+
+impl Conflict {
+    /// `{ collection, id, field, base, ours, theirs, kept }` for a field, leaving out a `base`
+    /// that is missing, or `{ collection, id, deletedBy, dropped, kept }` for a deleted record.
+    /// `kept` is always the side that the merge keeps, `"ours"` or `"theirs"`.
+    pub fn to_json(&self) -> Json {
+        match self {
+            Conflict::Field {
+                collection,
+                id,
+                field,
+                base,
+                ours,
+                theirs,
+                kept,
+            } => {
+                let mut json =
+                    json!({ "collection": collection, "id": id, "field": field, "ours": ours, "theirs": theirs, "kept": kept.name() });
+                if let Some(base) = base {
+                    json["base"] = base.clone();
+                }
+                json
+            }
+            Conflict::Deleted {
+                collection,
+                id,
+                deleted_by,
+                dropped,
+            } => {
+                json!({ "collection": collection, "id": id, "deletedBy": deleted_by.name(), "dropped": dropped, "kept": deleted_by.name() })
+            }
+        }
+    }
+}
+
 /// Splits a stored key into its collection and ID. A key that does not split this way means the
 /// file is damaged.
 fn split_key(key: &str) -> Result<(&str, &str)> {
     records::parse_record_key(key).ok_or_else(|| Error::Damaged(format!("{key:?} is not a record key")))
+}
+
+/// Returns the fields that a side wrote since the base: the fields with a stamp that the base does
+/// not hold.
+fn edited<'a>(record: &'a Record, base: Option<&BTreeMap<String, records::Field>>) -> BTreeMap<&'a str, &'a Json> {
+    let Record::Live(fields) = record else {
+        return BTreeMap::new();
+    };
+    fields
+        .iter()
+        .filter(|(name, field)| base.and_then(|base| base.get(*name)).map(|was| &was.stamp) != Some(&field.stamp))
+        .map(|(name, field)| (name.as_str(), &field.value))
+        .collect()
 }
 
 /// Returns what a merge stores in place of `ours` after it merges in `theirs`, a record from another
@@ -141,9 +264,9 @@ impl Db {
 
     /// Merges in every record of `other` that differs from this store's, in one commit. It reads
     /// only the parts of the trees that differ, and leaves `other` unchanged. Returns the records
-    /// changed here, in key order. A record is listed when anything stored for it changed, even if
-    /// its values did not.
-    pub fn merge_from(&mut self, other: &mut Db) -> Result<Vec<Changed>> {
+    /// changed here, in key order, each as it was before the merge and as it is after. A record is
+    /// listed when anything stored for it changed, even if its values did not.
+    pub fn merge_from(&mut self, other: &mut Db) -> Result<Vec<ChangeDiff>> {
         let differences = self.store.diff_to(&mut other.store)?;
         let mut tx = self.store.begin();
         let mut changed = Vec::new();
@@ -155,9 +278,11 @@ impl Db {
                 continue;
             };
             tx.put(&difference.key, &record)?;
-            changed.push(Changed {
+            changed.push(ChangeDiff {
                 collection: collection.into(),
                 id: id.into(),
+                before: difference.before.as_deref().map(str::to_owned),
+                after: Some(record.into_owned()),
             });
         }
         tx.commit()?;
@@ -181,6 +306,99 @@ impl Db {
                 })
             })
             .collect()
+    }
+
+    /// `diff`, with each record left in its text encoding.
+    pub fn diff_changes(&mut self, other: &mut Db) -> Result<Vec<ChangeDiff>> {
+        self.store
+            .diff_to(&mut other.store)?
+            .into_iter()
+            .map(|difference| {
+                let (collection, id) = split_key(&difference.key)?;
+                Ok(ChangeDiff {
+                    collection: collection.into(),
+                    id: id.into(),
+                    before: difference.before.map(|text| text.to_string()),
+                    after: difference.after.map(|text| text.to_string()),
+                })
+            })
+            .collect()
+    }
+
+    /// Lists the edits that merging `other` into this store would drop, in key order. `base` is
+    /// where the two copies last agreed, such as the copy that a branch was made from. A field
+    /// that both sides set to the same value is not a conflict. It changes none of the three stores.
+    pub fn conflicts(&mut self, other: &mut Db, base: &mut Db) -> Result<Vec<Conflict>> {
+        let mut found = Vec::new();
+        for difference in self.store.diff_to(&mut other.store)? {
+            let (Some(our_text), Some(their_text)) = (&difference.before, &difference.after) else {
+                continue; // only one side holds the record, so neither side's edits are dropped
+            };
+            let base_text = base.store.begin().get(&difference.key)?;
+            // A side that still holds the base's record has no edits to drop.
+            if let Some(base_text) = &base_text
+                && (**base_text == **our_text || **base_text == **their_text)
+            {
+                continue;
+            }
+            let base_fields = match base_text.map(|text| records::decode(&text)).transpose()? {
+                Some(Record::Live(fields)) => Some(fields),
+                // Deleted at the base, so deleted on both sides. There is nothing to drop.
+                Some(Record::Deleted) => continue,
+                None => None,
+            };
+            let (collection, id) = split_key(&difference.key)?;
+            let (ours, theirs) = (records::decode(our_text)?, records::decode(their_text)?);
+            let (our_edits, their_edits) = (edited(&ours, base_fields.as_ref()), edited(&theirs, base_fields.as_ref()));
+            let deleted_by = match (&ours, &theirs) {
+                (Record::Live(_), Record::Live(_)) => None,
+                (Record::Deleted, Record::Live(_)) => Some(Side::Ours),
+                (Record::Live(_), Record::Deleted) => Some(Side::Theirs),
+                (Record::Deleted, Record::Deleted) => continue,
+            };
+            if let Some(deleted_by) = deleted_by {
+                let dropped = match deleted_by {
+                    Side::Ours => their_edits,
+                    Side::Theirs => our_edits,
+                };
+                if !dropped.is_empty() {
+                    found.push(Conflict::Deleted {
+                        collection: collection.into(),
+                        id: id.into(),
+                        deleted_by,
+                        dropped: dropped.into_iter().map(|(name, value)| (name.into(), value.clone())).collect(),
+                    });
+                }
+                continue;
+            }
+            // The fields that both sides set, to different values.
+            let mut both = our_edits
+                .iter()
+                .filter_map(|(name, ours)| Some((*name, *ours, *their_edits.get(name)?)))
+                .filter(|(_, ours, theirs)| ours != theirs)
+                .peekable();
+            if both.peek().is_none() {
+                continue;
+            }
+            // Ask the merge itself which side it keeps.
+            let merged = merged(Some(our_text), their_text)?.map(|text| records::decode(&text)).transpose()?;
+            let Record::Live(after) = merged.as_ref().unwrap_or(&ours) else {
+                continue;
+            };
+            for (name, our_value, their_value) in both {
+                let kept_ours = after.get(name).map(|field| &field.value) == Some(our_value);
+                found.push(Conflict::Field {
+                    collection: collection.into(),
+                    id: id.into(),
+                    field: name.into(),
+                    base: base_fields.as_ref().and_then(|base| base.get(name)).map(|was| was.value.clone()),
+                    ours: our_value.clone(),
+                    theirs: their_value.clone(),
+                    kept: if kept_ours { Side::Ours } else { Side::Theirs },
+                });
+            }
+        }
+        Ok(found)
     }
 
     /// Lists every record in key order, in the form another store merges. Reads the whole tree.
@@ -390,6 +608,16 @@ impl Tx<'_> {
             Some(text) if !records::is_deleted(&text) => Ok(Some(records::stored_stamps(&text)?)),
             _ => Ok(None),
         }
+    }
+
+    /// How many of the collection's records are deleted.
+    pub fn deleted_count(&mut self, collection: &str) -> Result<usize> {
+        let mut scan = self.scan(collection)?;
+        let mut count = 0;
+        while let Some((_, text)) = self.tx.next(&mut scan.cursor)? {
+            count += usize::from(records::is_deleted(&text));
+        }
+        Ok(count)
     }
 
     /// The IDs of the collection's deleted records, in order, up to `limit` of them.

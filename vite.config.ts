@@ -44,6 +44,15 @@ export default defineConfig({
     },
     {
       ...library,
+      name: "cli",
+      cwd: path("packages/cli"),
+      entry: ["src/cli.ts"],
+      dts: false,
+      platform: "node",
+      deps: { neverBundle: [/^@starlingdb\/core/, /^node:/] },
+    },
+    {
+      ...library,
       name: "react",
       cwd: path("packages/react"),
       entry: ["src/index.ts"],
@@ -64,6 +73,9 @@ export default defineConfig({
           setupFiles: ["@starlingdb/core/node"],
         },
       },
+      // Runs the built `dist/cli.js`, as people will, so build the package first. Each test starts a process per
+      // command, which a slow machine cannot finish in the default 5 seconds.
+      { test: { name: "cli", root: path("packages/cli"), testTimeout: 30_000 } },
       {
         test: { name: "react", root: path("packages/react"), setupFiles: ["./tests/setup.ts"] },
       },

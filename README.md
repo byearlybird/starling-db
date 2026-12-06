@@ -10,14 +10,14 @@ same root hash. When you compare two copies, StarlingDB reads only the parts tha
 StarlingDB is in alpha, so the file format and the API can still change. The documentation site in
 `apps/docs` explains how to use it and compares it with SQLite.
 
-| Folder                | What it is                                                                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                          |
-| `packages/cli`        | `starlingdb`, a command line tool that reads, writes, branches, diffs and merges database files. It prints JSON.                  |
-| `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                       |
-| `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                 |
-| `packages/editor`     | `@starlingdb/editor`, an in-page editor for a database's records                                                                  |
-| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `pnpm --filter docs check` compiles. |
+| Folder                | What it is                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                                   |
+| `packages/cli`        | `@starlingdb/cli`: `starlingdb`, a command line tool for Node and Bun that reads, writes, diffs and merges database files. It prints JSON. |
+| `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                                |
+| `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                          |
+| `packages/editor`     | `@starlingdb/editor`, an in-page editor for a database's records                                                                           |
+| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `pnpm --filter docs check` compiles.          |
 
 ```bash
 cargo test --release --workspace
@@ -47,18 +47,19 @@ coding agents. Every command prints JSON. A command opens the file only while it
 programs can take turns on one file.
 
 ```bash
-cargo install --path packages/cli        # installs `starlingdb`
+npm install -g @starlingdb/cli           # installs `starlingdb`. Or run it once with `npx @starlingdb/cli` or `bunx @starlingdb/cli`
 starlingdb help                          # every command, the query and write JSON, and the output's shape
 
 starlingdb write todos.starling '{ "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } }'
 starlingdb describe todos.starling       # collections, their fields, sample records and the root
 starlingdb query todos.starling todos '{ "where": { "done": false } }'
 
-starlingdb branch todos.starling mine.starling   # a copy to work on
+cp todos.starling mine.starling                  # a copy to work on
 starlingdb write mine.starling '{ "op": "update", "collection": "todos", "id": "t1", "values": { "done": true } }'
-starlingdb changes mine.starling                 # what the copy changed since it was made, field by field
+starlingdb diff todos.starling mine.starling     # what the two now hold differently, field by field
 starlingdb merge todos.starling mine.starling --dry-run
 starlingdb merge todos.starling mine.starling
+rm mine.starling
 ```
 
 Other commands:
@@ -71,14 +72,11 @@ A stamp records which write set a field and on which device. Each `write` stamps
 new device name used only for that run. So if you copy a file by any means, the copy still merges
 with the original.
 
-A branch is a copy of a file that remembers where it started. It keeps its starting point in
-`<file>.base`, and `changes` compares the branch with that point. Each merge between the branch and
-its original file moves the starting point to where the two files then agree.
-
-A merge never stops to ask you anything. Instead, `merge` lists the edits it drops in `conflicts`.
-An edit is dropped when both files set the same field since they last agreed, or when one file
-deleted a record that the other edited. `packages/cli/tests/cli.rs` tests the built tool: two
-branches edit the same records, and merging them in either order gives the same root.
+A merge never stops to ask you anything. Instead, `merge --base=<file>` lists the edits it drops in
+`conflicts`. The base is a copy of the file as it was when the two files last agreed. An edit is
+dropped when both files set the same field since then, or when one file deleted a record that the
+other edited. `packages/cli/tests/cli.test.ts` tests the built tool: two copies edit the same
+records, and merging them in either order gives the same root.
 
 ### With git
 
@@ -89,8 +87,6 @@ settled. Git can also show each commit's changes as records, instead of "binary 
 ```bash
 # .gitattributes, committed
 *.starling merge=starling diff=starling
-# .gitignore: a branch's starting point stays on the machine that made it
-*.starling.base*
 
 # once in each clone: git keeps drivers in each clone's own config
 git config merge.starling.driver 'starlingdb merge %A %B --base=%O >&2'

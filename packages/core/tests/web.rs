@@ -197,7 +197,11 @@ async fn merges_report_the_records_they_changed() -> Test {
     let phone = open("merge-phone.starling", "phone", true).await?;
     laptop.insert("todos", "t1", js(r#"{"title":"Buy milk"}"#))?;
 
-    assert_eq!(json(&phone.merge_from(&laptop)?), r#"[{"collection":"todos","id":"t1"}]"#);
+    let merged = json(&phone.merge_from(&laptop)?);
+    assert!(
+        merged.starts_with(r#"[{"after":""#) && merged.ends_with(r#"","collection":"todos","id":"t1"}]"#),
+        "{merged}"
+    );
     assert_eq!(json(&phone.merge_from(&laptop)?), "[]");
 
     // The same, through a sync. Its requests and answers are plain JSON to send between devices.

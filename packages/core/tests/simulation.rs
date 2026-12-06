@@ -653,6 +653,7 @@ fn merge_from(world: &mut World, r: usize, from: usize) {
     }
     let mut other = world.replicas[from].db.take().expect("open");
     let result = world.replicas[r].db().merge_from(&mut other);
+    let result = result.map(|changed| changed.into_iter().map(Into::into).collect());
     world.replicas[from].db = Some(other);
     let result = check_changed(world, r, result, &next);
     settle(world, r, result, next);

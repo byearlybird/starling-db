@@ -8,7 +8,7 @@ use std::rc::{Rc, Weak};
 use serde_json::{Value as Json, json};
 use wasm_bindgen::prelude::*;
 
-use crate::db::{Change, Changed, Db, State, Tx};
+use crate::db::{Change, ChangeDiff, Changed, Conflict, Db, State, Tx};
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
@@ -128,6 +128,15 @@ pub fn record_fields(record: &str) -> std::result::Result<JsValue, JsError> {
         .iter()
         .map(|(name, field)| json!({ "name": name, "stamp": field.stamp.to_string(), "json": field.value.to_string() }));
     Ok(to_js(&Json::Array(fields.collect())))
+}
+
+/// How a record differs between two versions, each in its text encoding or left out if there is
+/// none, as `{ before, after, fields }`. `before` and `after` are `"live"`, `"deleted"` or
+/// `"absent"`. `fields` maps each field whose value differs to `{ before, after }`.
+#[wasm_bindgen(js_name = recordDiff, skip_typescript)]
+pub fn record_diff(before: Option<String>, after: Option<String>) -> std::result::Result<JsValue, JsError> {
+    let comparison = records::compare(before.as_deref(), after.as_deref()).map_err(thrown)?;
+    Ok(to_js(&comparison.to_json()))
 }
 
 /// The text encoding of a live record with these fields, each as `recordFields` gives them.
@@ -349,6 +358,11 @@ impl WasmDb {
         self.read(|tx| tx.deleted_ids(collection, limit))
     }
 
+    #[wasm_bindgen(js_name = deletedCount)]
+    pub fn deleted_count(&self, collection: &str) -> std::result::Result<usize, JsError> {
+        self.read(|tx| tx.deleted_count(collection))
+    }
+
     /// The database's whole file, to save elsewhere or to open with `memoryFile`.
     #[wasm_bindgen(js_name = toBytes)]
     pub fn to_bytes(&self) -> std::result::Result<Vec<u8>, JsError> {
@@ -368,14 +382,44 @@ impl WasmDb {
     }
 
     /// Merges in every record of another open database that differs from this one's. Returns the
-    /// records it changed here as `{ collection, id }`.
+    /// records it changed here as `{ collection, id, before, after }`. `before` and `after` are the
+    /// record before and after the merge, each in its text encoding. `before` is left out if this
+    /// database did not hold the record.
     #[wasm_bindgen(js_name = mergeFrom)]
     pub fn merge_from(&self, other: &WasmDb) -> std::result::Result<JsValue, JsError> {
         if Rc::ptr_eq(&self.inner, &other.inner) {
-            return Ok(changed_to_js(&[])); // a database holds nothing that differs from itself
+            return Ok(js_sys::Array::new().into()); // a database holds nothing that differs from itself
         }
         let merge = || self.db()?.merge_from(&mut *other.db()?);
-        merge().map(|changed| changed_to_js(&changed)).map_err(thrown)
+        let changed = merge().map_err(thrown)?;
+        Ok(to_js(&changed.iter().map(ChangeDiff::to_json).collect()))
+    }
+
+    /// Lists every record that this database and `other` hold differently, in key order, as
+    /// `{ collection, id, before, after }`. `before` is this database's record and `after` is the
+    /// other's, each in its text encoding, or left out if that database has never held the record.
+    /// It reads only the parts of the two files that differ, and changes neither.
+    pub fn diff(&self, other: &WasmDb) -> std::result::Result<JsValue, JsError> {
+        if Rc::ptr_eq(&self.inner, &other.inner) {
+            return Ok(js_sys::Array::new().into()); // a database holds nothing that differs from itself
+        }
+        let diff = || self.db()?.diff_changes(&mut *other.db()?);
+        let differences = diff().map_err(thrown)?;
+        Ok(to_js(&differences.iter().map(ChangeDiff::to_json).collect()))
+    }
+
+    /// Lists the edits that merging `other` into this database would drop, judged against `base`,
+    /// where the two last agreed. Each is `{ collection, id, field, base, ours, theirs, kept }` for
+    /// a field that both sides set, or `{ collection, id, deletedBy, dropped, kept }` for a record
+    /// that one side deleted and the other edited. It changes none of the three databases.
+    pub fn conflicts(&self, other: &WasmDb, base: &WasmDb) -> std::result::Result<JsValue, JsError> {
+        let distinct = |a: &WasmDb, b: &WasmDb| !Rc::ptr_eq(&a.inner, &b.inner);
+        if !(distinct(self, other) && distinct(self, base) && distinct(other, base)) {
+            return Err(JsError::new("conflicts needs three different databases"));
+        }
+        let conflicts = || self.db()?.conflicts(&mut *other.db()?, &mut *base.db()?);
+        let conflicts = conflicts().map_err(thrown)?;
+        Ok(to_js(&conflicts.iter().map(Conflict::to_json).collect()))
     }
 
     /// Reads everything in the file and checks it against its hashes. Throws where the file is
@@ -526,6 +570,11 @@ impl WasmTx {
     #[wasm_bindgen(js_name = deletedIds)]
     pub fn deleted_ids(&self, collection: &str, limit: Option<usize>) -> std::result::Result<Vec<String>, JsError> {
         self.within(|tx| tx.deleted_ids(collection, limit))
+    }
+
+    #[wasm_bindgen(js_name = deletedCount)]
+    pub fn deleted_count(&self, collection: &str) -> std::result::Result<usize, JsError> {
+        self.within(|tx| tx.deleted_count(collection))
     }
 
     #[wasm_bindgen(js_name = countBy)]
