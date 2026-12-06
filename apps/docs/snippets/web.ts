@@ -1,4 +1,4 @@
-// The "Web apps" guide shows each region of this file as a file of its own. `pnpm --filter docs check` checks their types.
+// The "JavaScript" and "React" web guides show each region of this file as a file of its own. `pnpm --filter docs check` checks their types.
 import { createClient, defineDatabase } from "@starlingdb/worker";
 import { serve } from "@starlingdb/worker/serve";
 

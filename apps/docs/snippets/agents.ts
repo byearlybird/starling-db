@@ -38,7 +38,6 @@ await copy.close(); // A copy you do not merge changes nothing.
 // #endregion
 
 // #region notes
-// Many agents can add notes about one contact, because each note is a record of its own.
 await copy.insert("notes", crypto.randomUUID(), {
   contact: "a3f9c1",
   text: "title is from her signature",

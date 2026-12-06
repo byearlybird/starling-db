@@ -11,7 +11,6 @@ const devices = [
       <article class={`device device-${device.name}`} data-device={device.name}>
         <header>
           <h3>{device.label}</h3>
-          <span class="mono-label">in memory</span>
         </header>
         <ul data-todos />
         <form data-add>
@@ -19,7 +18,7 @@ const devices = [
           <button class="st-btn">Add todo</button>
         </form>
         <footer>
-          <span class="mono-label">Root</span>
+          <span class="mono-label">Root hash</span>
           <code data-root>none</code>
         </footer>
       </article>
@@ -34,7 +33,7 @@ const devices = [
   </div>
   <p class="hint">
     Two real databases run in this page. Go offline, rename a todo on the laptop, and tick it on the
-    phone. Then reconnect. Both changes are kept. When the roots match, the two hold the same records.
+    phone. Then reconnect. Both changes are kept. When the root hashes match, the two hold the same records.
   </p>
 </section>
 

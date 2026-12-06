@@ -1,0 +1,107 @@
+---
+title: React apps
+description: Build a React app on StarlingDB with @starlingdb/react. Its hooks load your queries, call your mutators and show sync status, and update when data changes.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../../snippet";
+import source from "../../../../../snippets/web.ts?raw";
+
+For a React app, use `@starlingdb/react` with `@starlingdb/worker`. The worker package runs your
+databases in a ready-made worker and syncs them with your server. The React package gives you hooks
+for it. A component that reads a query renders again when the data changes, in any tab or after a
+sync.
+
+For a web app without React, see [JavaScript apps](/guides/web/javascript/).
+
+You write four files: your databases, the worker, the client, and your components.
+
+## 1. Install the packages
+
+```bash
+npm install @starlingdb/core @starlingdb/worker @starlingdb/react
+```
+
+You need React 19, and a bundler that supports web workers, such as Vite.
+
+## 2. Describe your databases
+
+Define each kind of database with `defineDatabase`. Its type argument is the schema. A query reads.
+A mutator is one transaction. All that it writes is saved together. If it throws an error, nothing
+is saved.
+
+<Code code={region(source, "db")} lang="ts" title="db.ts" />
+
+Queries and mutators run in the worker. This means:
+
+- They can't use the component's variables, and they can't be `async`.
+- What they take and return must be plain data.
+- A query can't write. Its `tx` has no methods that write.
+
+## 3. Serve them from a worker
+
+<Code code={region(source, "worker")} lang="ts" title="db.worker.ts" />
+
+## 4. Make the client and its hooks
+
+The client starts the worker. It also says how each database is opened: its file name, and how it
+syncs. You can leave out the `sync` option for data that stays on this device.
+
+`createHooks` makes the hooks for the client. Call it once, next to the client. You don't need a
+provider component, because the hooks hold the client.
+
+<Code
+  code={`${region(source, "client")}
+
+import { createHooks } from "@starlingdb/react";
+
+export const { useDatabase, useQuery, useSuspenseQuery, useSyncStatus } = createHooks(client);`}
+  lang="ts"
+  title="client.ts"
+/>
+
+- **`sync.url`** is where each request of a sync is sent. Your server answers it, as in
+  [Sync through a server](/guides/server/).
+- **`sync.live`** is a WebSocket. On it, the server says when another device changed the data. The
+  client syncs when it connects and on each message. It reconnects if the connection drops.
+- **`sync.headers`** are sent with each request, such as `Authorization`.
+
+## 5. Use a database in a component
+
+```tsx
+function TaskList() {
+  const { data: tasks } = useQuery("tasks", "all"); // loaded again after each change
+  const db = useDatabase("tasks");
+  const status = useSyncStatus();
+  if (!tasks) return null;
+  return <List tasks={tasks} status={status} onAdd={(title) => db.mutate.add(title)} />;
+}
+```
+
+- **`useQuery`** names a database, then one of its queries. It gives `status`, `data` and `error`.
+  They work like the ones in TanStack Query and SWR.
+- **`useSuspenseQuery`** is the same query, for a component inside `<Suspense>`. Its `data` is
+  always set.
+- **`useDatabase`** gives the database, to call its mutators and `sync`.
+- **`useSyncStatus`** gives the worst status across your open databases. Use it to show one status
+  badge for the whole app.
+
+A database syncs after each mutator, so you don't need to call `sync` yourself. To sync at once,
+call `db.sync()`.
+
+The status is one of:
+
+- **`syncing`** and **`synced`**.
+- **`offline`**: the client could not reach the server. It will try again.
+- **`gone`**: the server no longer has the database, so syncing stops. `useSyncStatus("tasks")`
+  gives one database's own status, including `gone`.
+
+## More
+
+These work the same with React. The JavaScript apps guide covers them:
+
+- [Keep the data](/guides/web/javascript/#keep-the-data) asks the browser not to clear your site's
+  storage.
+- [Test without a browser](/guides/web/javascript/#test-without-a-browser) runs the client in
+  memory, in Node, Bun or a test runner.
+- [Encrypt what syncs](/guides/web/javascript/#encrypt-what-syncs) hides your data from the server.

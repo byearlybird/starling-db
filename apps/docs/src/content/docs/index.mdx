@@ -11,9 +11,9 @@ hero:
 ---
 
 import { Card, CardGrid, Code, LinkButton } from "@astrojs/starlight/components";
-import SyncDemo from "../../components/SyncDemo.astro";
+import HomeDemo from "../../components/HomeDemo.astro";
 
-<SyncDemo />
+<HomeDemo />
 
 ## Every device gets a copy. Copies merge in any order.
 
@@ -75,7 +75,7 @@ to convert files between versions.
 
 It runs in two places:
 
-- In [browsers](/guides/web/). It runs in a dedicated worker and keeps its file in the origin
+- In [browsers](/guides/web/javascript/). It runs in a dedicated worker and keeps its file in the origin
   private file system, the storage that a browser gives each site.
 - On servers under Node and Bun, and in Cloudflare Durable Objects. See
   [Sync through a server](/guides/server/).

@@ -3,6 +3,8 @@ import starlight from "@astrojs/starlight";
 
 export default defineConfig({
   site: "https://starlingdb.dev",
+  // The web apps guide was one page before it was split into JavaScript and React.
+  redirects: { "/guides/web": "/guides/web/javascript/" },
   integrations: [
     starlight({
       title: "StarlingDB",
@@ -17,10 +19,16 @@ export default defineConfig({
         { label: "Start", items: ["typescript/quickstart", "typescript/records"] },
         {
           label: "Guides",
-          items: ["guides/web", "guides/server", "guides/encryption", "agents"],
+          items: [
+            "guides/web/javascript",
+            "guides/web/react",
+            "agents",
+            "guides/server",
+            "guides/encryption",
+          ],
         },
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
-        { label: "Tools", items: ["editor"] },
+        { label: "Tools", items: ["cli", "editor"] },
       ],
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starlingdb" },

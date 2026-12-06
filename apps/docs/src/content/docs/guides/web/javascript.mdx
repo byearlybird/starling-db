@@ -1,15 +1,17 @@
 ---
-title: Web apps
-description: Build a web app on StarlingDB with @starlingdb/worker. It runs your databases in a worker, syncs them with your server and tells the page when data changes.
+title: JavaScript apps
+description: Build a web app in plain JavaScript or TypeScript on StarlingDB with @starlingdb/worker. It runs your databases in a worker, syncs them with your server and tells the page when data changes.
 ---
 
 import { Code } from "@astrojs/starlight/components";
-import { region } from "../../../snippet";
-import source from "../../../../snippets/web.ts?raw";
+import { region } from "../../../../snippet";
+import source from "../../../../../snippets/web.ts?raw";
 
 For a web app, use `@starlingdb/worker`. It gives you a ready-made worker, so you don't write one
 yourself. It also syncs each database with your server, and tells the page when data changes in
 any tab. The [quickstart](/typescript/quickstart/) shows the core API in a worker that you write.
+
+This guide uses the client directly, with no framework. For React, see [React apps](/guides/web/react/).
 
 You write three files: your databases, the worker, and the client that the page uses.
 
@@ -71,31 +73,6 @@ The status of each database is one of:
 
 `client.status` is the worst status across your open databases. Use it to show one status badge
 for the whole app.
-
-## With React
-
-`@starlingdb/react` gives you hooks for the same client. You don't need a provider component:
-
-```ts
-import { createHooks } from "@starlingdb/react";
-
-export const { useDatabase, useQuery, useSyncStatus } = createHooks(client);
-```
-
-```tsx
-function TaskList() {
-  const { data: tasks } = useQuery("tasks", "all"); // loaded again after each change
-  const db = useDatabase("tasks");
-  const status = useSyncStatus();
-  if (!tasks) return null;
-  return <List tasks={tasks} status={status} onAdd={(title) => db.mutate.add(title)} />;
-}
-```
-
-- **`useQuery`** names a database, then one of its queries. It gives `status`, `data` and `error`.
-  They work like the ones in TanStack Query and SWR.
-- **`useSuspenseQuery`** is the same query, for a component inside `<Suspense>`.
-- **`useDatabase`** gives the database, to call its mutators and `sync`.
 
 ## Keep the data
 
