@@ -11,7 +11,7 @@
   background: var(--paper);
   border: var(--border-width) solid var(--ink);
 }
-.sde :is(h1, h2, ul, ol, dl, dd, p) {
+.sde :where(h1, h2, ul, ol, dl, dd, p) {
   margin: 0;
   padding: 0;
 }
@@ -107,21 +107,6 @@ button.sde-item[aria-current] > :last-child {
   line-height: 32px;
   font-weight: 400;
   overflow-wrap: anywhere;
-}
-.sde-query {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 9rem 8.5rem auto auto;
-  align-items: end;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--line);
-  background: var(--paper-raised);
-}
-.sde-query label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
 }
 .sde-query input {
   font-family: var(--font-mono);
@@ -236,12 +221,6 @@ button.sde-item[aria-current] > :last-child {
     border-right: 0;
     border-bottom: var(--border-width) solid var(--ink);
   }
-  .sde-query {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .sde-filter {
-    grid-column: 1 / -1;
-  }
 }
 
 .sde-top {
@@ -258,9 +237,6 @@ button.sde-item[aria-current] > :last-child {
   font-size: 13px;
   font-weight: 500;
   overflow-wrap: anywhere;
-}
-.sde-top .st-sync {
-  margin: 0;
 }
 /* The label acts as the button. Its file input is hidden from sight, but not from focus. */
 .sde-open input {
@@ -329,7 +305,7 @@ button.sde-item[aria-current] > :last-child {
 }
 .sde-field-row {
   display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr) 8rem;
+  grid-template-columns: 9rem minmax(0, 1fr);
   align-items: start;
   gap: var(--space-2);
 }
@@ -337,10 +313,6 @@ button.sde-item[aria-current] > :last-child {
   padding-top: var(--space-2);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-.sde-field-row input {
-  font-family: var(--font-mono);
-  font-size: 13px;
 }
 .sde-json {
   height: auto;
@@ -350,13 +322,6 @@ button.sde-item[aria-current] > :last-child {
   font-size: 13px;
   line-height: 18px;
   resize: vertical;
-}
-.sde-stamp {
-  padding-top: var(--space-2);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-muted);
-  overflow-wrap: anywhere;
 }
 .sde-edit-actions {
   display: flex;
@@ -385,8 +350,7 @@ button.sde-item[aria-current] > :last-child {
   .sde-field-row {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sde-field-row > code,
-  .sde-stamp {
+  .sde-field-row > code {
     padding-top: 0;
   }
 }

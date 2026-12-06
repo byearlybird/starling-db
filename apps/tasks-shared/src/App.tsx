@@ -44,12 +44,16 @@ export function App() {
   if (name === undefined || !projects) return null;
   if (!name) {
     return (
-      <NameForm
-        eyebrow={EYEBROW}
-        status={status}
-        hint="The people you share projects with see it."
-        onSave={(name) => home.mutate.setName(name)}
-      />
+      <Page>
+        <Page.Header status={status}>
+          <Page.Eyebrow>{EYEBROW}</Page.Eyebrow>
+          <Page.Title>Welcome</Page.Title>
+        </Page.Header>
+        <NameForm
+          hint="The people you share projects with see it."
+          onSave={(name) => home.mutate.setName(name)}
+        />
+      </Page>
     );
   }
   if (project) {
@@ -89,7 +93,11 @@ function ProjectList({
   }
 
   return (
-    <Page eyebrow={EYEBROW} title="Projects" status={status}>
+    <Page>
+      <Page.Header status={status}>
+        <Page.Eyebrow>{EYEBROW}</Page.Eyebrow>
+        <Page.Title>Projects</Page.Title>
+      </Page.Header>
       {error && <p className="app-error">{error}</p>}
       <AddForm placeholder="Project name" action="Create project" onAdd={create} />
       {createError && <p className="app-error">{createError}</p>}
@@ -125,17 +133,17 @@ function ProjectView({ id, back }: { id: string; back: () => void }) {
 
   if (!tasks || name === undefined) return null;
 
-  const title = (
-    <EditableText
-      className="app-title"
-      value={name}
-      label="Project name"
-      onRename={(name) => db.mutate.rename(name)}
-    />
-  );
-
   return (
-    <Page title={title} status={status} back={back}>
+    <Page>
+      <Page.Header status={status}>
+        <Page.Back onClick={back}>← Projects</Page.Back>
+        <EditableText
+          className="app-title"
+          value={name}
+          label="Project name"
+          onRename={(name) => db.mutate.rename(name)}
+        />
+      </Page.Header>
       <AddForm
         placeholder="What needs doing?"
         action="Add task"

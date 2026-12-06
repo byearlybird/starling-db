@@ -4,7 +4,7 @@ An in-page editor for a StarlingDB database, or for a database file opened from 
 can:
 
 - browse the collections, and see one collection's records as documents
-- filter and sort records with the API's `where` and `orderBy`
+- filter records with the API's `where`
 - edit, add and delete records in place
 - merge in another copy of the database
 

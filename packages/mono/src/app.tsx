@@ -2,43 +2,56 @@ import { QRCodeSVG } from "qrcode.react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, Checkbox, SyncStatus, TextField, type SyncState } from "./components";
 
-export function Page({
-  eyebrow,
-  title,
-  status,
-  back,
-  children,
-}: {
-  eyebrow?: string;
-  /** A string is set in Geist Pixel. For a title that can be edited, pass an `EditableText` with the `app-title` class. */
-  title: ReactNode;
-  status: SyncState;
-  /** Shows "← Projects" in place of the eyebrow. */
-  back?: () => void;
-  children: ReactNode;
-}) {
+/**
+ * The frame of every screen. Compose it from its parts:
+ *
+ *     <Page>
+ *       <Page.Header status={status}>
+ *         <Page.Eyebrow>Starling example</Page.Eyebrow>
+ *         <Page.Title>Tasks</Page.Title>
+ *       </Page.Header>
+ *       …
+ *     </Page>
+ */
+export function Page({ children }: { children: ReactNode }) {
+  return <main className="app">{children}</main>;
+}
+
+/** Holds a `Page.Eyebrow` or a `Page.Back`, then a `Page.Title`. For a title that can be edited, use an `EditableText` with the `app-title` class instead. */
+function PageHeader({ status, children }: { status: SyncState; children: ReactNode }) {
   return (
-    <main className="app">
-      <header className="app-header">
-        <div className="app-heading">
-          {back ? (
-            <Button variant="ghost" size="sm" className="app-back" onClick={back}>
-              ← Projects
-            </Button>
-          ) : (
-            <p className="app-eyebrow">{eyebrow}</p>
-          )}
-          {typeof title === "string" ? <h1 className="app-title">{title}</h1> : title}
-        </div>
-        <SyncStatus
-          state={status}
-          detail={status === "offline" ? "Saved on this device" : undefined}
-        />
-      </header>
-      {children}
-    </main>
+    <header className="app-header">
+      <div className="app-heading">{children}</div>
+      <SyncStatus
+        state={status}
+        detail={status === "offline" ? "Saved on this device" : undefined}
+      />
+    </header>
   );
 }
+
+function PageEyebrow({ children }: { children: ReactNode }) {
+  return <p className="app-eyebrow">{children}</p>;
+}
+
+/** Goes where the eyebrow would, on a screen that was opened from another. */
+function PageBack({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <Button variant="ghost" size="sm" className="app-back" onClick={onClick}>
+      {children}
+    </Button>
+  );
+}
+
+/** Set in Geist Pixel. */
+function PageTitle({ children }: { children: ReactNode }) {
+  return <h1 className="app-title">{children}</h1>;
+}
+
+Page.Header = PageHeader;
+Page.Eyebrow = PageEyebrow;
+Page.Back = PageBack;
+Page.Title = PageTitle;
 
 /** Text to change in place. If it changed, it is saved when it loses focus or on Enter. */
 export function EditableText({
@@ -68,39 +81,28 @@ export function EditableText({
   );
 }
 
-export function NameForm({
-  eyebrow,
-  status,
-  hint,
-  onSave,
-}: {
-  eyebrow: string;
-  status: SyncState;
-  hint: string;
-  onSave: (name: string) => void;
-}) {
+/** Asks for the person's name. Put it in a `Page`. */
+export function NameForm({ hint, onSave }: { hint: string; onSave: (name: string) => void }) {
   const [name, setName] = useState("");
   function save(event: FormEvent) {
     event.preventDefault();
     if (name.trim()) onSave(name.trim());
   }
   return (
-    <Page eyebrow={eyebrow} title="Welcome" status={status}>
-      <form className="app-panel" onSubmit={save}>
-        <TextField
-          label="Your name"
-          hint={hint}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          autoFocus
-        />
-        <div className="app-actions">
-          <Button variant="primary" type="submit">
-            Save name
-          </Button>
-        </div>
-      </form>
-    </Page>
+    <form className="app-panel" onSubmit={save}>
+      <TextField
+        label="Your name"
+        hint={hint}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        autoFocus
+      />
+      <div className="app-actions">
+        <Button variant="primary" type="submit">
+          Save name
+        </Button>
+      </div>
+    </form>
   );
 }
 

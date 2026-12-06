@@ -11,7 +11,11 @@ export function App() {
   if (!tasks) return null;
 
   return (
-    <Page eyebrow="Starling example · Tasks" title="Tasks" status={status}>
+    <Page>
+      <Page.Header status={status}>
+        <Page.Eyebrow>Starling example · Tasks</Page.Eyebrow>
+        <Page.Title>Tasks</Page.Title>
+      </Page.Header>
       <AddForm
         placeholder="What needs doing?"
         action="Add task"

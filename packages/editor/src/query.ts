@@ -2,17 +2,14 @@
 // the text into JSON, and catches the errors that the database could not explain as well.
 import type { Json, Query, Untyped } from "@starlingdb/core/wasm";
 
-export type Direction = "asc" | "desc";
-
-export type QueryText = { filter: string; sortField: string; direction: Direction };
-
 export type ParsedQuery =
   | { kind: "ok"; query: Query<Untyped[string]> }
   | { kind: "error"; message: string };
 
-export function parseQuery(text: QueryText): ParsedQuery {
+/** Turns the filter box's text into a query. Empty text asks for every record, in ID order. */
+export function parseQuery(text: string): ParsedQuery {
   const query: Query<Untyped[string]> = {};
-  const filter = text.filter.trim();
+  const filter = text.trim();
   if (filter !== "") {
     let where: unknown;
     try {
@@ -31,8 +28,6 @@ export function parseQuery(text: QueryText): ParsedQuery {
     }
     query.where = where as Query<Untyped[string]>["where"];
   }
-  const sortField = text.sortField.trim();
-  if (sortField !== "") query.orderBy = { field: sortField, direction: text.direction };
   return { kind: "ok", query };
 }
 

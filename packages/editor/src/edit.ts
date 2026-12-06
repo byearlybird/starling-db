@@ -4,12 +4,8 @@ import type { Json } from "@starlingdb/core/wasm";
 
 type Values = { [field: string]: Json };
 
-/**
- * One field of the edit form, as typed.
- * `filledWith` is the text the form showed for a field the record already had. It is `undefined`
- * for a new field.
- */
-export type FieldText = { name: string; text: string; filledWith: string | undefined };
+/** One field of the edit form, as typed. `filledWith` is the text the form first showed for it. */
+export type FieldText = { name: string; text: string; filledWith: string };
 
 export type ParsedEdit = { kind: "ok"; changed: Values } | { kind: "error"; message: string };
 
@@ -21,19 +17,12 @@ export type ParsedEdit = { kind: "ok"; changed: Values } | { kind: "error"; mess
  */
 export function parseEdit(fields: FieldText[]): ParsedEdit {
   const changed: Values = {};
-  const seen = new Set<string>();
   for (const field of fields) {
-    const name = field.name.trim();
-    if (name === "") return { kind: "error", message: "A new field needs a name." };
-    if (seen.has(name)) return { kind: "error", message: `There are two fields named ${name}.` };
-    seen.add(name);
-    const parsed = parseJson(name, field.text);
+    const parsed = parseJson(field.name, field.text);
     if (parsed.kind === "error") return parsed;
     // Compare as values, so that retyping the spaces in a value does not count as a change.
-    const unchanged =
-      field.filledWith !== undefined &&
-      JSON.stringify(JSON.parse(field.filledWith)) === JSON.stringify(parsed.value);
-    if (!unchanged) changed[name] = parsed.value;
+    const unchanged = JSON.stringify(JSON.parse(field.filledWith)) === JSON.stringify(parsed.value);
+    if (!unchanged) changed[field.name] = parsed.value;
   }
   return { kind: "ok", changed };
 }
@@ -57,19 +46,10 @@ export function parseRecord(collection: string, id: string, valuesText: string):
   return { kind: "ok", collection: collection.trim(), id: id.trim(), values };
 }
 
-export function mergeReport(
-  name: string,
-  changed: { collection: string; id: string }[],
-  same: boolean,
-): string {
-  const after = same
-    ? "The two now hold the same records."
-    : "This database also holds changes the copy lacks.";
-  if (changed.length === 0) return `Merged ${name}: it held nothing new. ${after}`;
-  const shown = changed.slice(0, 5).map(({ collection, id }) => `${collection}/${id}`);
-  const more = changed.length > shown.length ? `, and ${changed.length - shown.length} more` : "";
-  const records = changed.length === 1 ? "1 record" : `${changed.length} records`;
-  return `Merged ${name}: ${records} changed here (${shown.join(", ")}${more}). ${after}`;
+/** Says how many records merging the copy `name` changed here. */
+export function mergeReport(name: string, changed: number): string {
+  if (changed === 0) return `Merged ${name}: it held nothing new.`;
+  return `Merged ${name}: ${changed === 1 ? "1 record" : `${changed} records`} changed here.`;
 }
 
 export function valueText(value: Json): string {

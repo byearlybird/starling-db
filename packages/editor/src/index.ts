@@ -1,15 +1,13 @@
 // The editor reads and writes through the `SharedDb` it is given. So on the app's own origin it
 // works on the app's OPFS file and takes turns with the app's tabs. Its writes are stamped with
 // the device name that the file was opened with.
-// It shows what was there when it last read. It reads only what an action changes: a page turn
-// reads that page, and Refresh reads everything again.
+// It shows what was there when it last read. Every action reads again, and so does Refresh.
 // "Merge a copy" syncs with the copy in memory, and leaves the copy's file unchanged.
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 import type { Query, Untyped } from "@starlingdb/core/wasm";
 import { mergeReport, parseEdit, parseRecord } from "./edit";
-import { type Direction, parseQuery } from "./query";
+import { parseQuery } from "./query";
 import {
-  addFieldRow,
   addRecordForm,
   el,
   find,
@@ -29,13 +27,6 @@ const PAGE_SIZE = 20;
 const DELETED_SHOWN = 100;
 const FILE_DEVICE = "editor";
 
-/** What Verify last found for the database being looked at. */
-type Check =
-  | { kind: "unchecked" }
-  | { kind: "checking" }
-  | { kind: "verified" }
-  | { kind: "damaged"; message: string };
-
 /**
  * The database being looked at. It is either the one `mount` was given, or one opened from a file.
  * The editor closes a database opened from a file, and its changes are lost unless it is
@@ -45,48 +36,37 @@ type Source =
   | { kind: "given"; db: SharedDb; name: string }
   | { kind: "file"; db: SharedDb; name: string; unsaved: boolean };
 
-/**
- * What is being looked at.
- * The query is the one last run, not what the search bar holds while typing. A new search is a new
- * object, so the same object means the same search.
- */
+/** What is being looked at. The query is the one last run, not what the filter box holds while typing. */
 type View = { collection: string | undefined; query: Query<Untyped[string]>; offset: number };
-
-/** What was last read, and the view it was read for. */
-type Shown = { view: View; sidebar: Sidebar; page: Page };
 
 /** Shows `db` in `element`, replacing what `element` held. The top bar calls the database `name`. */
 export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   element.replaceChildren(shell());
   const queryForm = find<HTMLFormElement>(element, "[data-query]");
   const error = find<HTMLElement>(element, "[data-error]");
+  const notice = find<HTMLElement>(element, "[data-notice]");
   let source: Source = { kind: "given", db, name };
   let view: View = { collection: undefined, query: {}, offset: 0 };
-  let shown: Shown | undefined;
   // A read that finishes after a later read began is out of date, and is dropped.
   let reads = 0;
-  // Counts the changes that make the last Verify result out of date: a write, a merge, or another file.
-  let changes = 0;
 
-  /** Shows `next`, reading only what the last read does not hold for it. */
+  /** Reads `next` and shows it. */
   async function show(next: View): Promise<void> {
     view = next;
     const read = ++reads;
-    const held = shown;
     const { db } = source;
     find(element, "[data-source]").textContent = source.name;
     find(element, "[data-unsaved]").hidden = !(source.kind === "file" && source.unsaved);
-    find(element, "[data-notice]").hidden = true;
+    notice.hidden = true;
     try {
-      const sidebar = held?.sidebar ?? (await readSidebar(db));
+      const sidebar = await readSidebar(db);
       const collection = next.collection ?? sidebar.collections[0]?.name;
       const page =
         collection === undefined
           ? { docs: [], total: 0, deletedIds: [] }
-          : await readPage(db, collection, next, held);
+          : await readPage(db, collection, next);
       if (read !== reads) return;
       view = { ...next, collection };
-      shown = { view, sidebar, page };
       showSidebar(find(element, "[data-sidebar]"), sidebar, collection);
       showPage(element, collection, page, view.offset, DELETED_SHOWN);
       error.hidden = true;
@@ -101,43 +81,29 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     error.hidden = false;
   }
 
-  function showCheck(check: Check): void {
-    const status = find(element, "[data-check]");
-    status.className =
-      check.kind === "damaged"
-        ? "st-sync st-sync-error"
-        : check.kind === "verified"
-          ? "st-sync"
-          : "st-sync st-sync-offline";
-    find(status, "[data-check-text]").textContent = {
-      unchecked: "Not verified",
-      checking: "Verifying",
-      verified: "Verified",
-      damaged: "Damaged",
-    }[check.kind];
-    status.title = check.kind === "damaged" ? check.message : "";
-    if (check.kind === "damaged") showError(`The file is damaged: ${check.message}`);
-  }
-
-  /** Marks the last read and the last Verify result as out of date, because the database changed or was replaced. */
-  function outdate(): void {
-    shown = undefined;
-    changes++;
-    showCheck({ kind: "unchecked" });
+  /** Shows a message that the next read clears. */
+  function showNotice(message: string): void {
+    notice.textContent = message;
+    notice.hidden = false;
   }
 
   async function verify(): Promise<void> {
-    const verifying = ++changes;
-    const { db } = source;
-    showCheck({ kind: "checking" });
-    let check: Check;
+    const { db, name } = source;
+    showNotice(`Verifying ${name}.`);
+    let damage: string | undefined;
     try {
       await db.verify();
-      check = { kind: "verified" };
     } catch (failure) {
-      check = { kind: "damaged", message: messageOf(failure) };
+      damage = messageOf(failure);
     }
-    if (verifying === changes) showCheck(check);
+    // Say nothing about a file that is no longer the one being looked at.
+    if (source.db !== db) return;
+    if (damage !== undefined) {
+      notice.hidden = true;
+      return showError(`${name} is damaged: ${damage}`);
+    }
+    error.hidden = true;
+    showNotice(`${name} is verified. Nothing in it is damaged.`);
   }
 
   async function openFile(file: File): Promise<void> {
@@ -156,7 +122,6 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     }
     const previous = source;
     source = { kind: "file", db: opened, name: file.name, unsaved: false };
-    outdate();
     queryForm.reset();
     await show({ collection: undefined, query: {}, offset: 0 });
     if (previous.kind === "file") await previous.db.close();
@@ -171,18 +136,11 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     }
     try {
       // Sync with the copy in memory, which is dropped afterwards. What this database sends it is
-      // lost. It only tells whether the copy lacked anything.
-      const copyRoot = await copy.root();
+      // lost.
       const { changed } = await source.db.sync((request) => copy.answerSync(request));
-      const same = (await copy.root()) === copyRoot;
-      if (changed.length > 0) {
-        if (source.kind === "file") source = { ...source, unsaved: true };
-        outdate();
-      }
+      if (changed.length > 0 && source.kind === "file") source = { ...source, unsaved: true };
       await show(view);
-      const notice = find(element, "[data-notice]");
-      notice.textContent = mergeReport(file.name, changed, same);
-      notice.hidden = false;
+      showNotice(mergeReport(file.name, changed.length));
     } catch (failure) {
       showError(`${file.name} could not be merged: ${messageOf(failure)}`);
     } finally {
@@ -219,7 +177,6 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
       return false;
     }
     if (source.kind === "file") source = { ...source, unsaved: true };
-    outdate();
     return true;
   }
 
@@ -233,7 +190,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
         return showError(
           `${id} has been deleted since this page was read. Refresh to see it gone.`,
         );
-      showEditForm(item, state.values, (await source.db.stamps(collection, id)) ?? {});
+      showEditForm(item, state.values);
     } catch (failure) {
       showError(messageOf(failure));
     }
@@ -252,7 +209,8 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   async function insert(form: HTMLFormElement): Promise<void> {
     const fields = new FormData(form);
     const parsed = parseRecord(
-      String(fields.get("collection")),
+      // The form asks for a collection only when the database has none.
+      view.collection ?? String(fields.get("collection")),
       String(fields.get("id")),
       String(fields.get("values")),
     );
@@ -272,13 +230,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
 
   queryForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const fields = new FormData(queryForm);
-    const direction: Direction = fields.get("direction") === "desc" ? "desc" : "asc";
-    const parsed = parseQuery({
-      filter: String(fields.get("filter")),
-      sortField: String(fields.get("sortField")),
-      direction,
-    });
+    const parsed = parseQuery(String(new FormData(queryForm).get("filter")));
     if (parsed.kind === "error") return showError(parsed.message);
     void show({ ...view, query: parsed.query, offset: 0 });
   });
@@ -318,30 +270,16 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
       case "collection":
         queryForm.reset();
         return void show({ collection: button.dataset.collection, query: {}, offset: 0 });
-      case "reset":
-        queryForm.reset();
-        return void show({ ...view, query: {}, offset: 0 });
       case "page":
         return void show({
           ...view,
           offset: Math.max(0, view.offset + Number(button.dataset.step) * PAGE_SIZE),
         });
       case "refresh":
-        // Another tab may have written to the file since. A file opened from disk belongs to this page alone.
-        if (source.kind === "given") outdate();
-        shown = undefined;
+        // Another tab may have written to the file since.
         return void show(view);
       case "add-record":
-        return addRecordForm(
-          find(element, "[data-docs]"),
-          view.collection ?? "",
-          crypto.randomUUID(),
-        );
-      case "add-field": {
-        const form = button.closest("form");
-        if (form) addFieldRow(form);
-        return;
-      }
+        return addRecordForm(find(element, "[data-docs]"), view.collection, crypto.randomUUID());
       case "cancel":
         return void show(view);
       case "edit":
@@ -361,7 +299,6 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     if (element.isConnected && source.kind === "file" && source.unsaved) event.preventDefault();
   });
 
-  showCheck({ kind: "unchecked" });
   void show(view);
 }
 
@@ -369,30 +306,15 @@ async function readSidebar(db: SharedDb): Promise<Sidebar> {
   const collections = [];
   for (const name of await db.collections())
     collections.push({ name, count: await db.count(name) });
-  return { collections, sizeBytes: await db.sizeBytes(), root: await db.root() };
+  return { collections, sizeBytes: await db.sizeBytes() };
 }
 
-/**
- * Reads the page that `view` asks for.
- * Whatever `held` already has for the same collection, search or page is reused, not read again.
- */
-async function readPage(
-  db: SharedDb,
-  collection: string,
-  view: View,
-  held: Shown | undefined,
-): Promise<Page> {
-  const sameCollection = held?.view.collection === collection ? held : undefined;
-  const sameSearch = sameCollection?.view.query === view.query ? sameCollection : undefined;
-  const samePage = sameSearch?.view.offset === view.offset ? sameSearch : undefined;
+async function readPage(db: SharedDb, collection: string, view: View): Promise<Page> {
   return {
-    docs:
-      samePage?.page.docs ??
-      (await db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE })),
-    // Use the same query as for the records, because `orderBy` leaves out records without the field.
-    total: sameSearch?.page.total ?? (await db.count(collection, view.query)),
-    deletedIds:
-      sameCollection?.page.deletedIds ?? (await db.deletedIds(collection, DELETED_SHOWN + 1)),
+    docs: await db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE }),
+    // Count with the same filter as the records.
+    total: await db.count(collection, view.query),
+    deletedIds: await db.deletedIds(collection, DELETED_SHOWN + 1),
   };
 }
 

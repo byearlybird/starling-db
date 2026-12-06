@@ -17,7 +17,7 @@ export default defineConfig({
         { label: "Start", items: ["typescript/quickstart", "typescript/records"] },
         {
           label: "Guides",
-          items: ["guides/web", "guides/tauri", "guides/server", "guides/encryption", "agents"],
+          items: ["guides/web", "guides/server", "guides/encryption", "agents"],
         },
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
         { label: "Tools", items: ["editor"] },

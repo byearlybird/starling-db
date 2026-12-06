@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   AddForm,
   Button,
@@ -56,12 +56,16 @@ export function App() {
   if (name === undefined || !projects) return null;
   if (!name) {
     return (
-      <NameForm
-        eyebrow={EYEBROW}
-        status={status}
-        hint="The people you share projects with see it. The server doesn't."
-        onSave={(name) => home.mutate.setName(name)}
-      />
+      <Page>
+        <Page.Header status={status}>
+          <Page.Eyebrow>{EYEBROW}</Page.Eyebrow>
+          <Page.Title>Welcome</Page.Title>
+        </Page.Header>
+        <NameForm
+          hint="The people you share projects with see it. The server doesn't."
+          onSave={(name) => home.mutate.setName(name)}
+        />
+      </Page>
     );
   }
   if (project) {
@@ -73,11 +77,15 @@ export function App() {
         project={joined}
         back={() => setProject(undefined)}
         moved={moved?.project === project ? moved : undefined}
-        onMoved={(moved) => {
-          setMoved(moved);
-          setProject(moved.project);
-        }}
-      />
+      >
+        <Members
+          project={{ id: joined.id, secret: joined.secret }}
+          onMoved={(moved) => {
+            setMoved(moved);
+            setProject(moved.project);
+          }}
+        />
+      </ProjectView>
     );
   }
   return <ProjectList projects={projects.joined} open={setProject} error={error} />;
@@ -101,7 +109,11 @@ function ProjectList({
   const [sharing, setSharing] = useState(false);
 
   return (
-    <Page eyebrow={EYEBROW} title="Projects" status={status}>
+    <Page>
+      <Page.Header status={status}>
+        <Page.Eyebrow>{EYEBROW}</Page.Eyebrow>
+        <Page.Title>Projects</Page.Title>
+      </Page.Header>
       {error && <p className="app-error">{error}</p>}
       <AddForm
         placeholder="Project name"
@@ -135,9 +147,10 @@ function ProjectView(props: {
   project: Project;
   back: () => void;
   moved?: Moved;
-  onMoved: (moved: Moved) => void;
+  /** The members panel, shown on request. */
+  children: ReactNode;
 }) {
-  const { back, moved, onMoved } = props;
+  const { back, moved, children } = props;
   // What the opener takes. Without the name, so a rename doesn't look like another project.
   const { id, secret } = props.project;
   const project = { id, secret };
@@ -153,7 +166,11 @@ function ProjectView(props: {
 
   if (closed) {
     return (
-      <Page title={name} status={status} back={back}>
+      <Page>
+        <Page.Header status={status}>
+          <Page.Back onClick={back}>← Projects</Page.Back>
+          <Page.Title>{name}</Page.Title>
+        </Page.Header>
         <Panel title="This project moved">
           <p className="app-note">
             A member moved it to a new link, to leave someone out, and closed this one. If you're
@@ -167,17 +184,17 @@ function ProjectView(props: {
     );
   }
 
-  const title = (
-    <EditableText
-      className="app-title"
-      value={name}
-      label="Project name"
-      onRename={(name) => db.mutate.rename(name)}
-    />
-  );
-
   return (
-    <Page title={title} status={status} back={back}>
+    <Page>
+      <Page.Header status={status}>
+        <Page.Back onClick={back}>← Projects</Page.Back>
+        <EditableText
+          className="app-title"
+          value={name}
+          label="Project name"
+          onRename={(name) => db.mutate.rename(name)}
+        />
+      </Page.Header>
       {moved && (
         <Panel title="Moved to a new link">
           <ShareLink
@@ -210,7 +227,7 @@ function ProjectView(props: {
           {showMembers ? "Hide members" : "Show members"}
         </Button>
       </div>
-      {showMembers && <Members project={project} onMoved={onMoved} />}
+      {showMembers && children}
     </Page>
   );
 }

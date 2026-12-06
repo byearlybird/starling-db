@@ -73,13 +73,20 @@ to convert files between versions.
 <details>
 <summary>Where does it run?</summary>
 
-It runs in three places:
+It runs in two places:
 
 - In [browsers](/guides/web/). It runs in a dedicated worker and keeps its file in the origin
   private file system, the storage that a browser gives each site.
-- In [Tauri](/guides/tauri/) apps on desktop and mobile. A second copy is kept on disk.
 - On servers under Node and Bun, and in Cloudflare Durable Objects. See
   [Sync through a server](/guides/server/).
+
+</details>
+
+<details>
+<summary>Will it run on native platforms?</summary>
+
+Soon. The core is written in Rust, so it can run on iOS, Android and desktop apps too. What's
+missing is the tooling to use it there, and that is coming.
 
 </details>
 
@@ -101,15 +108,6 @@ read your data.
 </details>
 
 <details>
-<summary>Where does a Tauri app's data live?</summary>
-
-It lives in the webview's private file system. The [Tauri plugin](/guides/tauri/) keeps a second
-copy on disk in sync. If the webview's storage is cleared, the app syncs the records back from
-disk.
-
-</details>
-
-<details>
 <summary>What doesn't it do?</summary>
 
 It has no SQL, joins, indexes, sums or averages. Each copy has one writer at a time. Every query
@@ -121,14 +119,6 @@ reads its whole collection. [Compared with SQLite](/compared-with-sqlite/) lists
 <summary>How do I get my data out?</summary>
 
 Every record is JSON. Read them all with `query`, or get the whole file as bytes with `toBytes`.
-
-</details>
-
-<details>
-<summary>I use Rust.</summary>
-
-The core is a Rust crate, [`starlingdb`](https://crates.io/crates/starlingdb). Its API is
-documented on [docs.rs](https://docs.rs/starlingdb). This site covers TypeScript only.
 
 </details>
 

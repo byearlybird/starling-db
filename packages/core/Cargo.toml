@@ -4,11 +4,9 @@ version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
 description = "The embedded database for apps and agents, whose copies merge"
-readme = "../../README.md"
-homepage = "https://starlingdb.dev"
 repository = "https://github.com/byearlybird/starlingdb"
-keywords = ["database", "embedded", "merge", "local-first", "wasm"]
-categories = ["database-implementations", "wasm"]
+# The engine behind @starlingdb/core. Its only public API is the npm packages, so it is not published.
+publish = false
 
 [lib]
 # "cdylib" builds the .wasm file. "rlib" is what Rust programs, tests and examples link to.

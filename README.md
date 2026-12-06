@@ -12,7 +12,7 @@ StarlingDB is in alpha, so the file format and the API can still change. The doc
 
 | Folder                | What it is                                                                                                                        |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`       | The Rust crate, `starlingdb`                                                                                                      |
+| `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                          |
 | `packages/cli`        | `starlingdb`, a command line tool that reads, writes, branches, diffs and merges database files. It prints JSON.                  |
 | `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                       |
 | `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                 |
@@ -270,11 +270,6 @@ Where the tests and examples are:
   file.
 - `packages/cloudflare/tests/cloudflare.js` runs one in a Durable Object, on the Workers runtime
   that Miniflare runs locally.
-
-In Rust, `db.sync_with(|request| …)` and `db.answer_sync(&request)` are the same sync, following the
-rules in `src/sync.rs`. `SyncRequest`, `SyncReply` and `Change` each have a `to_json` and a
-`from_json`. They produce the same JSON in Rust and JavaScript, so a server in one language can
-answer a device in the other.
 
 ## Syncing end-to-end encrypted
 

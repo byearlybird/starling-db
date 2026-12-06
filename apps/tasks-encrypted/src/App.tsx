@@ -13,7 +13,11 @@ export function App() {
   const toggle = (panel: "device" | "server") => setOpen(open === panel ? undefined : panel);
 
   return (
-    <Page eyebrow="Starling example · Tasks encrypted" title="Tasks" status={status}>
+    <Page>
+      <Page.Header status={status}>
+        <Page.Eyebrow>Starling example · Tasks encrypted</Page.Eyebrow>
+        <Page.Title>Tasks</Page.Title>
+      </Page.Header>
       <AddForm
         placeholder="What needs doing?"
         action="Add task"
