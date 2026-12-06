@@ -57,9 +57,6 @@ await db.write([
 // A record must meet every condition in an object.
 await db.query("todos", { where: { done: false, priority: { gte: 2 } } });
 
-// With an array, a record must match at least one of the objects.
-await db.query("todos", { where: [{ priority: 3 }, { done: false, due: { lt: "2026-12-01" } }] });
-
 await db.query("todos", { where: { priority: { in: [1, 2] } } });
 await db.query("todos", { where: { done: { not: true } } });
 await db.query("todos", { where: { title: { startsWith: "Buy" } } });
@@ -85,15 +82,15 @@ await db.query("todos", {
 // #endregion
 
 // #region order
-const query = { where: { done: false }, orderBy: { field: "due", direction: "desc" } } as const;
+const query = { where: { done: false }, orderBy: { due: "desc" } } as const;
 const secondPage = await db.query("todos", { ...query, offset: 25, limit: 25 });
 const total = await db.count("todos", query); // all matches, ignoring offset and limit
 
-await db.query("todos", { orderBy: [{ field: "priority", direction: "desc" }, { field: "due" }] });
+await db.query("todos", { orderBy: [{ priority: "desc" }, { due: "asc" }] });
 // #endregion
 
 // #region countBy
-const byPriority = await db.countBy("todos", "priority", { done: false }); // Map { 1 => 1, 3 => 1 }
+const byPriority = await db.countBy("todos", "priority", { where: { done: false } }); // Map { 1 => 1, 3 => 1 }
 // #endregion
 
 export { toggleDone, secondPage, total, byPriority };

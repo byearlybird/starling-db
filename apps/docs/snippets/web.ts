@@ -11,7 +11,7 @@ type Task = { title: string; done: boolean };
 
 export const Tasks = defineDatabase<{ tasks: Task }>()({
   queries: {
-    all: (tx) => tx.query("tasks", { orderBy: { field: "title" } }),
+    all: (tx) => tx.query("tasks", { orderBy: { title: "asc" } }),
   },
   mutators: {
     add: (tx, title: string) => tx.insert("tasks", crypto.randomUUID(), { title, done: false }),

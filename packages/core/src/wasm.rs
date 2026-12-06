@@ -174,16 +174,27 @@ fn query_options(options: &JsValue) -> Result<Query> {
     }
 }
 
+/// Reads `{ where }`, the only option that `countBy` takes.
+fn count_by_filter(options: &Json) -> Result<Option<Filter>> {
+    let Json::Object(options) = options else {
+        return Err(Error::Invalid("countBy options must be an object".into()));
+    };
+    if let Some(name) = options.keys().find(|name| *name != "where") {
+        return Err(Error::Invalid(format!("unknown countBy option {name:?}")));
+    }
+    options.get("where").map(Filter::parse).transpose()
+}
+
 fn query(tx: &mut Tx, collection: &str, options: &JsValue) -> Result<JsValue> {
     let found = tx.query(collection, &query_options(options)?)?;
     let found = found.into_iter().map(|record| json!({ "id": record.id, "values": record.values }));
     Ok(to_js(&Json::Array(found.collect())))
 }
 
-fn count_by(tx: &mut Tx, collection: &str, field: &str, filter: &JsValue) -> Result<js_sys::Map> {
-    let filter = match filter.is_undefined() {
+fn count_by(tx: &mut Tx, collection: &str, field: &str, options: &JsValue) -> Result<js_sys::Map> {
+    let filter = match options.is_undefined() {
         true => None,
-        false => Some(Filter::parse(&from_js(filter, "where")?)?),
+        false => count_by_filter(&from_js(options, "countBy options")?)?,
     };
     let map = js_sys::Map::new();
     for (value, count) in tx.count_by(collection, field, filter.as_ref())? {
@@ -375,10 +386,10 @@ impl WasmDb {
     }
 
     /// A `Map` from each value of `field` to how many matching records hold it. The key `undefined`
-    /// counts records without a single value there. `where` is a query's `where`, or left out.
+    /// counts records without a single value there. `options` is `{ where }`, or left out.
     #[wasm_bindgen(js_name = countBy)]
-    pub fn count_by(&self, collection: &str, field: &str, r#where: JsValue) -> std::result::Result<js_sys::Map, JsError> {
-        self.read(|tx| count_by(tx, collection, field, &r#where))
+    pub fn count_by(&self, collection: &str, field: &str, options: JsValue) -> std::result::Result<js_sys::Map, JsError> {
+        self.read(|tx| count_by(tx, collection, field, &options))
     }
 
     /// Merges in every record of another open database that differs from this one's. Returns the
@@ -578,7 +589,7 @@ impl WasmTx {
     }
 
     #[wasm_bindgen(js_name = countBy)]
-    pub fn count_by(&self, collection: &str, field: &str, r#where: JsValue) -> std::result::Result<js_sys::Map, JsError> {
-        self.within(|tx| count_by(tx, collection, field, &r#where))
+    pub fn count_by(&self, collection: &str, field: &str, options: JsValue) -> std::result::Result<js_sys::Map, JsError> {
+        self.within(|tx| count_by(tx, collection, field, &options))
     }
 }

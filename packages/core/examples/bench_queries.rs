@@ -159,19 +159,19 @@ fn main() -> Result<()> {
         ),
         (
             "either of two lists",
-            json!({ "where": [{ "list": "list-03" }, { "list": "list-11" }] }),
+            json!({ "where": { "any": [{ "list": "list-03" }, { "list": "list-11" }] } }),
             select(Some(&format!("({} OR {})", text_is("list"), text_is("list"))), "id", false),
             vec![text("list-03"), text("list-11")],
         ),
         (
             "newest 25",
-            json!({ "orderBy": { "field": "createdAt", "direction": "desc" }, "limit": 25 }),
+            json!({ "orderBy": { "createdAt": "desc" }, "limit": 25 }),
             select(Some(&has_created), &created_desc, true),
             vec![SqlValue::Integer(25)],
         ),
         (
             "newest 25 not done in one list",
-            json!({ "where": { "list": "list-07", "done": false }, "orderBy": { "field": "createdAt", "direction": "desc" }, "limit": 25 }),
+            json!({ "where": { "list": "list-07", "done": false }, "orderBy": { "createdAt": "desc" }, "limit": 25 }),
             select(
                 Some(&format!("({} AND {}) AND {has_created}", text_is("list"), bool_is("done", false))),
                 &created_desc,
@@ -181,7 +181,7 @@ fn main() -> Result<()> {
         ),
         (
             "every record, oldest first",
-            json!({ "orderBy": { "field": "createdAt" } }),
+            json!({ "orderBy": { "createdAt": "asc" } }),
             select(Some(&has_created), &created_order, false),
             vec![],
         ),

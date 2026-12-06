@@ -28,11 +28,11 @@ export const Home = defineDatabase<{
 export const Project = defineDatabase<{ info: { name: string }; tasks: Task; members: Member }>()({
   queries: {
     name: (tx) => tx.get("info", "project")?.name ?? "…",
-    tasks: (tx) => tx.query("tasks", { orderBy: { field: "createdAt" } }),
+    tasks: (tx) => tx.query("tasks", { orderBy: { createdAt: "asc" } }),
     /** The members who haven't left, by name. `me` is the member who asks. */
     members: (tx, me: string) =>
       tx
-        .query("members", { where: { left: false }, orderBy: { field: "name" } })
+        .query("members", { where: { left: false }, orderBy: { name: "asc" } })
         .map(({ id, values }) => ({ id, name: values.name, you: id === me })),
     everything: (tx): Everything => ({
       info: tx.get("info", "project")!,

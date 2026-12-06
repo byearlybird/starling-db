@@ -4,7 +4,7 @@ export type Task = { title: string; done: boolean; createdAt: number };
 
 export const Tasks = defineDatabase<{ tasks: Task }>()({
   queries: {
-    tasks: (tx) => tx.query("tasks", { orderBy: { field: "createdAt" } }),
+    tasks: (tx) => tx.query("tasks", { orderBy: { createdAt: "asc" } }),
   },
   mutators: {
     add: (tx, title: string) =>

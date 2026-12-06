@@ -22,9 +22,7 @@ function add(tx: Tx<Schema>, id: string, title: string) {
 const Tasks = defineDatabase<Schema>()({
   queries: {
     all: (tx) =>
-      tx
-        .query("tasks", { orderBy: { field: "title" } })
-        .map(({ id, values }) => ({ id, ...values })),
+      tx.query("tasks", { orderBy: { title: "asc" } }).map(({ id, values }) => ({ id, ...values })),
     count: (tx) => tx.count("tasks"),
     late: async () => 1,
     // A query's `tx` has no `insert`. This one reaches it anyway, as plain JavaScript could.

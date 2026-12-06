@@ -20,10 +20,10 @@ export function parseQuery(text: string): ParsedQuery {
         message: `The filter is not JSON: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
-    if (typeof where !== "object" || where === null) {
+    if (typeof where !== "object" || where === null || Array.isArray(where)) {
       return {
         kind: "error",
-        message: 'The filter must be an object, such as { "done": false }, or an array of them.',
+        message: 'The filter must be an object, such as { "done": false }.',
       };
     }
     query.where = where as Query<Untyped[string]>["where"];

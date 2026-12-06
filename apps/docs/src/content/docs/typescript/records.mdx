@@ -117,12 +117,12 @@ always combines conditions. Any other value under these names tests the field.
 
 Without `orderBy`, records come back in order of their IDs.
 
-With `orderBy`, records are sorted by the field you name, then by ID. A record is left out if the
-field is missing or holds an array or an object.
+With `orderBy`, records are sorted by the field you name, then by ID. Give the field its direction,
+`"asc"` or `"desc"`. A record is left out if the field is missing or holds an array or an object.
 
-To sort by several fields, give `orderBy` an array. Records are sorted by the first field. Records
-with equal values in that field are sorted by the next field, and so on. Each field has its own
-direction. IDs are sorted in the direction of the last field. A record is left out if any of the
+To sort by several fields, give `orderBy` an array with one object for each field. Records are
+sorted by the first field. Records with equal values in that field are sorted by the next field,
+and so on. Each field has its own direction. IDs are sorted in the direction of the last field. A record is left out if any of the
 fields is missing or holds an array or an object.
 
 Use `offset` and `limit` to get one page of results. Use `count` to get the total number of
@@ -132,8 +132,8 @@ matches.
 
 ## Count records by a field
 
-`countBy` groups the matching records by the value of one field. It returns the count for each
-group.
+`countBy` groups the records by the value of one field. It returns the count for each group. To
+count only some records, pass a `where`.
 
 <Code code={region(source, "countBy")} lang="ts" />
 

@@ -12,7 +12,7 @@ const Notes = defineDatabase<{ notes: Note }>()({
     texts: (tx) => tx.query("notes").map(({ values }) => values.text),
     all: (tx, filter: { pinned?: boolean } = {}) =>
       tx
-        .query("notes", { orderBy: { field: "text" } })
+        .query("notes", { orderBy: { text: "asc" } })
         .filter(({ values }) => filter.pinned === undefined || !!values.pinned === filter.pinned),
     fails: (): string => {
       throw new Error("no such thing");

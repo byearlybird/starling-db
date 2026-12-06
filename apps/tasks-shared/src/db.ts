@@ -19,7 +19,7 @@ export const Home = defineDatabase<{ projects: { member: boolean }; profile: { n
 export const Project = defineDatabase<{ info: { name: string }; tasks: Task }>()({
   queries: {
     name: (tx) => tx.get("info", "project")?.name ?? "…",
-    tasks: (tx) => tx.query("tasks", { orderBy: { field: "createdAt" } }),
+    tasks: (tx) => tx.query("tasks", { orderBy: { createdAt: "asc" } }),
   },
   mutators: {
     rename: (tx, name: string) => tx.update("info", "project", { name }),

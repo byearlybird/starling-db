@@ -34,13 +34,13 @@ const open: Found<Todo>[] = db.query("todos", {
     due: { gte: "2026-11-01", lt: "2026-12-01" },
     priority: { gte: 2 },
   },
-  orderBy: { field: "due", direction: "desc" },
+  orderBy: { due: "desc" },
   limit: 25,
 });
-db.query("todos", { where: [{ done: true }, { priority: 3 }] });
+db.query("todos", { where: { any: [{ done: true }, { priority: 3 }] } });
 db.query("lists");
 db.query("todos", {
-  orderBy: [{ field: "priority", direction: "desc" }, { field: "due" }],
+  orderBy: [{ priority: "desc" }, { due: "asc" }],
   limit: 25,
 });
 db.query("todos", {
@@ -54,7 +54,7 @@ db.query("todos", { where: { tags: { contains: "home" }, done: false } });
 db.query("todos", {
   where: {
     done: false,
-    any: [{ priority: 3 }, { all: [{ due: { lt: "2026-12-01" } }, [{ listID: null }]] }],
+    any: [{ priority: 3 }, { all: [{ due: { lt: "2026-12-01" } }, { listID: null }] }],
   },
 });
 db.count("todos", {
@@ -69,7 +69,7 @@ untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
 (db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
 const total: number = db.count("todos", {
   where: { done: false },
-  orderBy: { field: "due" },
+  orderBy: { due: "asc" },
   offset: 50,
   limit: 25,
 });
@@ -83,7 +83,7 @@ db.update("todos", "t1", { done: true });
 db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 } }]);
 
 const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", {
-  done: false,
+  where: { done: false },
 });
 const byList: Map<string | null | undefined, number> = db.countBy("todos", "listID");
 
@@ -139,12 +139,20 @@ db.query("todos", { where: { any: [{ done: true }, { finished: true }] } });
 db.query("todos", { where: { all: [{ any: [{ priority: 4 }] }] } });
 // @ts-expect-error an any holding a where rather than an array of them
 db.query("todos", { where: { any: { done: true } } });
+// @ts-expect-error an array of wheres, which only any and all take
+db.query("todos", { where: [{ done: true }, { priority: 3 }] });
+// @ts-expect-error an order that names two fields
+db.query("todos", { orderBy: { priority: "desc", due: "asc" } });
+// @ts-expect-error an order in the old form
+db.query("todos", { orderBy: { field: "due" } });
+// @ts-expect-error a bare where in place of countBy's options
+db.countBy("todos", "priority", { done: false });
 // @ts-expect-error ordering by a field that holds no scalar
-db.query("todos", { orderBy: { field: "tags" } });
+db.query("todos", { orderBy: { tags: "asc" } });
 // @ts-expect-error the same, among several
-db.query("todos", { orderBy: [{ field: "title" }, { field: "tags" }] });
+db.query("todos", { orderBy: [{ title: "asc" }, { tags: "asc" }] });
 // @ts-expect-error a direction that does not exist
-db.query("todos", { orderBy: { field: "title", direction: "down" } });
+db.query("todos", { orderBy: { title: "down" } });
 // @ts-expect-error an option that does not exist
 db.query("todos", { skip: 10 });
 // @ts-expect-error another collection's field
@@ -165,7 +173,7 @@ db.transaction((tx) => {
 // ---- without a schema, anything JSON can hold ----
 
 untyped.insert("anything", "a1", { any: ["field"], at: { all: 1 } });
-untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { field: "at" } });
+untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { at: "asc" } });
 
 export { open, byPriority, byList, title };
 

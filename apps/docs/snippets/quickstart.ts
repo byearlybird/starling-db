@@ -17,7 +17,7 @@ await db.update("todos", id, { done: true }); // changes only `done`
 
 // #region read
 const todo = await db.get("todos", id); // Todo | undefined
-const notDone = await db.query("todos", { where: { done: false }, orderBy: { field: "title" } });
+const notDone = await db.query("todos", { where: { done: false }, orderBy: { title: "asc" } });
 for (const { id, values } of notDone) console.log(id, values.title);
 // #endregion
 

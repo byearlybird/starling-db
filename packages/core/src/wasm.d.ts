@@ -5,7 +5,7 @@
 //
 //   type Todo = { title: string; done: boolean; due?: string };
 //   const db = new Db<{ todos: Todo }>(handle, "laptop");
-//   db.query("todos", { where: { done: false, due: { lt: "2026-12-01" } }, orderBy: { field: "title" } });
+//   db.query("todos", { where: { done: false, due: { lt: "2026-12-01" } }, orderBy: { title: "asc" } });
 //
 // The types say what the app writes. Nothing checks that stored records match them. A record
 // merged from a copy running other code can lack a field, or hold another type in it.
@@ -71,17 +71,18 @@ export type ArrayField<T> = {
 type Joined<T, F> = F extends "any" | "all" ? Where<T>[] : string extends F ? Where<T>[] : never;
 
 /** Conditions on a record's fields. All of them must hold. `any` and `all` nest `where`s. */
-export type Conditions<T> = {
+export type Where<T> = {
   [F in ScalarField<T> | ArrayField<T> | "any" | "all"]?:
     | (F extends keyof T ? Condition<T[F]> : never)
     | Joined<T, F>;
 };
 
-/** One set of conditions, or an array of sets. With an array, any one set must hold. */
-export type Where<T> = Conditions<T> | Conditions<T>[];
-
-/** One field to sort by. The sort is ascending unless `direction` says otherwise. */
-export type Order<T> = { field: ScalarField<T>; direction?: "asc" | "desc" };
+/** One field to sort by, mapped to its direction, such as `{ due: "desc" }`. It names one field only. */
+export type Order<T> = {
+  [F in ScalarField<T>]: { [K in F]: "asc" | "desc" } & {
+    [O in Exclude<ScalarField<T>, F>]?: never;
+  };
+}[ScalarField<T>];
 
 export type Query<T> = {
   /** When left out, every live record of the collection matches. */
@@ -325,7 +326,7 @@ interface Operations<Schema> {
   countBy<C extends keyof Schema & string, F extends ScalarField<Schema[C]>>(
     collection: C,
     field: F,
-    where?: Where<Schema[C]>,
+    options?: { where?: Where<Schema[C]> },
   ): Map<Extract<Schema[C][F], Scalar> | undefined, number>;
   /**
    * Returns the names of the collections that anything was ever written to, in order. The list is

@@ -149,6 +149,9 @@ async fn values_cross_as_plain_javascript() -> Test {
     assert_eq!(counts.get(&"home".into()), 1);
     assert_eq!(counts.get(&"work".into()), 1);
     assert_eq!(counts.get(&JsValue::UNDEFINED), 1); // t3 has no list
+    let counts: Map = db.count_by("todos", "list", js(r#"{"where":{"list":{"not":"home"}}}"#))?;
+    assert_eq!(counts.size(), 1);
+    assert!(message(db.count_by("todos", "list", js(r#"{"list":"home"}"#)).unwrap_err()).contains("list"));
     db.close()?;
     Ok(())
 }

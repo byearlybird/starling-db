@@ -89,7 +89,7 @@ fn main() -> Result<()> {
     })?;
     let filter = Query::parse(&json!({ "where": { "list": "list7", "done": false } }))?;
     let query_ms = time(&mut || db.begin().query("todos", &filter).map(drop))?;
-    let sorted = Query::parse(&json!({ "orderBy": { "field": "title" }, "limit": 50 }))?;
+    let sorted = Query::parse(&json!({ "orderBy": { "title": "asc" }, "limit": 50 }))?;
     let sorted_ms = time(&mut || db.begin().query("todos", &sorted).map(drop))?;
     let count_ms = time(&mut || db.begin().count("todos", &filter).map(drop))?;
 

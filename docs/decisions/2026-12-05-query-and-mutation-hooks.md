@@ -24,7 +24,7 @@ export const Project = defineDatabase<{ info: { name: string }; tasks: Task }>()
     name: (tx) => tx.get("info", "project")?.name ?? "…",
     tasks: (tx, done?: boolean) =>
       tx
-        .query("tasks", { orderBy: { field: "createdAt" } })
+        .query("tasks", { orderBy: { createdAt: "asc" } })
         .filter((task) => done === undefined || task.values.done === done),
   },
   mutators: {

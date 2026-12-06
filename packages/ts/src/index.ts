@@ -69,7 +69,7 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   countBy<C extends keyof Schema & string, F extends ScalarField<Schema[C]>>(
     collection: C,
     field: F,
-    where?: Where<Schema[C]>,
+    options?: { where?: Where<Schema[C]> },
   ): Promise<Map<Extract<Schema[C][F], Scalar> | undefined, number>>;
   /** The names of the collections anything was ever written to, in order. */
   collections(): Promise<string[]>;
@@ -268,7 +268,7 @@ function through<Schema extends Collections<Schema>>(
     state: (collection, id) => call((db) => db.state(collection, id)),
     query: (collection, options) => call((db) => db.query(collection, options)),
     count: (collection, options) => call((db) => db.count(collection, options)),
-    countBy: (collection, field, where) => call((db) => db.countBy(collection, field, where)),
+    countBy: (collection, field, options) => call((db) => db.countBy(collection, field, options)),
     collections: () => call((db) => db.collections()),
     stamps: (collection, id) => call((db) => db.stamps(collection, id)),
     deletedIds: (collection, limit) => call((db) => db.deletedIds(collection, limit)),

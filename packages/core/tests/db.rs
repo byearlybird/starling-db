@@ -58,7 +58,7 @@ fn queries_filter_by_equality_and_ranges() {
     assert_eq!(ids(&mut db, json!({ "where": { "rank": { "gt": 2 } } })), ["b"]);
     assert_eq!(ids(&mut db, json!({ "where": { "rank": { "lte": "10" } } })), ["c"]);
     assert_eq!(
-        ids(&mut db, json!({ "where": [{ "tag": "z" }, { "rank": { "gt": 2 } }] })),
+        ids(&mut db, json!({ "where": { "any": [{ "tag": "z" }, { "rank": { "gt": 2 } }] } })),
         ["b", "f"]
     );
     assert_eq!(ids(&mut db, json!({ "limit": 2 })), ["a", "b"]);
@@ -127,7 +127,7 @@ fn queries_filter_by_what_an_array_contains() {
     assert_eq!(
         ids(
             &mut db,
-            json!({ "where": [{ "rank": { "contains": 3 } }, { "rank": { "contains": 1 } }] })
+            json!({ "where": { "any": [{ "rank": { "contains": 3 } }, { "rank": { "contains": 1 } }] } })
         ),
         ["e", "h"]
     );
@@ -173,15 +173,15 @@ fn queries_order_by_one_field_then_by_id() {
     let mut db = mixed_items("order");
     // The order is null, false, true, numbers, strings. "e" holds an array and is left out.
     assert_eq!(
-        ids(&mut db, json!({ "orderBy": { "field": "rank" } })),
+        ids(&mut db, json!({ "orderBy": { "rank": "asc" } })),
         ["g", "d", "a", "f", "b", "c"]
     );
     assert_eq!(
-        ids(&mut db, json!({ "orderBy": { "field": "rank", "direction": "desc" }, "limit": 4 })),
+        ids(&mut db, json!({ "orderBy": { "rank": "desc" }, "limit": 4 })),
         ["c", "b", "f", "a"]
     );
     assert_eq!(
-        ids(&mut db, json!({ "where": { "tag": "x" }, "orderBy": { "field": "note" } })),
+        ids(&mut db, json!({ "where": { "tag": "x" }, "orderBy": { "note": "asc" } })),
         ["a"]
     );
 }
@@ -192,21 +192,21 @@ fn queries_order_by_several_fields_each_in_its_direction_then_by_id() {
     // Tags are x: a, c, e; y: b, d; z: f. "g" has no tag and "e" has an array in rank, so both
     // are left out.
     let by = |orders: Json| json!({ "orderBy": orders });
-    let tag_then_rank = by(json!([{ "field": "tag" }, { "field": "rank", "direction": "desc" }]));
+    let tag_then_rank = by(json!([{ "tag": "asc" }, { "rank": "desc" }]));
     assert_eq!(ids(&mut db, tag_then_rank.clone()), ["c", "a", "b", "d", "f"]);
     assert_eq!(db.begin().count("items", &Query::parse(&tag_then_rank).unwrap()).unwrap(), 5);
     assert_eq!(
-        ids(&mut db, by(json!([{ "field": "tag", "direction": "desc" }, { "field": "rank" }]))),
+        ids(&mut db, by(json!([{ "tag": "desc" }, { "rank": "asc" }]))),
         ["f", "d", "b", "a", "c"]
     );
     // An array of one order is that order.
-    assert_eq!(ids(&mut db, by(json!([{ "field": "rank" }]))), ["g", "d", "a", "f", "b", "c"]);
+    assert_eq!(ids(&mut db, by(json!([{ "rank": "asc" }]))), ["g", "d", "a", "f", "b", "c"]);
 
     // Records equal in every field come in ID order, in the last field's direction.
     let mut tx = db.begin();
     tx.insert("items", "a2", json!({ "rank": 2, "tag": "x" })).unwrap();
     tx.commit().unwrap();
-    let page = |tag: &str, rank: &str| json!({ "orderBy": [{ "field": "tag", "direction": tag }, { "field": "rank", "direction": rank }], "limit": 3 });
+    let page = |tag: &str, rank: &str| json!({ "orderBy": [{ "tag": tag }, { "rank": rank }], "limit": 3 });
     assert_eq!(ids(&mut db, page("asc", "asc")), ["a", "a2", "c"]);
     assert_eq!(ids(&mut db, page("desc", "asc")), ["f", "d", "b"]);
     assert_eq!(ids(&mut db, page("asc", "desc")), ["c", "a2", "a"]);
@@ -225,7 +225,7 @@ fn pages_follow_the_querys_order_and_count_gives_their_total() {
     assert_eq!(count(&mut db, json!({ "where": { "tag": "x" } })), 3);
 
     // "e" holds an array in rank, so an order by rank leaves it out of the pages and of the total.
-    let by_rank = json!({ "orderBy": { "field": "rank", "direction": "desc" }, "offset": 2, "limit": 2 });
+    let by_rank = json!({ "orderBy": { "rank": "desc" }, "offset": 2, "limit": 2 });
     assert_eq!(ids(&mut db, by_rank.clone()), ["f", "a"]);
     assert_eq!(count(&mut db, by_rank), 6);
 }
@@ -235,6 +235,7 @@ fn queries_that_cannot_be_read_are_refused() {
     for query in [
         json!({ "where": {} }),
         json!({ "where": [] }),
+        json!({ "where": [{ "rank": 2 }] }),
         json!({ "where": { "rank": { "ge": 2 } } }),
         json!({ "where": { "rank": { "gt": true } } }),
         json!({ "where": { "rank": [1] } }),
@@ -255,10 +256,13 @@ fn queries_that_cannot_be_read_are_refused() {
         json!({ "limit": 0 }),
         json!({ "offset": -1 }),
         json!({ "offset": 1.5 }),
-        json!({ "orderBy": { "field": "rank", "direction": "up" } }),
+        json!({ "orderBy": { "rank": "up" } }),
         json!({ "orderBy": [] }),
-        json!({ "orderBy": [{ "field": "rank" }, "tag"] }),
-        json!({ "orderBy": [[{ "field": "rank" }]] }),
+        json!({ "orderBy": {} }),
+        json!({ "orderBy": { "rank": "asc", "tag": "asc" } }),
+        json!({ "orderBy": { "field": "rank" } }),
+        json!({ "orderBy": [{ "rank": "asc" }, "tag"] }),
+        json!({ "orderBy": [[{ "rank": "asc" }]] }),
     ] {
         assert!(matches!(Query::parse(&query), Err(Error::Invalid(_))), "{query}");
     }

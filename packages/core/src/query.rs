@@ -136,15 +136,7 @@ fn invalid<T>(message: String) -> Result<T> {
 
 impl Filter {
     pub fn parse(json: &Json) -> Result<Filter> {
-        let Json::Array(alternatives) = json else {
-            return parse_conditions(json);
-        };
-        let mut filters = alternatives.iter().map(parse_conditions).collect::<Result<Vec<_>>>()?;
-        match filters.len() {
-            0 => invalid("query where must not be an empty array".into()),
-            1 => Ok(filters.remove(0)),
-            _ => Ok(Filter::Any(filters)),
-        }
+        parse_conditions(json)
     }
 
     /// Whether a record matches. `json` returns the JSON text of one of the record's fields, or
@@ -191,7 +183,7 @@ impl Filter {
 
 fn parse_conditions(json: &Json) -> Result<Filter> {
     let Json::Object(fields) = json else {
-        return invalid("query where must be an object or an array of objects".into());
+        return invalid("query where must be an object".into());
     };
     let mut conditions = Vec::new();
     for (field, condition) in fields {
@@ -340,20 +332,17 @@ impl Direction {
 }
 
 fn parse_order(json: &Json) -> Result<OrderBy> {
-    let bad = || invalid("query orderBy must name a field and a direction of asc or desc, or be an array of such".into());
+    let bad = || invalid("query orderBy must map one field to asc or desc, or be an array of such".into());
     let Json::Object(order) = json else { return bad() };
-    let Some(Json::String(field)) = order.get("field") else {
+    let mut fields = order.iter();
+    let (Some((field, Json::String(direction))), None) = (fields.next(), fields.next()) else {
         return bad();
     };
-    let direction = match order.get("direction") {
-        None => Direction::Asc,
-        Some(Json::String(direction)) if direction == "asc" => Direction::Asc,
-        Some(Json::String(direction)) if direction == "desc" => Direction::Desc,
-        Some(_) => return bad(),
+    let direction = match direction.as_str() {
+        "asc" => Direction::Asc,
+        "desc" => Direction::Desc,
+        _ => return bad(),
     };
-    if order.keys().any(|key| key != "field" && key != "direction") {
-        return bad();
-    }
     Ok(OrderBy {
         field: field.clone(),
         direction,

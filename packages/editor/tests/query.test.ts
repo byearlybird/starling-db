@@ -6,9 +6,9 @@ test("an empty filter asks for every record in ID order", () => {
 });
 
 test("the filter is the API's where", () => {
-  expect(parseQuery('[{ "done": false }, { "due": { "lt": "2026-12-01" } }]')).toEqual({
+  expect(parseQuery('{ "any": [{ "done": false }, { "due": { "lt": "2026-12-01" } }] }')).toEqual({
     kind: "ok",
-    query: { where: [{ done: false }, { due: { lt: "2026-12-01" } }] },
+    query: { where: { any: [{ done: false }, { due: { lt: "2026-12-01" } }] } },
   });
 });
 
@@ -17,7 +17,7 @@ test("a filter that is not JSON, or not an object, is refused with a reason", ()
   expect(notJson.kind === "error" && notJson.message.startsWith("The filter is not JSON")).toBe(
     true,
   );
-  for (const filter of ["false", "null", '"done"']) {
+  for (const filter of ["false", "null", '"done"', '[{ "done": false }]']) {
     const parsed = parseQuery(filter);
     expect(
       parsed.kind === "error" && parsed.message.startsWith("The filter must be an object"),

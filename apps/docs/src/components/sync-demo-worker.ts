@@ -44,7 +44,7 @@ async function seed(laptop: Db): Promise<void> {
 
 async function deviceState(db: Db): Promise<DeviceState> {
   return {
-    todos: await db.query("todos", { orderBy: { field: "createdAtMs" } }),
+    todos: await db.query("todos", { orderBy: { createdAtMs: "asc" } }),
     root: await db.root(),
   };
 }

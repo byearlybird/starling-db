@@ -51,14 +51,17 @@ starlingdb write todos.starling '[
 A query is JSON, and every part of it is optional:
 
 ```sh
-starlingdb query todos.starling todos '{ "where": { "done": false }, "orderBy": { "field": "due" }, "limit": 20 }'
+starlingdb query todos.starling todos '{ "where": { "done": false }, "orderBy": { "due": "asc" }, "limit": 20 }'
 ```
 
 - **`where`** maps a field to the value it must equal, or to the tests it must pass, such as
   `{ "due": { "gte": "2026-11-01", "lt": "2026-12-01" } }`. The tests are `lt`, `lte`, `gt`, `gte`,
-  `not`, `in`, `startsWith`, `endsWith`, `includes`, and `contains` for arrays. An array of such
-  objects matches the records that meet any one of them.
-- **`orderBy`** is `{ "field": "due", "direction": "desc" }`, or an array of them.
+  `not`, `in`, `startsWith`, `endsWith`, `includes`, and `contains` for arrays. To match the records
+  that meet any one of several `where`s, list them under `any`, as in
+  `{ "any": [{ "done": false }, { "due": { "lt": "2026-12-01" } }] }`. Under `all`, a record must
+  meet every one.
+- **`orderBy`** maps one field to `"asc"` or `"desc"`, as in `{ "due": "desc" }`. To sort by several
+  fields, give an array of them.
 - **`offset`** and **`limit`** page through the results.
 
 ## Commands

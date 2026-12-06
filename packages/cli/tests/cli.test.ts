@@ -261,12 +261,7 @@ test("describe, query and dump read what a file holds", () => {
   expect(ok(["query", file, "todos", '{ "where": { "tags": { "contains": "work" } } }'])).toEqual([
     { id: "t2", values: { title: "Ship", done: false, tags: ["work"] } },
   ]);
-  const found = ok([
-    "query",
-    file,
-    "todos",
-    '{ "orderBy": { "field": "title", "direction": "desc" }, "limit": 1 }',
-  ]);
+  const found = ok(["query", file, "todos", '{ "orderBy": { "title": "desc" }, "limit": 1 }']);
   expect(ids(found)).toEqual(["t2"]);
 
   const stamp = `1.${written.device}`;

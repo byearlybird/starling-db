@@ -19,13 +19,14 @@ wrong way, it exits 2.
 
 A query is JSON. Every part of it is optional:
 
-  starlingdb query todos.starling todos '{ "where": { "done": false }, "orderBy": { "field": "due" }, "limit": 20 }'
+  starlingdb query todos.starling todos '{ "where": { "done": false }, "orderBy": { "due": "asc" }, "limit": 20 }'
 
   where     maps a field to the value it must equal, or to the tests it must pass:
             { "due": { "gte": "2026-11-01", "lt": "2026-12-01" } }
             tests: lt, lte, gt, gte, not, in, startsWith, endsWith, includes, contains (for arrays)
-            an array of such objects matches the records that meet any one of them
-  orderBy   { "field": "due", "direction": "desc" }, or an array of them
+            { "any": [ ... ] } matches the records that meet any one where in the list,
+            and { "all": [ ... ] } those that meet every one
+  orderBy   { "due": "desc" }, or an array of them
   offset, limit
 
 Give the writes as a JSON array or as one object, either as an argument or on stdin:
