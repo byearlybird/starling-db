@@ -1,0 +1,31 @@
+# Checks that each pull request's title is a Conventional Commit. Pull requests are squash-merged,
+# so the title becomes the commit subject on main, and the local commit-msg hook never sees it.
+#
+# This is its own workflow, separate from CI, because it must rerun when the title is edited, and
+# editing a title shouldn't rerun the builds and tests.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+
+      # The title goes through an environment variable, not ${{ }} in the script, so a title can't
+      # inject shell commands.
+      - env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | vp exec commitlint
