@@ -12,7 +12,6 @@ import {
 } from "@starlingdb/mono";
 import { linkedProject, personLink } from "./secret";
 import {
-  client,
   createProject,
   inviteLink,
   joinProject,
@@ -24,15 +23,13 @@ import {
   useProjects,
   useQuery,
   useSyncStatus,
-  type HomeDb,
 } from "./client";
 
 const EYEBROW = "Starling example · Tasks shared encrypted";
 
 const invite = linkedProject();
 
-type Home = HomeDb;
-type Projects = NonNullable<ReturnType<typeof useProjects>>["open"];
+type Projects = NonNullable<ReturnType<typeof useProjects>>["joined"];
 type Project = Projects[number];
 
 type Moved = { project: string; link: string; stay: string[] };
@@ -40,41 +37,40 @@ type Moved = { project: string; link: string; stay: string[] };
 export function App() {
   const status = useSyncStatus();
   const home = useDatabase("home");
-  const name = useQuery(home, (home) => home.name().then((name) => name ?? ""));
+  const { data: name } = useQuery("home", "name");
   const [selected, setProject] = useState<string>();
   // Projects stay open while the app is open. So each stays in step, and the list shows every change at once.
-  const projects = useProjects(home);
+  const projects = useProjects();
   const project = selected && !projects?.left.includes(selected) ? selected : undefined; // Left the project, so go back to the list.
   const [moved, setMoved] = useState<Moved>();
   const [error, setError] = useState<string>();
 
   // Join the project in the link, once there's a name to join as.
   useEffect(() => {
-    if (!home || !name || !invite) return;
+    if (!name || !invite) return;
     joinProject(home, invite).then(setProject, (error: Error) =>
       setError(`Couldn't join the project: ${error.message}`),
     );
-  }, [!home, !name]);
+  }, [!name]);
 
-  if (!home || name === undefined || !projects) return null;
+  if (name === undefined || !projects) return null;
   if (!name) {
     return (
       <NameForm
         eyebrow={EYEBROW}
         status={status}
         hint="The people you share projects with see it. The server doesn't."
-        onSave={(name) => home.setName(name)}
+        onSave={(name) => home.mutate.setName(name)}
       />
     );
   }
   if (project) {
-    const open = projects.open.find(({ id }) => id === project);
+    const joined = projects.joined.find(({ id }) => id === project);
+    if (!joined) return null; // Just added, and the list of projects hasn't loaded again yet.
     return (
       <ProjectView
         key={project}
-        id={project}
-        project={open}
-        home={home}
+        project={joined}
         back={() => setProject(undefined)}
         moved={moved?.project === project ? moved : undefined}
         onMoved={(moved) => {
@@ -84,30 +80,23 @@ export function App() {
       />
     );
   }
-  return <ProjectList projects={projects.open} home={home} open={setProject} error={error} />;
+  return <ProjectList projects={projects.joined} open={setProject} error={error} />;
 }
 
 function ProjectList({
   projects,
-  home,
   open,
   error,
 }: {
   projects: Projects;
-  home: Home;
   open: (id: string) => void;
   error?: string;
 }) {
   const status = useSyncStatus();
-  const ready = projects.filter((project) => project.db);
-  // Each project's name, loaded again after a change to any project. The client reports changes to every database.
-  const named = useQuery(
-    client,
-    async () =>
-      sortByName(
-        await Promise.all(ready.map(async ({ id, db }) => ({ id, name: await db!.name() }))),
-      ),
-    [ready.map(({ id }) => id).join()],
+  const home = useDatabase("home");
+  // A project is listed once its name has loaded.
+  const named = sortByName(
+    projects.flatMap(({ id, name }) => (name === undefined ? [] : [{ id, name }])),
   );
   const [sharing, setSharing] = useState(false);
 
@@ -120,7 +109,7 @@ function ProjectList({
         onAdd={async (name) => open(await createProject(home, name))}
       />
       <OpenList
-        items={named ?? []}
+        items={named}
         empty="No projects yet. Create one, or open an invite link."
         onOpen={open}
       />
@@ -143,22 +132,24 @@ function ProjectList({
 }
 
 function ProjectView(props: {
-  id: string;
-  project?: Project;
-  home: Home;
+  project: Project;
   back: () => void;
   moved?: Moved;
   onMoved: (moved: Moved) => void;
 }) {
-  const { id, home, back, moved, onMoved } = props;
-  const db = props.project?.db;
+  const { back, moved, onMoved } = props;
+  // What the opener takes. Without the name, so a rename doesn't look like another project.
+  const { id, secret } = props.project;
+  const project = { id, secret };
+  const home = useDatabase("home");
+  const db = useDatabase(["project", project]);
   const status = useSyncStatus();
   // "gone" means a member moved the project to a new secret and closed its relay.
-  const closed = useSyncStatus(db) === "gone";
-  const tasks = useQuery(db, (db) => db.tasks());
-  const name = useQuery(db, (db) => db.name());
+  const closed = useSyncStatus(["project", project]) === "gone";
+  const { data: tasks } = useQuery(["project", project], "tasks");
+  const { data: name } = useQuery(["project", project], "name");
   const [showMembers, setShowMembers] = useState(false);
-  if (!db || !tasks || name === undefined) return null;
+  if (!tasks || name === undefined) return null;
 
   if (closed) {
     return (
@@ -181,7 +172,7 @@ function ProjectView(props: {
       className="app-title"
       value={name}
       label="Project name"
-      onRename={(name) => db.rename(name)}
+      onRename={(name) => db.mutate.rename(name)}
     />
   );
 
@@ -200,14 +191,18 @@ function ProjectView(props: {
           />
         </Panel>
       )}
-      <AddForm placeholder="What needs doing?" action="Add task" onAdd={(title) => db.add(title)} />
+      <AddForm
+        placeholder="What needs doing?"
+        action="Add task"
+        onAdd={(title) => db.mutate.add(title)}
+      />
       <TaskList
         tasks={tasks}
-        onDone={(task, done) => db.setDone(task, done)}
-        onRename={(task, title) => db.renameTask(task, title)}
+        onDone={(task, done) => db.mutate.setDone(task, done)}
+        onRename={(task, title) => db.mutate.renameTask(task, title)}
         onDelete={(task) =>
           confirm(`Delete "${task.values.title}" for everyone in the project?`) &&
-          db.removeTask(task.id)
+          db.mutate.removeTask(task.id)
         }
       />
       <div className="app-actions">
@@ -215,25 +210,21 @@ function ProjectView(props: {
           {showMembers ? "Hide members" : "Show members"}
         </Button>
       </div>
-      {showMembers && <Members project={props.project!} home={home} onMoved={onMoved} />}
+      {showMembers && <Members project={project} onMoved={onMoved} />}
     </Page>
   );
 }
 
 function Members({
   project,
-  home,
   onMoved,
 }: {
-  project: Project;
-  home: Home;
+  project: { id: string; secret: string };
   onMoved: (moved: Moved) => void;
 }) {
-  const db = project.db!;
-  const members =
-    useQuery(db, async (db) =>
-      (await db.members()).map(({ id, values }) => ({ id, name: values.name, you: id === me })),
-    ) ?? [];
+  const home = useDatabase("home");
+  const db = useDatabase(["project", project]);
+  const { data: members = [] } = useQuery(["project", project], "members", me);
   const [link, setLink] = useState<string>();
 
   async function remove(member: (typeof members)[number]) {

@@ -1,5 +1,5 @@
 // The "Web apps" guide shows each region of this file as a file of its own. `pnpm --filter docs check` checks their types.
-import { Database, createClient } from "@starlingdb/worker";
+import { createClient, defineDatabase } from "@starlingdb/worker";
 import { serve } from "@starlingdb/worker/serve";
 
 declare function render(): void;
@@ -9,17 +9,15 @@ declare function showBadge(status: string): void;
 // db.ts. Both the page and the worker import it.
 type Task = { title: string; done: boolean };
 
-export class Tasks extends Database<{ tasks: Task }> {
-  add(title: string) {
-    this.tx.insert("tasks", crypto.randomUUID(), { title, done: false });
-  }
-  toggle(id: string) {
-    this.tx.update("tasks", id, { done: !this.tx.get("tasks", id)?.done });
-  }
-  all() {
-    return this.tx.query("tasks", { orderBy: { field: "title" } });
-  }
-}
+export const Tasks = defineDatabase<{ tasks: Task }>()({
+  queries: {
+    all: (tx) => tx.query("tasks", { orderBy: { field: "title" } }),
+  },
+  mutators: {
+    add: (tx, title: string) => tx.insert("tasks", crypto.randomUUID(), { title, done: false }),
+    toggle: (tx, id: string) => tx.update("tasks", id, { done: !tx.get("tasks", id)?.done }),
+  },
+});
 
 export const databases = { tasks: Tasks };
 // #endregion
@@ -45,8 +43,8 @@ export const client = createClient(databases, {
 // #region use
 const db = client.open("tasks");
 
-await db.add("Buy milk"); // Runs in the worker, as one transaction.
-const tasks = await db.all();
+await db.mutate.add("Buy milk"); // Runs in the worker, as one transaction.
+const tasks = await db.query.all();
 
 db.onChange(() => render()); // Runs after a write in any tab, or after a sync.
 client.onStatus((status) => showBadge(status)); // "syncing", "synced" or "offline"

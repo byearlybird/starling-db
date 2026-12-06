@@ -7,9 +7,9 @@ StarlingDB stores its files through synchronous file handles. Browsers give out 
 in a dedicated worker. So every app needs a worker, plus code to call it from the page. This package
 is that code:
 
-- You write each kind of database once, as a class.
-- The worker serves the classes.
-- The page calls their methods, with types.
+- You define each kind of database once: its queries and its mutators.
+- The worker serves the definitions.
+- The page calls the queries and mutators, with types.
 
 It can also sync each database with a server and keep the two in step.
 
@@ -17,19 +17,19 @@ It can also sync each database with a server and keep the two in step.
 
 ```ts
 // db.ts: imported by both the page and the worker
-import { Database } from "@starlingdb/worker";
+import { defineDatabase } from "@starlingdb/worker";
 
-export class Tasks extends Database<{ tasks: { title: string; done: boolean } }> {
-  add(title: string) {
-    this.tx.insert("tasks", crypto.randomUUID(), { title, done: false });
-  }
-  toggle(id: string) {
-    this.tx.update("tasks", id, { done: !this.tx.get("tasks", id)?.done });
-  }
-  all() {
-    return this.tx.query("tasks");
-  }
-}
+type Task = { title: string; done: boolean };
+
+export const Tasks = defineDatabase<{ tasks: Task }>()({
+  queries: {
+    all: (tx) => tx.query("tasks"),
+  },
+  mutators: {
+    add: (tx, title: string) => tx.insert("tasks", crypto.randomUUID(), { title, done: false }),
+    toggle: (tx, id: string) => tx.update("tasks", id, { done: !tx.get("tasks", id)?.done }),
+  },
+});
 
 export const databases = { tasks: Tasks };
 ```
@@ -55,8 +55,8 @@ export const client = createClient(databases, {
 });
 const db = client.open("tasks");
 
-await db.add("Buy milk"); // (title: string) => Promise<void>
-const all = await db.all(); // Found<Task>[]
+await db.mutate.add("Buy milk"); // (title: string) => Promise<void>
+const all = await db.query.all(); // Found<Task>[]
 db.onChange(() => render()); // after a write here or in another tab, or a sync
 ```
 
@@ -65,27 +65,29 @@ Bundlers (Vite, webpack, Parcel) find a worker by the form
 you open a database. So you can create the client when its module loads, and import it wherever you
 use it.
 
-## Methods
+## Queries and mutators
 
-- **The schema is the type argument:** `Database<{ tasks: Task }>`. `this.tx` gets its types from
-  it.
-- **Each method is one transaction.**
+- **The schema is the type argument:** `defineDatabase<{ tasks: Task }>()`. Every `tx` gets its
+  types from it. The second pair of brackets is there because TypeScript can't take the schema from
+  you and work out the rest in one call.
+- **A query reads.** Its `tx` has no methods that write, so a query that writes doesn't compile. A
+  query tells no one.
+- **A mutator is one transaction.**
   - Everything it writes commits together. If it throws, nothing commits.
   - No other tab's write comes between its reads and its writes.
-  - A method that only reads notifies no one. A method that wrote is synced, and other tabs are told.
-- **Methods run in the worker.**
+  - If it wrote anything, the database then syncs, and other tabs are told.
+- **Both run in the worker.**
   - They can't use the page's variables.
-  - They must not be async. The library refuses an async method.
+  - They must not be async. The library refuses an async query or mutator.
   - Their arguments and return values are copied between page and worker, so they must be plain
     data.
-  - `this.tx` is the transaction of the current call. It's `protected`, so the page can't reach it.
-  - Each call gets a new instance of the class, so a field keeps nothing from one call to the next.
-- **Write them as methods** (`add() {}`), not arrow-function fields (`add = () => {}`). The library
-  finds them on the class.
-- **Some names are reserved for the handle:** `status`, `onChange`, `onStatus`, `sync`, `close` and
-  `destroy`. If a class uses one, opening it fails.
-- **On the page,** each method returns a promise. You call `add(title: string)` as
-  `await db.add("…")`. `Handle<typeof Tasks>` is the type of what `open` returns.
+  - `tx` is the first argument, and it lasts for that call only. The page never passes it.
+- **On the page,** queries are under `db.query` and mutators are under `db.mutate`.
+  - Each returns a promise. You call `add: (tx, title: string) => …` as
+    `await db.mutate.add("…")`.
+  - You can use any name. A query called `sync` is `db.query.sync`, so it can't clash with the
+    handle's own `db.sync`.
+  - `Handle<typeof Tasks>` is the type of what `open` returns.
 
 ## Opening a database
 
@@ -146,7 +148,7 @@ a random ID kept in `localStorage`.
 - When a database opens, closes or is deleted. `client.remove` deletes any database, and
   `db.destroy()` deletes one you have open.
 - Calls to its own server that aren't syncs, such as invites.
-- A read-then-write that spans two databases. Read from one, and pass the result to a method of the
+- A read-then-write that spans two databases. Read from one, and pass the result to a mutator of the
   other.
 
 The four apps in [`apps/`](../../apps) use this package. They range from one database to many,
@@ -166,7 +168,7 @@ const client = createClientInMemory(
   { open: { tasks: () => ({ file: "tasks" }) } },
 );
 const db = client.open("tasks");
-await db.add("Buy milk");
+await db.mutate.add("Buy milk");
 ```
 
 ## Tests

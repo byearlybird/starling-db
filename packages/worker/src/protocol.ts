@@ -27,7 +27,14 @@ export type OpenOptions = {
 /** Messages from the page to the worker. Each message except `open` has an `id`, which its `result` or `error` echoes. */
 export type ToWorker =
   | ({ type: "open"; handle: number; database: string; device: string } & OpenOptions)
-  | { type: "call"; id: number; handle: number; name: string; args: unknown[] }
+  | {
+      type: "call";
+      id: number;
+      handle: number;
+      group: "queries" | "mutators";
+      name: string;
+      args: unknown[];
+    }
   | { type: "sync"; id: number; handle: number }
   | { type: "close"; id: number; handle: number; destroy: boolean }
   | { type: "remove"; id: number; file: string };

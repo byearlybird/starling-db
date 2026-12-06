@@ -1,12 +1,13 @@
 import { useEffect } from "react";
-import { createHooks } from "@starlingdb/react";
-import { createClient, type Handle, type OpenOptions } from "@starlingdb/worker";
+import { createHooks, type Opened } from "@starlingdb/react";
+import { createClient, type OpenOptions } from "@starlingdb/worker";
 import { base64url, unbase64url } from "./base64";
 import { databases, type Home, type Project } from "./db";
 import { personSecret } from "./secret";
 
-export type HomeDb = Handle<typeof Home>;
-type ProjectDb = Handle<typeof Project>;
+// What a component gets from `useDatabase`. A handle from `client.open` fits too.
+export type HomeDb = Opened<typeof Home>;
+type ProjectDb = Opened<typeof Project>;
 
 export const secret = personSecret();
 const mySecret = unbase64url(secret);
@@ -36,17 +37,22 @@ export const client = createClient(databases, {
   },
 });
 
-export const { useDatabase, useDatabases, useQuery, useSyncStatus } = createHooks(client);
+export const { useDatabase, useQueries, useQuery, useSyncStatus } = createHooks(client);
 
-export function useProjects(home: HomeDb | undefined) {
-  const memberships = useQuery(home, (home) => home.memberships());
+/**
+ * The projects this person joined, each one's name, and the projects they left.
+ * Call it where the app stays mounted. A project is open, and so in step, only while this is
+ * mounted.
+ */
+export function useProjects() {
+  const { data: memberships } = useQuery("home", "memberships");
   const projects = (member: boolean) =>
     memberships
       ?.filter(({ values }) => values.member === member)
       .map(({ id, values }) => ({ id, secret: values.secret })) ?? [];
   const joined = projects(true);
   const left = projects(false);
-  const dbs = useDatabases("project", joined);
+  const names = useQueries("project", joined, "name"); // In the order of `joined`.
 
   // Remove every left project, each time. This also catches a project left on another device.
   // Removing a project that's already gone does nothing.
@@ -56,7 +62,7 @@ export function useProjects(home: HomeDb | undefined) {
 
   return (
     memberships && {
-      open: joined.map((project, i) => ({ ...project, db: dbs[i] })),
+      joined: joined.map((project, i) => ({ ...project, name: names[i].data })),
       left: left.map(({ id }) => id),
     }
   );
@@ -66,7 +72,7 @@ export async function createProject(home: HomeDb, name: string) {
   const secret = crypto.getRandomValues(new Uint8Array(32));
   const id = await addProject(home, secret);
   await withProject({ id, secret: base64url(secret) }, async (db) => {
-    await db.create(name);
+    await db.mutate.create(name);
     await introduce(db, home);
   });
   return id;
@@ -87,33 +93,33 @@ export function inviteLink(secret: string) {
 }
 
 export async function leaveProject(home: HomeDb, id: string, db: ProjectDb) {
-  await db.leave(me);
+  await db.mutate.leave(me);
   await db.sync().catch(() => {}); // Tell the others, if online.
-  await home.leaveProject(id);
+  await home.mutate.leaveProject(id);
 }
 
 /** See "Removing someone" in the README. */
 export async function removeMembers(home: HomeDb, id: string, db: ProjectDb, removed: string[]) {
-  const everything = await db.everything();
+  const everything = await db.query.everything();
   const secret = crypto.getRandomValues(new Uint8Array(32));
   const fresh = await addProject(home, secret);
   await withProject({ id: fresh, secret: base64url(secret) }, (db) =>
-    db.copyFrom(everything, removed),
+    db.mutate.copyFrom(everything, removed),
   );
 
   // A project's ID is its access key.
   await fetch("/api/close", { method: "POST", headers: { Authorization: `Bearer ${id}` } });
-  await home.leaveProject(id);
+  await home.mutate.leaveProject(id);
   return { id: fresh, link: inviteLink(base64url(secret)) };
 }
 
 async function introduce(db: ProjectDb, home: HomeDb) {
-  await db.introduce(me, (await home.name()) ?? "?");
+  await db.mutate.introduce(me, (await home.query.name()) || "?");
 }
 
 async function addProject(home: HomeDb, secret: Uint8Array) {
   const id = await accessKey(secret);
-  await home.addProject(id, base64url(secret));
+  await home.mutate.addProject(id, base64url(secret));
   return id;
 }
 

@@ -1,96 +1,66 @@
-import { Database } from "@starlingdb/worker";
+import { defineDatabase } from "@starlingdb/worker";
 
 export type Task = { title: string; done: boolean; createdAt: number };
 type Member = { name: string; left: boolean };
 
-export class Home extends Database<{
+export const Home = defineDatabase<{
   projects: { secret: string; member: boolean };
   profile: { name: string };
-}> {
-  name() {
-    return this.tx.get("profile", "me")?.name;
-  }
+}>()({
+  queries: {
+    /** Empty until the person has given a name. */
+    name: (tx) => tx.get("profile", "me")?.name ?? "",
+    memberships: (tx) => tx.query("projects"),
+  },
+  mutators: {
+    setName(tx, name: string) {
+      if (tx.get("profile", "me")) tx.update("profile", "me", { name });
+      else tx.insert("profile", "me", { name });
+    },
+    addProject(tx, id: string, secret: string) {
+      if (tx.get("projects", id)) tx.update("projects", id, { secret, member: true });
+      else tx.insert("projects", id, { secret, member: true });
+    },
+    leaveProject: (tx, id: string) => tx.update("projects", id, { member: false }),
+  },
+});
 
-  setName(name: string) {
-    if (this.tx.get("profile", "me")) this.tx.update("profile", "me", { name });
-    else this.tx.insert("profile", "me", { name });
-  }
-
-  memberships() {
-    return this.tx.query("projects");
-  }
-
-  addProject(id: string, secret: string) {
-    if (this.tx.get("projects", id)) this.tx.update("projects", id, { secret, member: true });
-    else this.tx.insert("projects", id, { secret, member: true });
-  }
-
-  leaveProject(id: string) {
-    this.tx.update("projects", id, { member: false });
-  }
-}
-
-export class Project extends Database<{ info: { name: string }; tasks: Task; members: Member }> {
-  name() {
-    return this.tx.get("info", "project")?.name ?? "…";
-  }
-
-  create(name: string) {
-    this.tx.insert("info", "project", { name });
-  }
-
-  rename(name: string) {
-    this.tx.update("info", "project", { name });
-  }
-
-  tasks() {
-    return this.tx.query("tasks", { orderBy: { field: "createdAt" } });
-  }
-
-  add(title: string) {
-    this.tx.insert("tasks", crypto.randomUUID(), { title, done: false, createdAt: Date.now() });
-  }
-
-  setDone(id: string, done: boolean) {
-    this.tx.update("tasks", id, { done });
-  }
-
-  renameTask(id: string, title: string) {
-    this.tx.update("tasks", id, { title });
-  }
-
-  removeTask(id: string) {
-    this.tx.delete("tasks", id);
-  }
-
-  members() {
-    return this.tx.query("members", { where: { left: false }, orderBy: { field: "name" } });
-  }
-
-  introduce(me: string, name: string) {
-    if (this.tx.get("members", me)) this.tx.update("members", me, { name, left: false });
-    else this.tx.insert("members", me, { name, left: false });
-  }
-
-  leave(me: string) {
-    this.tx.update("members", me, { left: true });
-  }
-
-  everything(): Everything {
-    return {
-      info: this.tx.get("info", "project")!,
-      tasks: this.tx.query("tasks"),
-      members: this.tx.query("members"),
-    };
-  }
-
-  copyFrom(from: Everything, removed: string[]) {
-    this.tx.insert("info", "project", from.info);
-    for (const { id, values } of from.tasks) this.tx.insert("tasks", id, values);
-    for (const { id, values } of from.members)
-      if (!removed.includes(id) && !values.left) this.tx.insert("members", id, values);
-  }
-}
+export const Project = defineDatabase<{ info: { name: string }; tasks: Task; members: Member }>()({
+  queries: {
+    name: (tx) => tx.get("info", "project")?.name ?? "…",
+    tasks: (tx) => tx.query("tasks", { orderBy: { field: "createdAt" } }),
+    /** The members who haven't left, by name. `me` is the member who asks. */
+    members: (tx, me: string) =>
+      tx
+        .query("members", { where: { left: false }, orderBy: { field: "name" } })
+        .map(({ id, values }) => ({ id, name: values.name, you: id === me })),
+    everything: (tx): Everything => ({
+      info: tx.get("info", "project")!,
+      tasks: tx.query("tasks"),
+      members: tx.query("members"),
+    }),
+  },
+  mutators: {
+    create: (tx, name: string) => tx.insert("info", "project", { name }),
+    rename: (tx, name: string) => tx.update("info", "project", { name }),
+    add: (tx, title: string) =>
+      tx.insert("tasks", crypto.randomUUID(), { title, done: false, createdAt: Date.now() }),
+    setDone: (tx, id: string, done: boolean) => tx.update("tasks", id, { done }),
+    renameTask: (tx, id: string, title: string) => tx.update("tasks", id, { title }),
+    removeTask: (tx, id: string) => tx.delete("tasks", id),
+    introduce(tx, me: string, name: string) {
+      if (tx.get("members", me)) tx.update("members", me, { name, left: false });
+      else tx.insert("members", me, { name, left: false });
+    },
+    leave: (tx, me: string) => tx.update("members", me, { left: true }),
+    copyFrom(tx, from: Everything, removed: string[]) {
+      tx.insert("info", "project", from.info);
+      for (const { id, values } of from.tasks) tx.insert("tasks", id, values);
+      for (const { id, values } of from.members)
+        if (!removed.includes(id) && !values.left) tx.insert("members", id, values);
+    },
+  },
+});
 
 type Everything = {
   info: { name: string };

@@ -1,15 +1,13 @@
 import { useEffect } from "react";
 import { createHooks } from "@starlingdb/react";
-import { createClient, type Handle, type OpenOptions } from "@starlingdb/worker";
+import { createClient, type OpenOptions } from "@starlingdb/worker";
 import { personOf } from "../server/person";
-import { databases, type Home } from "./db";
+import { databases } from "./db";
 import { personKey } from "./identity";
 
 export const key = personKey();
 // Awaited here, because the client's openers must be synchronous.
 export const person = await personOf(key);
-
-export type HomeDb = Handle<typeof Home>;
 
 function syncAt(path: string): OpenOptions["sync"] {
   return {
@@ -31,15 +29,20 @@ export const client = createClient(databases, {
   },
 });
 
-export const { useDatabase, useDatabases, useQuery, useSyncStatus } = createHooks(client);
+export const { useDatabase, useQueries, useQuery, useSyncStatus } = createHooks(client);
 
-export function useProjects(home: HomeDb | undefined) {
-  const memberships = useQuery(home, (home) => home.memberships());
+/**
+ * The projects this person joined, each one's name, and the projects they left.
+ * Call it where the app stays mounted. A project is open, and so in step, only while this is
+ * mounted.
+ */
+export function useProjects() {
+  const { data: memberships } = useQuery("home", "memberships");
   const ids = (member: boolean) =>
     memberships?.filter(({ values }) => values.member === member).map(({ id }) => id) ?? [];
   const joined = ids(true);
   const left = ids(false);
-  const dbs = useDatabases("project", joined);
+  const names = useQueries("project", joined, "name"); // In the order of `joined`.
 
   // Remove every left project, each time. This also catches a project left while this device was
   // off. Removing a project that's already gone does nothing.
@@ -47,5 +50,11 @@ export function useProjects(home: HomeDb | undefined) {
     for (const id of left) void client.remove("project", id);
   }, [left.join()]);
 
-  return memberships && { open: joined.map((id, i) => ({ id, db: dbs[i] })), left };
+  return (
+    memberships && {
+      // A project's name is `undefined` until it has loaded.
+      joined: joined.map((id, i) => ({ id, name: names[i].data })),
+      left,
+    }
+  );
 }

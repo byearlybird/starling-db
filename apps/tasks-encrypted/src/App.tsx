@@ -5,21 +5,25 @@ import { secret, serverRecords, useDatabase, useQuery, useSyncStatus } from "./c
 
 export function App() {
   const db = useDatabase("tasks");
-  const tasks = useQuery(db, (db) => db.tasks());
+  const { data: tasks } = useQuery("tasks", "tasks");
   const status = useSyncStatus();
   const [open, setOpen] = useState<"device" | "server">();
-  if (!db || !tasks) return null;
+  if (!tasks) return null;
 
   const toggle = (panel: "device" | "server") => setOpen(open === panel ? undefined : panel);
 
   return (
     <Page eyebrow="Starling example · Tasks encrypted" title="Tasks" status={status}>
-      <AddForm placeholder="What needs doing?" action="Add task" onAdd={(title) => db.add(title)} />
+      <AddForm
+        placeholder="What needs doing?"
+        action="Add task"
+        onAdd={(title) => db.mutate.add(title)}
+      />
       <TaskList
         tasks={tasks}
-        onDone={(id, done) => db.setDone(id, done)}
-        onRename={(id, title) => db.rename(id, title)}
-        onDelete={(task) => db.remove(task.id)}
+        onDone={(id, done) => db.mutate.setDone(id, done)}
+        onRename={(id, title) => db.mutate.rename(id, title)}
+        onDelete={(task) => db.mutate.remove(task.id)}
       />
       <div className="app-actions">
         <Button onClick={() => toggle("device")}>Add a device</Button>

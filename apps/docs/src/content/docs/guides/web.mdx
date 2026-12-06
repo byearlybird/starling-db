@@ -23,16 +23,17 @@ You need a bundler that supports web workers, such as Vite.
 
 ## 2. Describe your databases
 
-Write each kind of database as a class. Its type argument is the schema. Each method is one
-transaction. All that it writes is saved together. If it throws an error, nothing is saved.
+Define each kind of database with `defineDatabase`. Its type argument is the schema. A query reads.
+A mutator is one transaction. All that it writes is saved together. If it throws an error, nothing
+is saved.
 
 <Code code={region(source, "db")} lang="ts" title="db.ts" />
 
-Methods run in the worker. This means:
+Queries and mutators run in the worker. This means:
 
 - They can't use the page's variables, and they can't be `async`.
 - What they take and return must be plain data.
-- Write them as methods, `add() {}`, not as arrow functions.
+- A query can't write. Its `tx` has no methods that write.
 
 ## 3. Serve them from a worker
 
@@ -55,11 +56,11 @@ The client gives this browser a random device name and keeps it in `localStorage
 
 ## 5. Use a database
 
-Call the methods from the page. Each returns a promise.
+Call the queries and mutators from the page. Each returns a promise.
 
 <Code code={region(source, "use")} lang="ts" title="main.ts" />
 
-A database syncs after each method that writes, so you don't need to call `sync` yourself. To
+A database syncs after each mutator, so you don't need to call `sync` yourself. To
 sync at once, call `db.sync()`.
 
 The status of each database is one of:
@@ -83,13 +84,18 @@ export const { useDatabase, useQuery, useSyncStatus } = createHooks(client);
 
 ```tsx
 function TaskList() {
+  const { data: tasks } = useQuery("tasks", "all"); // loaded again after each change
   const db = useDatabase("tasks");
-  const tasks = useQuery(db, (db) => db.all()); // loaded again after each change
   const status = useSyncStatus();
-  if (!db || !tasks) return null;
-  return <List tasks={tasks} status={status} onAdd={(title) => db.add(title)} />;
+  if (!tasks) return null;
+  return <List tasks={tasks} status={status} onAdd={(title) => db.mutate.add(title)} />;
 }
 ```
+
+- **`useQuery`** names a database, then one of its queries. It gives `status`, `data` and `error`.
+  They work like the ones in TanStack Query and SWR.
+- **`useSuspenseQuery`** is the same query, for a component inside `<Suspense>`.
+- **`useDatabase`** gives the database, to call its mutators and `sync`.
 
 ## Keep the data
 

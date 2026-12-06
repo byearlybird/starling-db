@@ -1,13 +1,13 @@
 import { open } from "@starlingdb/core";
-import type { DatabaseClass } from "./database";
+import type { DatabaseDefinition } from "./database";
 import { host } from "./host";
 import type { Port } from "./protocol";
 
 /**
  * Answers the page's client for `databases`.
- * Pass the same classes, under the same names, as the page passes to `createClient`.
+ * Pass the same definitions, under the same names, as the page passes to `createClient`.
  */
-export function serve(databases: Record<string, DatabaseClass>) {
+export function serve(databases: Record<string, DatabaseDefinition>) {
   host(self as unknown as Port, databases, {
     open: (file, device) => open(file, device),
     async remove(file) {

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { openInMemory, type SharedDb } from "@starlingdb/core";
+import { openInMemory, type SharedDb, type Tx } from "@starlingdb/core";
 import { createClient } from "../src/client";
-import { Database } from "../src/database";
+import { defineDatabase } from "../src/database";
 import { host } from "../src/host";
 import { createClientInMemory } from "../src/memory";
 import type { OpenOptions } from "../src/protocol";
@@ -13,32 +13,37 @@ function nextTask(): Promise<void> {
 
 type Task = { title: string; done: boolean };
 
-class Tasks extends Database<{ tasks: Task }> {
-  add(id: string, title: string) {
-    this.tx.insert("tasks", id, { title, done: false });
-  }
-  toggle(id: string) {
-    const task = this.tx.get("tasks", id);
-    if (!task) throw new Error(`no task ${id}`);
-    this.tx.update("tasks", id, { done: !task.done });
-    return !task.done;
-  }
-  addTwo(first: string, second: string) {
-    this.add(first, first);
-    this.add(second, second); // Throws if `second` is taken.
-  }
-  all() {
-    return this.tx
-      .query("tasks", { orderBy: { field: "title" } })
-      .map(({ id, values }) => ({ id, ...values }));
-  }
-  count() {
-    return this.tx.count("tasks");
-  }
-  async late() {
-    return 1;
-  }
+type Schema = { tasks: Task };
+
+function add(tx: Tx<Schema>, id: string, title: string) {
+  tx.insert("tasks", id, { title, done: false });
 }
+
+const Tasks = defineDatabase<Schema>()({
+  queries: {
+    all: (tx) =>
+      tx
+        .query("tasks", { orderBy: { field: "title" } })
+        .map(({ id, values }) => ({ id, ...values })),
+    count: (tx) => tx.count("tasks"),
+    late: async () => 1,
+    // A query's `tx` has no `insert`. This one reaches it anyway, as plain JavaScript could.
+    sneak: (tx) => (tx as Tx<Schema>).insert("tasks", "sneaked", { title: "Sneaked", done: false }),
+  },
+  mutators: {
+    add,
+    toggle(tx, id: string) {
+      const task = tx.get("tasks", id);
+      if (!task) throw new Error(`no task ${id}`);
+      tx.update("tasks", id, { done: !task.done });
+      return !task.done;
+    },
+    addTwo(tx, first: string, second: string) {
+      add(tx, first, first);
+      add(tx, second, second); // Throws if `second` is taken.
+    },
+  },
+});
 
 const databases = { tasks: Tasks };
 
@@ -92,23 +97,23 @@ afterEach(() => {
 test("actions write, and queries read, through the worker", async () => {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "tasks" });
-  await db.add("b", "Call mum");
-  await db.add("a", "Buy milk");
-  expect(await db.toggle("a")).toBe(true);
-  expect(await db.all()).toEqual([
+  await db.mutate.add("b", "Call mum");
+  await db.mutate.add("a", "Buy milk");
+  expect(await db.mutate.toggle("a")).toBe(true);
+  expect(await db.query.all()).toEqual([
     { id: "a", title: "Buy milk", done: true },
     { id: "b", title: "Call mum", done: false },
   ]);
-  expect(await db.count()).toBe(2);
+  expect(await db.query.count()).toBe(2);
 });
 
 test("an action that throws writes nothing, and its call rejects with its error", async () => {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "tasks" });
-  await db.add("x", "Taken");
-  expect(await rejection(db.toggle("nope"))).toBe("no task nope");
-  expect(await rejection(db.addTwo("y", "x"))).toBe("tasks/x already exists");
-  expect((await db.all()).map((task) => task.id)).toEqual(["x"]); // Not "y", because the transaction rolled back.
+  await db.mutate.add("x", "Taken");
+  expect(await rejection(db.mutate.toggle("nope"))).toBe("no task nope");
+  expect(await rejection(db.mutate.addTwo("y", "x"))).toBe("tasks/x already exists");
+  expect((await db.query.all()).map((task) => task.id)).toEqual(["x"]); // Not "y", because the transaction rolled back.
 });
 
 test("onChange hears every action, and stops when asked", async () => {
@@ -116,74 +121,58 @@ test("onChange hears every action, and stops when asked", async () => {
   const db = starling.open("tasks", { file: "tasks" });
   let heard = 0;
   const stop = db.onChange(() => heard++);
-  await db.add("a", "One");
-  await db.add("b", "Two");
+  await db.mutate.add("a", "One");
+  await db.mutate.add("b", "Two");
   await nextTask();
   expect(heard).toBe(2);
   stop();
-  await db.add("c", "Three");
+  await db.mutate.add("c", "Three");
   await nextTask();
   expect(heard).toBe(2);
 });
 
-test("a class can't name a method as a handle's own", () => {
-  class Clashes extends Database<{}> {
-    sync() {}
-  }
-  const client = createClient(
-    { clashes: Clashes },
-    {
-      worker: () => new MessageChannel().port1 as any,
-      device: "x",
-      open: { clashes: () => ({ file: "c" }) },
-    },
-  );
-  expect(() => client.open("clashes")).toThrow('"sync"');
-});
-
-test("a method that reads only tells no one: one that writes tells the page", async () => {
+test("a query tells no one: a mutator that writes tells the page", async () => {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "reads" });
   let heard = 0;
   db.onChange(() => heard++);
-  await db.all();
-  await db.count();
+  await db.query.all();
+  await db.query.count();
   await nextTask();
   expect(heard).toBe(0);
-  await db.add("a", "One");
+  await db.mutate.add("a", "One");
   await nextTask();
   expect(heard).toBe(1);
 });
 
-test("an async method is refused", async () => {
+test("an async query is refused", async () => {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "async" });
-  expect(await rejection(db.late())).toContain("late is async");
+  expect(await rejection(db.query.late())).toContain("late is async");
 });
 
-test("each call gets a new instance, so a field keeps nothing between calls", async () => {
-  class Counts extends Database<{}> {
-    calls = 0;
-    call() {
-      return ++this.calls;
-    }
-  }
-  const starling = createClientInMemory(
-    { counts: Counts },
-    { open: { counts: () => ({ file: "counts" }) } },
-  );
-  const db = starling.open("counts");
-  expect(starling.file("counts")).toBe("counts");
-  expect([await db.call(), await db.call()]).toEqual([1, 1]);
+test("a query that writes is refused, and writes nothing", async () => {
+  const { starling } = setup();
+  const db = starling.open("tasks", { file: "sneak" });
+  expect(await rejection(db.query.sneak())).toBe("sneak is a query, so it can't write");
+  expect(await db.query.count()).toBe(0);
+});
+
+test("the client in memory needs no worker", async () => {
+  const starling = createClientInMemory(databases, { open: { tasks: () => ({ file: "memory" }) } });
+  const db = starling.open("tasks");
+  expect(starling.file("tasks")).toBe("memory");
+  await db.mutate.add("a", "One");
+  expect(await db.query.count()).toBe(1);
 });
 
 test("a closed database's calls reject; destroy removes its files", async () => {
   const { starling, files, closed } = setup();
   const db = starling.open("tasks", { file: "gone" });
-  await db.add("a", "One");
+  await db.mutate.add("a", "One");
   await db.destroy();
   expect(files.has("gone.starling") || closed.has("gone.starling")).toBe(false);
-  expect(await rejection(db.all())).toBe("that database was closed");
+  expect(await rejection(db.query.all())).toBe("that database was closed");
 });
 
 test("remove deletes a database's files, sealed or not, closing it first if it's open", async () => {
@@ -193,17 +182,17 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
     file: "old",
     secret: crypto.getRandomValues(new Uint8Array(32)),
   });
-  await db.add("a", "One");
+  await db.mutate.add("a", "One");
   expect(left().length).toBeGreaterThan(0);
   await starling.remove("tasks", { file: "old" }); // Removed while open, by its name alone, without its secret.
   expect(left()).toEqual([]);
-  expect(await rejection(db.all())).toBe("that database was closed");
+  expect(await rejection(db.query.all())).toBe("that database was closed");
 
   const again = starling.open("tasks", {
     file: "old",
     secret: crypto.getRandomValues(new Uint8Array(32)),
   });
-  await again.add("a", "One");
+  await again.mutate.add("a", "One");
   await again.close();
   await starling.remove("tasks", { file: "old" }); // Removed while closed.
   expect(left()).toEqual([]);
@@ -216,7 +205,7 @@ test("a sealed database keeps a second file, the sealed mirror", async () => {
     file: "secret",
     secret: crypto.getRandomValues(new Uint8Array(32)),
   });
-  await db.add("a", "Hidden");
+  await db.mutate.add("a", "Hidden");
   expect([...files.keys()].sort()).toEqual(["secret.sealed", "secret.starling"]);
   const mirror = await files.get("secret.sealed")!;
   expect(JSON.stringify(await mirror.changes())).not.toContain("Hidden");
@@ -237,7 +226,7 @@ test("it syncs with the server after each action, and reports its status", async
   expect(starling.status).toBe("syncing");
   const statuses: string[] = [];
   db.onStatus((status) => statuses.push(status));
-  await db.add("a", "Sent");
+  await db.mutate.add("a", "Sent");
   await db.sync();
   expect(await server.get("tasks", "a")).toEqual({ title: "Sent", done: false });
   expect(db.status).toBe("synced");
@@ -268,14 +257,14 @@ test("opening a file twice gives one handle, which closes when both have closed"
   const first = starling.open("tasks", { file: "shared" });
   const second = starling.open("tasks", { file: "shared" });
   expect(second).toBe(first);
-  await first.add("a", "One");
+  await first.mutate.add("a", "One");
   await first.close();
-  expect(await second.count()).toBe(1); // Still open, because `second` hasn't closed.
+  expect(await second.query.count()).toBe(1); // Still open, because `second` hasn't closed.
   await second.close();
-  expect(await rejection(second.count())).toBe("that database was closed");
+  expect(await rejection(second.query.count())).toBe("that database was closed");
   const again = starling.open("tasks", { file: "shared" });
   expect(again).not.toBe(first);
-  expect(await again.count()).toBe(1);
+  expect(await again.query.count()).toBe(1);
 });
 
 test("the client hears every database's changes, and closes them all", async () => {
@@ -284,24 +273,31 @@ test("the client hears every database's changes, and closes them all", async () 
   const two = starling.open("tasks", { file: "two" });
   let heard = 0;
   starling.onChange(() => heard++);
-  await one.add("a", "One");
-  await two.add("b", "Two");
+  await one.mutate.add("a", "One");
+  await two.mutate.add("b", "Two");
   await nextTask();
   expect(heard).toBe(2);
   await starling.close();
-  expect(await rejection(one.count())).toBe("that database was closed");
+  expect(await rejection(one.query.count())).toBe("that database was closed");
 });
 
 // Type checks only. `tsc` checks them, and they never run.
 async function typesOnly() {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "types" });
-  const toggled: boolean = await db.toggle("a");
-  const all: { id: string; title: string; done: boolean }[] = await db.all();
+  const toggled: boolean = await db.mutate.toggle("a");
+  const all: { id: string; title: string; done: boolean }[] = await db.query.all();
   // @ts-expect-error: `add` takes an ID and a title
-  await db.add("only one");
-  // @ts-expect-error: no such action or query
-  await db.remove("a");
+  await db.mutate.add("only one");
+  // @ts-expect-error: no such mutator
+  await db.mutate.remove("a");
+  // @ts-expect-error: a mutator isn't a query
+  await db.query.add("a", "One");
+  defineDatabase<Schema>()({
+    // @ts-expect-error: a query's transaction can't write
+    queries: { writes: (tx) => tx.insert("tasks", "a", { title: "One", done: false }) },
+    mutators: {},
+  });
   // @ts-expect-error: no such kind of database
   starling.open("notes", { file: "notes" });
   // @ts-expect-error: the page never sees the transaction
@@ -318,7 +314,7 @@ async function typesOnly() {
     open: { tasks: (file: string, secret: Uint8Array) => ({ file, secret }) },
   });
   // @ts-expect-error: `add` takes strings
-  await db.add("a", 1);
+  await db.mutate.add("a", 1);
   return [toggled, all];
 }
 void typesOnly;

@@ -1,27 +1,18 @@
-import { Database } from "@starlingdb/worker";
+import { defineDatabase } from "@starlingdb/worker";
 
 export type Task = { title: string; done: boolean; createdAt: number };
 
-export class Tasks extends Database<{ tasks: Task }> {
-  add(title: string) {
-    this.tx.insert("tasks", crypto.randomUUID(), { title, done: false, createdAt: Date.now() });
-  }
-
-  setDone(id: string, done: boolean) {
-    this.tx.update("tasks", id, { done });
-  }
-
-  rename(id: string, title: string) {
-    this.tx.update("tasks", id, { title });
-  }
-
-  remove(id: string) {
-    this.tx.delete("tasks", id);
-  }
-
-  tasks() {
-    return this.tx.query("tasks", { orderBy: { field: "createdAt" } });
-  }
-}
+export const Tasks = defineDatabase<{ tasks: Task }>()({
+  queries: {
+    tasks: (tx) => tx.query("tasks", { orderBy: { field: "createdAt" } }),
+  },
+  mutators: {
+    add: (tx, title: string) =>
+      tx.insert("tasks", crypto.randomUUID(), { title, done: false, createdAt: Date.now() }),
+    setDone: (tx, id: string, done: boolean) => tx.update("tasks", id, { done }),
+    rename: (tx, id: string, title: string) => tx.update("tasks", id, { title }),
+    remove: (tx, id: string) => tx.delete("tasks", id),
+  },
+});
 
 export const databases = { tasks: Tasks };

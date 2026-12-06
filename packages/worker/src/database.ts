@@ -1,40 +1,28 @@
 import type { Collections, Tx } from "@starlingdb/core";
 
-/** Names that a database handle already uses, so no method may take them. */
-export const RESERVED = ["status", "onChange", "onStatus", "sync", "close", "destroy"];
+/** What a query is given: a transaction without the operations that write. */
+export type ReadTx<Schema extends Collections<Schema>> = Omit<
+  Tx<Schema>,
+  "insert" | "update" | "delete"
+>;
+
+type Functions<T> = Record<string, (tx: T, ...args: any[]) => unknown>;
+
+/** A kind of database: what the page may read from it, and what the page may do to it. */
+export type DatabaseDefinition<
+  Queries extends Functions<any> = Functions<any>,
+  Mutators extends Functions<any> = Functions<any>,
+> = { queries: Queries; mutators: Mutators };
 
 /**
- * A kind of database. Extend it with the schema as its type argument. Write what the page may do as
- * methods, as the README's "Methods" section describes.
- * Each call makes a new instance. So a class with its own constructor must pass the transaction
- * on: `constructor(tx) { super(tx); }`.
+ * Defines a kind of database, with the schema as the type argument:
+ * `defineDatabase<{ tasks: Task }>()({ queries, mutators })`.
+ * It is called twice because TypeScript can't take the schema as given and infer the queries and
+ * mutators in one call.
+ * The README's "Queries and mutators" section says what they may do.
  */
-export abstract class Database<Schema extends Collections<Schema>> {
-  constructor(protected readonly tx: Tx<Schema>) {}
-}
-
-export type DatabaseClass = abstract new (tx: Tx<any>) => Database<any>;
-
-/** The names of a database class's methods: its own, and those it inherits from its base classes. */
-export function methodNames(database: DatabaseClass): string[] {
-  const names = new Set<string>();
-  for (
-    let proto = database.prototype;
-    proto && proto !== Database.prototype;
-    proto = Object.getPrototypeOf(proto)
-  ) {
-    for (const name of Object.getOwnPropertyNames(proto)) {
-      if (
-        name !== "constructor" &&
-        typeof Object.getOwnPropertyDescriptor(proto, name)?.value === "function"
-      )
-        names.add(name);
-    }
-  }
-  const taken = [...names].find((name) => RESERVED.includes(name));
-  if (taken)
-    throw new Error(
-      `"${taken}" is a database handle's own: name ${database.name}'s method something else`,
-    );
-  return [...names];
+export function defineDatabase<Schema extends Collections<Schema>>() {
+  return <Queries extends Functions<ReadTx<Schema>>, Mutators extends Functions<Tx<Schema>>>(
+    definition: DatabaseDefinition<Queries, Mutators>,
+  ) => definition;
 }

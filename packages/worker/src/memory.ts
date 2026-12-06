@@ -1,6 +1,6 @@
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 import { createClient, type Client, type Openers } from "./client";
-import type { DatabaseClass } from "./database";
+import type { DatabaseDefinition } from "./database";
 import { host } from "./host";
 import type { Port } from "./protocol";
 
@@ -10,7 +10,7 @@ import type { Port } from "./protocol";
  * page.
  */
 export function createClientInMemory<
-  Databases extends Record<string, DatabaseClass>,
+  Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases>,
 >(databases: Databases, options: { open: Open; device?: string }): Client<Databases, Open> {
   const closed = new Map<string, Uint8Array>();

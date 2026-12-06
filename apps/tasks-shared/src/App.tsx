@@ -12,37 +12,25 @@ import {
 } from "@starlingdb/mono";
 import { keyLink, linkedInvite } from "./identity";
 import { server, type Member } from "./server";
-import {
-  client,
-  key,
-  person,
-  useDatabase,
-  useProjects,
-  useQuery,
-  useSyncStatus,
-  type HomeDb,
-} from "./client";
+import { key, person, useDatabase, useProjects, useQuery, useSyncStatus } from "./client";
 
 const EYEBROW = "Starling example · Tasks shared";
 
 const invite = linkedInvite();
 
-type Home = HomeDb;
-type Projects = NonNullable<ReturnType<typeof useProjects>>["open"];
-
 export function App() {
   const status = useSyncStatus();
   const home = useDatabase("home");
-  const name = useQuery(home, (home) => home.name().then((name) => name ?? ""));
+  const { data: name } = useQuery("home", "name");
   const [selected, setProject] = useState<string>();
   // Projects stay open while the app is open. So each stays in step, and the list shows every change at once.
-  const projects = useProjects(home);
+  const projects = useProjects();
   const project = selected && !projects?.left.includes(selected) ? selected : undefined; // Left the project, so go back to the list.
   const [error, setError] = useState<string>();
 
   // Join the project in the link, once there's a name to join as.
   useEffect(() => {
-    if (!home || !name || !invite) return;
+    if (!name || !invite) return;
     server
       .join(invite.project, invite.code, name)
       .then(() => home.sync()) // The server added it to the home database, so bring that change here.
@@ -51,59 +39,41 @@ export function App() {
         (error: Error) =>
           setError(`Couldn't join the project: ${error.message}. Ask for a new invite.`),
       );
-  }, [!home, !name]);
+  }, [!name]);
 
-  if (!home || name === undefined || !projects) return null;
+  if (name === undefined || !projects) return null;
   if (!name) {
     return (
       <NameForm
         eyebrow={EYEBROW}
         status={status}
         hint="The people you share projects with see it."
-        onSave={(name) => home.setName(name)}
+        onSave={(name) => home.mutate.setName(name)}
       />
     );
   }
   if (project) {
-    const db = projects.open.find(({ id }) => id === project)?.db;
-    return (
-      <ProjectView
-        key={project}
-        id={project}
-        db={db}
-        home={home}
-        back={() => setProject(undefined)}
-      />
-    );
+    return <ProjectView key={project} id={project} back={() => setProject(undefined)} />;
   }
-  return (
-    <ProjectList projects={projects.open} home={home} name={name} open={setProject} error={error} />
-  );
+  return <ProjectList projects={projects.joined} name={name} open={setProject} error={error} />;
 }
 
 function ProjectList({
   projects,
-  home,
   name,
   open,
   error,
 }: {
-  projects: Projects;
-  home: Home;
+  projects: { id: string; name?: string }[];
   name: string;
   open: (id: string) => void;
   error?: string;
 }) {
   const status = useSyncStatus();
-  const ready = projects.filter((project) => project.db);
-  // Each project's name, loaded again after a change to any project. The client reports changes to every database.
-  const named = useQuery(
-    client,
-    async () =>
-      sortByName(
-        await Promise.all(ready.map(async ({ id, db }) => ({ id, name: await db!.name() }))),
-      ),
-    [ready.map(({ id }) => id).join()],
+  const home = useDatabase("home");
+  // A project is listed once its name has loaded.
+  const named = sortByName(
+    projects.flatMap(({ id, name }) => (name === undefined ? [] : [{ id, name }])),
   );
   const [sharing, setSharing] = useState(false);
   const [createError, setCreateError] = useState<string>();
@@ -124,7 +94,7 @@ function ProjectList({
       <AddForm placeholder="Project name" action="Create project" onAdd={create} />
       {createError && <p className="app-error">{createError}</p>}
       <OpenList
-        items={named ?? []}
+        items={named}
         empty="No projects yet. Create one, or open an invite link."
         onOpen={open}
       />
@@ -146,43 +116,38 @@ function ProjectList({
   );
 }
 
-function ProjectView({
-  id,
-  db,
-  home,
-  back,
-}: {
-  id: string;
-  db: Projects[number]["db"];
-  home: Home;
-  back: () => void;
-}) {
+function ProjectView({ id, back }: { id: string; back: () => void }) {
   const status = useSyncStatus();
-  const tasks = useQuery(db, (db) => db.tasks());
-  const name = useQuery(db, (db) => db.name());
+  const db = useDatabase(["project", id]);
+  const { data: tasks } = useQuery(["project", id], "tasks");
+  const { data: name } = useQuery(["project", id], "name");
   const [showMembers, setShowMembers] = useState(false);
 
-  if (!db || !tasks || name === undefined) return null;
+  if (!tasks || name === undefined) return null;
 
   const title = (
     <EditableText
       className="app-title"
       value={name}
       label="Project name"
-      onRename={(name) => db.rename(name)}
+      onRename={(name) => db.mutate.rename(name)}
     />
   );
 
   return (
     <Page title={title} status={status} back={back}>
-      <AddForm placeholder="What needs doing?" action="Add task" onAdd={(title) => db.add(title)} />
+      <AddForm
+        placeholder="What needs doing?"
+        action="Add task"
+        onAdd={(title) => db.mutate.add(title)}
+      />
       <TaskList
         tasks={tasks}
-        onDone={(task, done) => db.setDone(task, done)}
-        onRename={(task, title) => db.renameTask(task, title)}
+        onDone={(task, done) => db.mutate.setDone(task, done)}
+        onRename={(task, title) => db.mutate.renameTask(task, title)}
         onDelete={(task) =>
           confirm(`Delete "${task.values.title}" for everyone in the project?`) &&
-          db.removeTask(task.id)
+          db.mutate.removeTask(task.id)
         }
       />
       <div className="app-actions">
@@ -190,13 +155,14 @@ function ProjectView({
           {showMembers ? "Hide members" : "Show members"}
         </Button>
       </div>
-      {showMembers && <Members project={id} home={home} />}
+      {showMembers && <Members project={id} />}
     </Page>
   );
 }
 
-function Members({ project, home }: { project: string; home: Home }) {
+function Members({ project }: { project: string }) {
   const you = person;
+  const home = useDatabase("home");
   const [members, setMembers] = useState<Member[]>();
   const load = () => server.members(project).then(setMembers, () => setMembers(undefined));
   const remove = (member: string) => server.removeMember(project, member).then(() => home.sync());

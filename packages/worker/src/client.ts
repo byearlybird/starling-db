@@ -1,18 +1,19 @@
-import { methodNames, type DatabaseClass } from "./database";
+import type { DatabaseDefinition } from "./database";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
-type Remote<F> = F extends (...args: infer Args) => infer R ? (...args: Args) => Promise<R> : never;
+/** A query or mutator as the page calls it: without the transaction, and returning a promise. */
+type Remote<F> = F extends (tx: any, ...args: infer Args) => infer R
+  ? (...args: Args) => Promise<R>
+  : never;
 
-type Methods<C> = {
-  [K in keyof C as C[K] extends (...args: any[]) => unknown ? K : never]: Remote<C[K]>;
-};
+type RemoteAll<Functions> = { readonly [K in keyof Functions]: Remote<Functions[K]> };
 
-/** The controls of a database the page opened. A handle has these plus its class's methods. */
+/** The controls of a database the page opened. A handle has these plus its queries and mutators. */
 export type Controls = {
   /** Whether the database is in step with its server. `undefined` if it doesn't sync. */
   readonly status: SyncStatus | undefined;
   /**
-   * Calls `listener` after every change, whether from a method that wrote in any tab or from a sync.
+   * Calls `listener` after every change, whether from a mutator that wrote in any tab or from a sync.
    * Returns a function that stops the listener.
    */
   onChange(listener: () => void): () => void;
@@ -29,8 +30,13 @@ export type Controls = {
   destroy(): Promise<void>;
 };
 
-/** The page's handle to a database of the class `C`, such as `Handle<typeof Tasks>`. */
-export type Handle<C extends DatabaseClass> = Methods<InstanceType<C>> & Controls;
+/** The page's handle to a database of the definition `D`, such as `Handle<typeof Tasks>`. */
+export type Handle<D extends DatabaseDefinition> = {
+  /** The database's queries. Each reads, and tells no one. */
+  readonly query: RemoteAll<D["queries"]>;
+  /** The database's mutators. Each is one transaction. */
+  readonly mutate: RemoteAll<D["mutators"]>;
+} & Controls;
 
 /** The status to show for all databases together. It is the worst of their statuses. */
 export type OverallStatus = Exclude<SyncStatus, "gone">;
@@ -43,11 +49,13 @@ export type Openers<Databases> = { [K in keyof Databases]: (arg?: any) => OpenOp
 
 /** What `createClient` returns: the page's access to its databases. Each database is named by its opener's argument. */
 export type Client<
-  Databases extends Record<string, DatabaseClass>,
+  Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases> = Openers<Databases>,
 > = {
+  /** The definitions the client was created with. */
+  readonly databases: Databases;
   /**
-   * Opens a database of the class that `database` names in `databases`, as its opener says.
+   * Opens a database of the definition that `database` names in `databases`, as its opener says.
    * The handle can be used at once, because calls wait until the database is open.
    * Opening a file that's already open gives the same handle, and counts as another open. The
    * handle closes when each `open` has closed.
@@ -87,7 +95,7 @@ export type Client<
  * in localStorage.
  */
 export function createClient<
-  Databases extends Record<string, DatabaseClass>,
+  Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases>,
 >(
   databases: Databases,
@@ -163,6 +171,7 @@ export function createClient<
   }
 
   return {
+    databases,
     get status() {
       return overall;
     },
@@ -198,7 +207,6 @@ export function createClient<
         open.opens++;
         return open.db;
       }
-      const methods = methodNames(kind);
       const handle = ++nextId;
       const state: HandleState = {
         status: openOptions.sync ? "syncing" : undefined,
@@ -241,14 +249,20 @@ export function createClient<
         },
         destroy: () => shut(true),
       };
-      const db: Record<string, unknown> = Object.defineProperties(
-        {},
+      const remote = (group: "queries" | "mutators") =>
+        Object.fromEntries(
+          Object.keys(kind[group]).map((name) => [
+            name,
+            (...args: unknown[]) => request({ type: "call", handle, group, name, args }),
+          ]),
+        );
+      // Copies the property descriptors, so `status` stays a getter.
+      const db: Handle<any> = Object.defineProperties(
+        { query: remote("queries"), mutate: remote("mutators") },
         Object.getOwnPropertyDescriptors(controls),
-      );
-      for (const name of methods)
-        db[name] = (...args: unknown[]) => request({ type: "call", handle, name, args });
-      shared.set(sharedAs, { db: db as Handle<any>, opens: 1, shut: () => shut(false) });
-      return db as Handle<Databases[typeof database]>;
+      ) as Handle<any>;
+      shared.set(sharedAs, { db, opens: 1, shut: () => shut(false) });
+      return db;
     },
   };
 }
