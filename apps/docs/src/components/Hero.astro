@@ -1,0 +1,79 @@
+---
+// Replaces Starlight's hero, so that the landing page shows code beside the headline. The code is
+// the install command and a few lines of real API, above the fold.
+import { Code, LinkButton } from "@astrojs/starlight/components";
+import { region } from "../snippet";
+import source from "../../snippets/hero.ts?raw";
+
+// Starlight gives a page title the id "_top", and its "Overview" link points at it. Starlight does
+// not export this id, so it is written out here.
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero ?? {};
+---
+
+<div class="hero">
+  <h1 id="_top" data-page-title set:html={title} />
+  <div class="copy">
+    {tagline && <p class="tagline" set:html={tagline} />}
+    <div class="actions">
+      {actions.map(({ link, text, variant }) => <LinkButton href={link} variant={variant}>{text}</LinkButton>)}
+    </div>
+  </div>
+  <div class="code">
+    <Code code="npm install @starlingdb/core" lang="bash" />
+    <Code code={region(source, "hero")} lang="ts" />
+  </div>
+</div>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6) var(--space-12);
+    align-items: start;
+    padding-block: var(--space-12) var(--space-8);
+  }
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  h1 {
+    margin: 0;
+  }
+  .tagline {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+  }
+  .actions {
+    display: flex;
+    gap: var(--space-4);
+    margin-top: var(--space-2);
+  }
+  .code {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .code :global(.expressive-code) {
+    margin: 0;
+  }
+  @media (min-width: 50rem) {
+    /* The headline runs across the top, so each half of it stays on one line. */
+    .hero {
+      grid-template-columns: 4fr 7fr;
+      grid-template-areas: "title title" "copy code";
+    }
+    h1 {
+      grid-area: title;
+    }
+    .copy {
+      grid-area: copy;
+    }
+    .code {
+      grid-area: code;
+    }
+  }
+</style>

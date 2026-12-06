@@ -3,7 +3,12 @@ import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactN
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ");
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** primary: the one main action in a view. secondary (default): everything else. ghost: toolbar actions. danger: deletes. */
+  /**
+   * primary: the one main action in a view.
+   * secondary (default): everything else.
+   * ghost: toolbar actions.
+   * danger: deletes.
+   */
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md";
 }
@@ -70,7 +75,7 @@ const syncNames: Record<SyncState, string> = {
   offline: "Offline",
 };
 
-/** Offline is a normal state: say so in `detail`. */
+/** Offline is a normal state, so use `detail` to tell the user that. */
 export function SyncStatus({ state, detail }: { state: SyncState; detail?: string }) {
   return (
     <span className={cx("st-sync", `st-sync-${state}`)} role="status">

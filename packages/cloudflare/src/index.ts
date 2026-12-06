@@ -1,6 +1,6 @@
-// Workers compile a `.wasm` file that is imported, so the database is ready as this module loads,
-// and `Db` can be made in a constructor. It is core's own copy of the module that is set up, so
-// `@starlingdb/core`'s exports work here too.
+// Workers compile an imported `.wasm` file ahead of time. So the database is ready as soon as this
+// module loads, and `Db` can be made in a constructor.
+// This sets up core's own copy of the module, so `@starlingdb/core`'s exports work here too.
 import module from "@starlingdb/core/starlingdb_bg.wasm";
 import { initSync } from "@starlingdb/core/wasm";
 

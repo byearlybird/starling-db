@@ -1,14 +1,14 @@
-// Both the page and the worker read this script: the page shows each step, and the worker makes
-// its write.
+// Both the page and the worker read this script. The page shows each step, and the worker makes
+// each write.
 //
-// The script holds two collisions on purpose. The enricher and the formatter both update one
+// The script has two collisions on purpose. The enricher and the formatter both update one
 // contact, and the deduper deletes a contact the formatter also updates.
 
 export type Contact = { name: string; phone: string; title: string | null };
 export type Note = { contact: string; text: string };
 export type Crm = { contacts: Contact; notes: Note };
 
-/** One thing an agent does, `at` that many steps after the run starts. */
+/** One thing an agent does. `at` is the number of steps after the run starts. */
 export type Step = { at: number } & (
   | { kind: "say"; text: string }
   | { kind: "insert"; collection: "contacts"; id: string; values: Contact }
@@ -17,8 +17,8 @@ export type Step = { at: number } & (
   | { kind: "delete"; collection: "contacts"; id: string; why: string }
 ) & {
     /**
-     * Shown under a write that another agent's write collides with, from step `from` on. `dropped`
-     * marks the write that the merge leaves out.
+     * Shown under a write when another agent's write collides with it, from step `from` on.
+     * `dropped` marks the write that the merge leaves out.
      */
     flag?: { text: string; from: number; dropped: boolean };
   };

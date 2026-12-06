@@ -1,12 +1,13 @@
 import type { Collections, Tx } from "@starlingdb/core";
 
-/** Names a database handle has already, so no method may take them. */
+/** Names that a database handle already uses, so no method may take them. */
 export const RESERVED = ["status", "onChange", "onStatus", "sync", "close", "destroy"];
 
 /**
- * A kind of database: extend it with the schema as its type argument, and write what the page may
- * do as methods, which the README's "Methods" describes. Each call makes a new instance, so a
- * class with a constructor of its own passes the transaction on: `constructor(tx) { super(tx); }`.
+ * A kind of database. Extend it with the schema as its type argument. Write what the page may do as
+ * methods, as the README's "Methods" section describes.
+ * Each call makes a new instance. So a class with its own constructor must pass the transaction
+ * on: `constructor(tx) { super(tx); }`.
  */
 export abstract class Database<Schema extends Collections<Schema>> {
   constructor(protected readonly tx: Tx<Schema>) {}
@@ -14,7 +15,7 @@ export abstract class Database<Schema extends Collections<Schema>> {
 
 export type DatabaseClass = abstract new (tx: Tx<any>) => Database<any>;
 
-/** The names of a database class's methods, its own and those it inherits from its own bases. */
+/** The names of a database class's methods: its own, and those it inherits from its base classes. */
 export function methodNames(database: DatabaseClass): string[] {
   const names = new Set<string>();
   for (

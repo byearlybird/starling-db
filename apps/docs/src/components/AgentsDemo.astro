@@ -85,14 +85,14 @@ import { AGENTS } from "./agents-demo-script";
       <span class="mono-label">Both agents' changes were kept</span>
       <p>
         The enricher and the formatter both updated contacts/a3f9c1, in different fields. A merge keeps each field from the copy that
-        wrote it, so the record has the formatter's name and phone and the enricher's title. Each field shows the stamp it kept.
+        wrote it. So the record has the formatter's name and phone, and the enricher's title. Each field shows the stamp it kept.
       </p>
     </div>
     <div class="finding dropped" data-deletion-won role="note" hidden>
       <span class="mono-label">A deletion always wins</span>
       <p>
-        The deduper deleted contacts/5a7c2e while the formatter was fixing its name. The contact stays deleted, in whichever order the
-        two merge.
+        The deduper deleted contacts/5a7c2e while the formatter was fixing its name. The contact stays deleted, whichever order the
+        two merge in.
       </p>
     </div>
   </div>

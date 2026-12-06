@@ -1,5 +1,6 @@
-// The only platform-specific code. In a browser the file is an OPFS `FileSystemSyncAccessHandle`:
-// the one browser API that reads and writes at an offset synchronously, as the store needs.
+// The only platform-specific code. In a browser, the file is a `FileSystemSyncAccessHandle` from
+// OPFS (the origin private file system). It is the one browser API that reads and writes at an
+// offset synchronously, which the store needs.
 use std::cell::RefCell;
 
 use crate::Result;
@@ -9,7 +10,8 @@ pub use opfs::FileSystemSyncAccessHandle;
 
 pub trait Storage {
     fn len_bytes(&self) -> Result<u64>;
-    /// Reads into `buffer` from `offset_bytes`; fewer bytes than it holds only at the end.
+    /// Reads into `buffer`, starting at `offset_bytes`. It reads fewer bytes than `buffer` holds
+    /// only at the end of the file.
     fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> Result<usize>;
     fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> Result<()>;
     fn set_len(&self, length_bytes: u64) -> Result<()>;
@@ -23,7 +25,7 @@ pub struct File {
 }
 
 impl File {
-    /// A file whose bytes live in `storage`. `name` is what to call it in error messages.
+    /// A file whose bytes live in `storage`. `name` names the file in error messages.
     pub fn from_storage(storage: Box<dyn Storage>, name: &str) -> File {
         File {
             storage,
@@ -111,10 +113,10 @@ mod native {
     use crate::Error;
 
     impl File {
-        /// Opens the file at `path`, creating it empty if there is none, and locks it until it is
-        /// dropped: a second open, from this process or another, is refused as `Error::Busy` rather
-        /// than left to write over this one's commits. The lock is advisory, so it holds off only
-        /// other opens through this library.
+        /// Opens the file at `path` and locks it until it is dropped. If there is no file, it
+        /// creates an empty one. A second open, from this process or another, fails with
+        /// `Error::Busy`, so it cannot write over this one's commits. The lock is advisory, so it
+        /// blocks only other opens through this library.
         pub fn open(path: impl AsRef<Path>) -> Result<File> {
             let path = path.as_ref();
             let file = std::fs::OpenOptions::new()
@@ -162,9 +164,9 @@ mod native {
             Ok(std::fs::File::set_len(self, length_bytes)?)
         }
 
-        /// Uses fdatasync, as SQLite does on macOS with synchronous=FULL. Rust's `sync_data` issues
-        /// F_FULLFSYNC there, which took 3 ms against about 45 µs for fdatasync. This survives an OS
-        /// crash, but not power loss on a drive with a volatile cache.
+        /// Uses fdatasync, as SQLite does on macOS with synchronous=FULL. On macOS, Rust's
+        /// `sync_data` issues F_FULLFSYNC, which took 3 ms against about 45 µs for fdatasync.
+        /// fdatasync survives an OS crash, but not power loss on a drive with a volatile cache.
         fn sync(&self) -> Result<()> {
             unsafe extern "C" {
                 fn fdatasync(fd: i32) -> i32;
@@ -211,7 +213,7 @@ mod opfs {
         Error::Io(std::io::Error::other(format!("{doing} failed: {reason}")))
     }
 
-    /// `{ at: <offset> }`. JavaScript numbers hold offsets exactly only up to 2^53.
+    /// Builds `{ at: <offset> }`. JavaScript numbers hold offsets exactly only up to 2^53.
     fn at(offset_bytes: u64) -> JsValue {
         let options = js_sys::Object::new();
         js_sys::Reflect::set(&options, &"at".into(), &JsValue::from_f64(offset_bytes as f64)).expect("a plain object takes any property");
@@ -219,8 +221,8 @@ mod opfs {
     }
 
     impl File {
-        /// Takes over `handle`, which is closed when the file is dropped. `name` is what to call
-        /// the file in error messages.
+        /// Takes ownership of `handle`, which is closed when the file is dropped. `name` names the
+        /// file in error messages.
         pub fn from_handle(handle: FileSystemSyncAccessHandle, name: &str) -> File {
             File::from_storage(Box::new(Opfs(handle)), name)
         }
@@ -265,7 +267,7 @@ mod opfs {
             self.0.truncate(length_bytes as f64).map_err(|error| failed("truncating", error))
         }
 
-        /// Has the browser persist what was written. How far that goes is the browser's choice.
+        /// Asks the browser to persist what was written. The browser decides how durable that is.
         fn sync(&self) -> Result<()> {
             self.0.flush().map_err(|error| failed("flushing", error))
         }

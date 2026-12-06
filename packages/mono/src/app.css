@@ -224,7 +224,7 @@ input.app-title:focus-visible {
   color: var(--ink-muted);
 }
 
-/* Safari on a phone zooms into a field whose text is under 16px. Titles are larger already. */
+/* Safari on a phone zooms in on a field whose text is smaller than 16px. Titles are already larger. */
 @media (pointer: coarse) {
   .st-input,
   .app-list-title {

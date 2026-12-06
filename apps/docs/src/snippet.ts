@@ -1,5 +1,5 @@
-// The pages take their code from compiled files, so a snippet cannot fall behind the API, and a
-// region that is gone fails the build.
+// The pages take their code from compiled files. So a snippet cannot fall behind the API, and the
+// build fails if a region is missing.
 export function region(source: string, name: string): string {
   const lines = source.split("\n");
   const start = lines.findIndex((line) => line.trim() === `// #region ${name}`);

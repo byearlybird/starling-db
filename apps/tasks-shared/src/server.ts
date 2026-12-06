@@ -18,7 +18,7 @@ export const server = {
   join: (id: string, code: string, name: string) =>
     call("POST", `/api/projects/${id}/join`, { code, name }),
 
-  /** With this person's own ID, leaves the project. */
+  /** Removes a member. With this person's own ID, it leaves the project. */
   removeMember: (id: string, member: string) =>
     call("DELETE", `/api/projects/${id}/members/${member}`),
 };

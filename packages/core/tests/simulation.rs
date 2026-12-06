@@ -1,13 +1,13 @@
-// Deterministic simulation; README.md describes what it checks. Nothing reads a clock, a real file
+// Deterministic simulation. README.md describes what it checks. Nothing reads a clock, a real file
 // or a thread, so a seed that fails fails the same way every time:
 //
 //   SIM_SEED=1234 cargo test --release --test simulation -- --nocapture    # replay one seed, with a trace
 //   SIM_SEEDS=5000 cargo test --release --test simulation                  # more seeds than the default
 //
-// Beyond the README: two copies must have the same root hash exactly when their models hold the
-// same records, and a state recovered after a crash must be no older than the last one a later
-// sync made durable.
-// Native only: the browser build has tests/web.rs.
+// It also checks two things the README does not list. Two copies must have the same root hash
+// exactly when their models hold the same records. And a state recovered after a crash must be no
+// older than the last state that a later sync made durable.
+// Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::cell::RefCell;
@@ -51,8 +51,8 @@ enum Unsynced {
     SetLen(u64),
 }
 
-/// A file as a crash sees it: what has been synced is safe, and each write since then may be
-/// kept, lost, or kept in some of its sectors only.
+/// A file as a crash sees it. What has been synced is safe. Each write since then may be kept,
+/// lost, or kept in only some of its sectors.
 #[derive(Default)]
 struct Disk {
     durable: Vec<u8>,
@@ -62,7 +62,7 @@ struct Disk {
     syncs: u64,
     /// How many more writes, truncations and syncs succeed before the disk fails.
     fails_in: Option<u64>,
-    /// Set by the failure; every write after it fails too, until `crash`.
+    /// Set by the failure. Every write after it fails too, until `crash`.
     failed: bool,
 }
 
@@ -88,10 +88,11 @@ impl Disk {
         Ok(())
     }
 
-    /// Power loss: decides what became of each unsynced write, and leaves the disk working again.
+    /// Simulates power loss. Decides what became of each unsynced write, and leaves the disk working
+    /// again.
     fn crash(&mut self, rng: &mut Rng) {
         let mut image = std::mem::take(&mut self.durable);
-        // Sometimes everything unsynced is lost or everything kept, the two cases luck alone rarely gives.
+        // Sometimes lose everything unsynced, or keep all of it. Luck alone rarely gives these two cases.
         let fate_of_all = rng.below(4);
         for unsynced in self.unsynced.drain(..) {
             let fate = if fate_of_all < 2 { fate_of_all } else { rng.below(3) };
@@ -138,7 +139,7 @@ impl Storage for Handle {
     fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starlingdb::Result<()> {
         let mut disk = self.0.borrow_mut();
         let fault = disk.fault();
-        // A write that fails may still have reached the disk in part: `crash` decides.
+        // A write that fails may still have reached the disk in part. `crash` decides.
         disk.unsynced.push(Unsynced::Write {
             offset_bytes,
             bytes: bytes.to_vec(),
@@ -177,8 +178,8 @@ struct Model {
 
 const DEVICES: [&str; 3] = ["laptop", "phone", "tablet"];
 
-/// The merge rule, from its description: a deletion wins; otherwise each field goes to the higher
-/// counter, then the greater device, then the greater value.
+/// The merge rule, written from its description. A deletion wins. Otherwise each field goes to the
+/// higher counter, then the greater device, then the greater value.
 fn merged(ours: Option<&Record>, theirs: &Record) -> Record {
     let (Record::Live(ours), Record::Live(theirs)) = (ours.unwrap_or(theirs), theirs) else {
         return Record::Deleted;
@@ -349,10 +350,10 @@ fn damage(bytes: &mut [u8], rng: &mut Rng) -> String {
     }
 }
 
-/// Damage to bytes already on disk, which no crash explains. A database checks every slot
-/// against its hash the first time it reads it. So a damaged file must refuse to open, refuse to be read, or give back
-/// exactly the records it held. Those may be the records as of the commit before the last. Opening
-/// falls back to the older meta when the newer one, or a slot it points at, is damaged.
+/// Damage to bytes already on disk, which no crash explains. A database checks every slot against
+/// its hash the first time it reads it. So a damaged file must refuse to open, refuse to be read, or
+/// give back exactly the records it held. Those may be the records as of the commit before the last.
+/// Opening falls back to the older meta when the newer one, or a slot it points at, is damaged.
 fn check_damage_is_noticed(world: &mut World) {
     for r in 0..world.replicas.len() {
         // One last commit, so the state the older meta holds is known as well.
@@ -397,8 +398,9 @@ struct Replica {
     disk: Rc<RefCell<Disk>>,
     /// `None` only while a step has taken it out.
     db: Option<Db>,
-    /// The states the database has acknowledged that a crash could still bring back, oldest first,
-    /// each with the disk's sync count when it was acknowledged. The last is what it holds now.
+    /// The states the database has acknowledged that a crash could still bring back, oldest first.
+    /// Each comes with the disk's sync count when it was acknowledged. The last state is what the
+    /// database holds now.
     states: Vec<(Model, u64)>,
 }
 
@@ -411,8 +413,8 @@ impl Replica {
         self.db.as_mut().expect("the database is open between steps")
     }
 
-    /// Drops the states a crash can no longer bring back: every one older than the newest state
-    /// the disk has synced since acknowledging.
+    /// Drops the states a crash can no longer bring back. Those are all the states older than the
+    /// newest state that the disk has synced since acknowledging it.
     fn forget_superseded(&mut self) {
         let syncs = self.disk.borrow().syncs;
         while self.states.len() > 1 && self.states[1].1 < syncs {
@@ -421,8 +423,8 @@ impl Replica {
     }
 }
 
-/// One half of a sync between two replicas, on its way. Each names the sync it belongs to and its
-/// step there, as an app pairs each answer with the request it awaits.
+/// One half of a sync between two replicas, on its way. Each message names the sync it belongs to
+/// and its step in that sync, as an app pairs each answer with the request it awaits.
 #[derive(Clone)]
 enum Message {
     /// A request from replica `asker` for replica `answerer`.
@@ -443,7 +445,8 @@ enum Message {
     },
 }
 
-/// A sync replica `asker` is in the middle of, with `answerer`: which one, and which step it waits on.
+/// A sync that replica `asker` is in the middle of with `answerer`: which sync it is, and which step
+/// it waits on.
 struct Syncing {
     asker: usize,
     answerer: usize,
@@ -457,8 +460,8 @@ struct World {
     replicas: Vec<Replica>,
     /// Requests and answers on their way.
     network: Vec<Message>,
-    /// The syncs under way. An answer to any other, or to an earlier step, is one the asker has
-    /// given up waiting for, and it drops it.
+    /// The syncs under way. An answer to any other sync, or to an earlier step, is one the asker has
+    /// given up waiting for. The asker drops it.
     syncing: Vec<Syncing>,
     syncs_begun: u64,
     id_count: usize,
@@ -470,7 +473,8 @@ fn open(disk: &Rc<RefCell<Disk>>, device: &str) -> starlingdb::Result<Db> {
     Db::open_file(file, device)
 }
 
-/// Takes in how a write to replica `r` ended: `next` is what it holds if the write took hold.
+/// Takes in how a write to replica `r` ended. `next` is what the replica holds if the write took
+/// hold.
 fn settle(world: &mut World, r: usize, result: starlingdb::Result<()>, next: Model) {
     let replica = &mut world.replicas[r];
     let failed = replica.disk.borrow().failed;
@@ -489,7 +493,8 @@ fn settle(world: &mut World, r: usize, result: starlingdb::Result<()>, next: Mod
 }
 
 /// Crashes replica `r` and reopens it. It must come back holding one of the states a crash could
-/// leave: those in `states`, or `in_flight`, the one a write was moving to when the disk failed.
+/// leave. Those are the states in `states`, or `in_flight`: the state a write was moving to when the
+/// disk failed.
 fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
     let World {
         rng,
@@ -628,8 +633,8 @@ fn transact(world: &mut World, r: usize) {
     settle(world, r, result, next);
 }
 
-/// A merge that succeeded must have reported exactly the records that differ in `next`, the model
-/// after it, from the model before.
+/// A merge that succeeded must have reported exactly the records that differ between the model
+/// before it and `next`, the model after it.
 fn check_changed(world: &World, r: usize, result: starlingdb::Result<Vec<Changed>>, next: &Model) -> starlingdb::Result<()> {
     let mut reported: Vec<Key> = result?.into_iter().map(|record| (record.collection, record.id)).collect();
     reported.sort();
@@ -653,8 +658,8 @@ fn merge_from(world: &mut World, r: usize, from: usize) {
     settle(world, r, result, next);
 }
 
-/// Replica `r` asks replica `to` to sync: its first request sets out. A small budget, so that
-/// syncs take several steps, and answers arrive out of order between them.
+/// Replica `r` asks replica `to` to sync, and its first request sets out. The budget is small, so
+/// that syncs take several steps and answers arrive out of order between them.
 fn ask(world: &mut World, r: usize, to: usize) {
     let session = world.replicas[r].db().ask_sync_within(MIN_SYNC_BUDGET_BYTES).unwrap();
     world.syncs_begun += 1;
@@ -666,7 +671,7 @@ fn ask(world: &mut World, r: usize, to: usize) {
         step: 0,
         request: session.request().clone(),
     });
-    // A replica asking the same one again gives up on the sync before.
+    // A replica that asks the same replica again gives up on its earlier sync.
     world.syncing.retain(|syncing| (syncing.asker, syncing.answerer) != (r, to));
     world.syncing.push(Syncing {
         asker: r,
@@ -690,8 +695,9 @@ fn with_changes(model: &Model, changes: &[Change]) -> Model {
     next
 }
 
-/// A request or an answer arrives, in no particular order, and now and then stays behind to arrive
-/// again. Whatever it sets off goes onto the network in turn. Returns the replica it reached.
+/// Delivers a request or an answer, in no particular order. Now and then the message also stays
+/// behind to arrive again. Whatever it sets off goes onto the network in turn. Returns the replica
+/// it reached.
 fn deliver(world: &mut World) -> Option<usize> {
     if world.network.is_empty() {
         return None;
@@ -789,7 +795,8 @@ fn sync(world: &mut World, r: usize, other: usize) {
     assert_eq!(roots[0], roots[1], "replicas {r} and {other} differ after syncing");
 }
 
-/// The databases `written` answer as their models, and root hashes are equal exactly when records are.
+/// Checks that the databases `written` answer as their models do, and that root hashes are equal
+/// exactly when the records are.
 fn check_world(world: &mut World, written: impl IntoIterator<Item = usize>) {
     let id_count = world.id_count;
     for r in written {
@@ -816,7 +823,8 @@ fn check_world(world: &mut World, written: impl IntoIterator<Item = usize>) {
 /// Runs one seed to the end and returns every disk's bytes.
 fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
     let mut rng = Rng(seed);
-    // A few records, so writes collide and IDs retire; or many, so the tree grows deep and slots are reused.
+    // A few records make writes collide and IDs retire. Many records make the tree grow deep and
+    // slots get reused.
     let id_count = [4, 30, 400][rng.below(3)];
     let replicas = DEVICES
         .into_iter()
@@ -892,7 +900,8 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
         check_world(&mut world, [written]);
     }
 
-    // Quiet at the end: no more failures, everyone syncs with everyone, and all hold the same.
+    // Quiet at the end. There are no more failures, every replica syncs with every other, and all
+    // end up holding the same.
     for replica in &mut world.replicas {
         replica.disk.borrow_mut().fails_in = None;
     }

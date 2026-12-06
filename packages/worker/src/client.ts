@@ -7,74 +7,84 @@ type Methods<C> = {
   [K in keyof C as C[K] extends (...args: any[]) => unknown ? K : never]: Remote<C[K]>;
 };
 
-/** A database the page opened: its class's methods, and these. */
+/** The controls of a database the page opened. A handle has these plus its class's methods. */
 export type Controls = {
-  /** Whether it's in step with its server; `undefined` if it doesn't sync. */
+  /** Whether the database is in step with its server. `undefined` if it doesn't sync. */
   readonly status: SyncStatus | undefined;
-  /** Calls `listener` after every change: from a method that wrote, in any tab, or from a sync. Returns a function that stops it. */
+  /**
+   * Calls `listener` after every change, whether from a method that wrote in any tab or from a sync.
+   * Returns a function that stops the listener.
+   */
   onChange(listener: () => void): () => void;
   onStatus(listener: (status: SyncStatus) => void): () => void;
-  /** Syncs now, and resolves once in step; rejects if the server can't be reached. */
+  /** Syncs now, and resolves once in step. Rejects if the server can't be reached. */
   sync(): Promise<void>;
   /**
-   * Closes it in this tab, once every `open` of it has closed: opening the same file again gives
-   * the same handle. Its calls reject after.
+   * Closes the database in this tab, once every `open` of it has closed. This matters because
+   * opening the same file again gives the same handle.
+   * Calls on the handle reject after it closes.
    */
   close(): Promise<void>;
-  /** Closes it, for everyone in this tab who opened it, and deletes its files from this browser. */
+  /** Closes the database for everyone in this tab who opened it, and deletes its files from this browser. */
   destroy(): Promise<void>;
 };
 
-/** A database of the class `C`, as the page has it: `Handle<typeof Tasks>`. */
+/** The page's handle to a database of the class `C`, such as `Handle<typeof Tasks>`. */
 export type Handle<C extends DatabaseClass> = Methods<InstanceType<C>> & Controls;
 
-/** The status to show for every database together: the worst of theirs. */
+/** The status to show for all databases together. It is the worst of their statuses. */
 export type OverallStatus = Exclude<SyncStatus, "gone">;
 
 /**
- * How each database is opened: a function from what the app passes to `open`, to its options.
- * It takes one argument at most: several values go in an object.
+ * How each database is opened. Each opener turns what the app passes to `open` into the database's
+ * options. An opener takes one argument at most, so pass several values in an object.
  */
 export type Openers<Databases> = { [K in keyof Databases]: (arg?: any) => OpenOptions };
 
-/** What `createClient` gives: the page's way to its databases. Each is named by its opener's argument. */
+/** What `createClient` returns: the page's access to its databases. Each database is named by its opener's argument. */
 export type Client<
   Databases extends Record<string, DatabaseClass>,
   Open extends Openers<Databases> = Openers<Databases>,
 > = {
   /**
-   * Opens a database of the class `database` names in `databases`, as its opener says. The
-   * handle can be used at once: calls wait until it's open. Opening a file that's open already
-   * gives the same handle, and counts: it closes when each `open` has closed.
+   * Opens a database of the class that `database` names in `databases`, as its opener says.
+   * The handle can be used at once, because calls wait until the database is open.
+   * Opening a file that's already open gives the same handle, and counts as another open. The
+   * handle closes when each `open` has closed.
    */
   open<K extends keyof Databases & string>(
     database: K,
     ...arg: Parameters<Open[K]>
   ): Handle<Databases[K]>;
   /**
-   * Deletes a database's files from this browser, sealed or not, closing it first if it's open
-   * in this tab.
+   * Deletes a database's files from this browser, sealed or not.
+   * Closes the database first if it's open in this tab.
    */
   remove<K extends keyof Databases & string>(
     database: K,
     ...arg: Parameters<Open[K]>
   ): Promise<void>;
-  /** The name of the file a database is kept in, as its opener says: two that give the same name are one database. */
+  /**
+   * The name of the file a database is kept in, as its opener says.
+   * Two openers that give the same name open one database.
+   */
   file<K extends keyof Databases & string>(database: K, ...arg: Parameters<Open[K]>): string;
-  /** The worst status of the open databases that sync: what to show as the app's. */
+  /** The worst status of the open databases that sync. Show it as the app's status. */
   readonly status: OverallStatus;
   onStatus(listener: (status: OverallStatus) => void): () => void;
   /** Calls `listener` after any open database changed. */
   onChange(listener: () => void): () => void;
-  /** Closes every database, and stops the worker. */
+  /** Closes every database and stops the worker. */
   close(): Promise<void>;
 };
 
 /**
- * The page's way to its databases, in a worker that must `serve` the same `databases`. `open`
- * says once, for each, how it's opened: its file, and how it syncs. Nothing starts until a
- * database is opened. `device` names this browser's copy of the data in its writes; by default
- * it's a random ID kept in localStorage.
+ * Creates the page's access to its databases, which run in a worker. The worker must `serve` the
+ * same `databases`.
+ * `open` says once, for each database, how it's opened: its file, and how it syncs.
+ * Nothing starts until a database is opened.
+ * `device` names this browser's copy of the data in its writes. By default it's a random ID kept
+ * in localStorage.
  */
 export function createClient<
   Databases extends Record<string, DatabaseClass>,
@@ -198,7 +208,7 @@ export function createClient<
       };
       handles.set(handle, state);
       updateOverall();
-      // Posted before any call on it, so every call reaches the worker after its database is opened.
+      // Post `open` before any call, so every call reaches the worker after its database is opened.
       post({ type: "open", handle, database, device, ...openOptions });
       let shutting: Promise<void> | undefined;
       const shut = (destroy: boolean) => {
@@ -243,14 +253,14 @@ export function createClient<
   };
 }
 
-/** `Omit<T, "id">`, for each kind of message on its own. */
+/** `Omit<T, "id">`, applied to each kind of message separately. */
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 
 type HandleState = {
   status: SyncStatus | undefined;
   changeListeners: Set<() => void>;
   statusListeners: Set<(status: SyncStatus) => void>;
-  /** Closes it, however many opens it has. */
+  /** Closes the handle, however many opens it has. */
   shut: () => Promise<void>;
 };
 

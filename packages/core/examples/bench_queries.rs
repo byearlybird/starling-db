@@ -16,7 +16,7 @@ const RUNS: usize = 30;
 const LIST_COUNT: u64 = 20;
 const WRITE_COUNT: u64 = 1000;
 
-/// A field's type in starlingdb's sort order, NULL when it holds no single value.
+/// A field's type in starlingdb's sort order, or NULL when the field holds no single value.
 fn rank(field: &str) -> String {
     format!(
         "CASE json_type(value, '$.\"{field}\"') WHEN 'null' THEN 0 WHEN 'false' THEN 1 WHEN 'true' THEN 2 \
@@ -252,8 +252,8 @@ fn main() -> Result<()> {
     });
     println!("| {GET_COUNT} gets by ID | {starlingdb_ms:.2} ms | {sqlite_ms:.2} ms | {GET_COUNT} |");
 
-    // Writes one record per commit, as an app makes them: each waits for the disk. Timed once,
-    // since running them again would write different records.
+    // Writes one record per commit, as an app makes them, so each write waits for the disk. Timed
+    // once, because running them again would write different records.
     let new_ids: Vec<String> = (record_count..record_count + WRITE_COUNT).map(id_of).collect();
     let todo = json!({ "title": "new", "list": "list-00", "done": false, "body": "x".repeat(60) });
     let once = |run: &mut dyn FnMut()| {

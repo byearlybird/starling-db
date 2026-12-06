@@ -1,4 +1,4 @@
-// What each command does is documented in help.rs, which is what `starlingdb help` prints.
+// help.rs documents what each command does. It is what `starlingdb help` prints.
 mod help;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +9,8 @@ use serde_json::{Map, Value as Json, json};
 use starlingdb::hash::hex;
 use starlingdb::{Change, Changed, Db, Field, Query, Record, RecordDiff, State, records};
 
-/// The device name for opens that never write, so it never reaches a stamp.
+/// The device name for opening a file that the command never writes to. So this name never reaches
+/// a stamp.
 const READER: &str = "starling-cli";
 
 enum Failure {
@@ -46,7 +47,7 @@ fn main() {
     let code = match run(&args) {
         Ok(output) => match print(output) {
             Ok(()) => 0,
-            // The reader went away, as `head` does: nothing is wrong with the command.
+            // The reader went away, as `head` does. Nothing is wrong with the command.
             Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => 0,
             Err(error) => {
                 eprintln!("starlingdb: {error}");
@@ -58,7 +59,7 @@ fn main() {
             1
         }
         Err(Failure::Usage(message)) => {
-            eprintln!("starlingdb: {message}\nRun `starlingdb help` for the commands.");
+            eprintln!("starlingdb: {message}\nRun `starlingdb help` to see the commands.");
             2
         }
     };
@@ -149,8 +150,8 @@ fn shape(command: &str) -> Option<&'static str> {
     })
 }
 
-/// Opens a file that must be there: opening one that is not would make it, and a mistyped path
-/// would then read as an empty database.
+/// Opens a file that must already exist. Opening a missing file would create it, and a mistyped
+/// path would then read as an empty database.
 fn open(path: &str) -> Result<Db> {
     if !Path::new(path).is_file() {
         return error(format!("there is no database file at {path}"));
@@ -175,8 +176,9 @@ fn root(db: &Db) -> Json {
     db.root().map_or(Json::Null, |root| hex(&root).into())
 }
 
-/// A name no other run has used, so a file copied by any means never stamps two different writes
-/// alike. `RandomState`'s keys come from the OS's random source; the time and PID are mixed in too.
+/// Makes a name that no other run has used. So however a file is copied, two different writes never
+/// get the same stamp. `RandomState`'s keys come from the OS's random source. The time and PID are
+/// mixed in too.
 fn new_device() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
@@ -195,7 +197,8 @@ fn describe(path: &str) -> Result<Json> {
     let mut collections = Vec::new();
     for name in tx.collections()? {
         let found = tx.query(&name, &Query::default())?;
-        // For each field, how many records hold it and the types of value it holds.
+        // For each field, this counts the records that hold it and collects the types of value it
+        // holds.
         let mut fields: BTreeMap<&str, (usize, BTreeSet<&str>)> = BTreeMap::new();
         for record in &found {
             for (field, value) in &record.values {
@@ -281,7 +284,7 @@ fn write(path: &str, writes: &str) -> Result<Json> {
 }
 
 fn branch(path: &str, new_path: &str) -> Result<Json> {
-    // Held open while it is read, so no commit lands halfway through the copy.
+    // The file is held open while it is read, so no commit lands halfway through the copy.
     let db = open(path)?;
     let mut copy = std::fs::OpenOptions::new()
         .write(true)
@@ -289,7 +292,7 @@ fn branch(path: &str, new_path: &str) -> Result<Json> {
         .open(new_path)
         .map_err(|problem| {
             Failure::Error(match problem.kind() {
-                std::io::ErrorKind::AlreadyExists => format!("{new_path} is already there; a branch is a new file"),
+                std::io::ErrorKind::AlreadyExists => format!("{new_path} is already there. A branch must be a new file."),
                 _ => format!("{new_path}: {problem}"),
             })
         })?;
@@ -322,7 +325,8 @@ fn branched_from(path: &str, from: &str) -> bool {
 fn changes(path: &str) -> Result<Json> {
     let mut db = open(path)?;
     let base = base_path(path);
-    // A file that is no branch has every record as a change, as if branched from an empty file.
+    // For a file that is not a branch, every record counts as a change, as if the file were
+    // branched from an empty file.
     let (mut start, since) = match read_db(&base)? {
         Some(start) => (start, "the branch was made or last merged"),
         None => (Db::in_memory(READER)?, "the file was empty"),
@@ -340,7 +344,7 @@ fn diff(path: &str, other: &str) -> Result<Json> {
 fn merge(path: &str, other_path: &str, given_base: Option<&str>, dry_run: bool) -> Result<Json> {
     let (mut db, mut other) = open_both(path, other_path)?;
     let differences = db.diff(&mut other)?;
-    // A dry run merges into a copy of this file held in memory, so it is the merge itself and
+    // A dry run merges into a copy of this file held in memory. So it runs the real merge, and
     // shows only the records the merge would change.
     let mut copy;
     let merged = if dry_run {
@@ -375,12 +379,14 @@ fn merge(path: &str, other_path: &str, given_base: Option<&str>, dry_run: bool) 
         return Ok(report);
     }
     report["root"] = root(&db);
-    // Not the same when this file holds records the other lacks: merge the other way for that.
+    // This is false when this file holds records that the other lacks. To make the two the same,
+    // merge the other way.
     report["sameRecords"] = (db.root() == other.root()).into();
     db.close()?;
-    // After the merge this file holds all of the other, so the other is where the two last agreed. Moving the
-    // branch's `.base` there stops the next merge and `changes` reporting what this merge settled.
-    // Only between a branch and its origin: with any other file the two may not agree there.
+    // After the merge, this file holds all of the other. So the other file is where the two last
+    // agreed. Moving the branch's `.base` there stops the next merge and `changes` from reporting
+    // what this merge settled. Do this only between a branch and its origin. With any other file,
+    // the two may not agree there.
     let branch = if given_base.is_some() {
         None
     } else if branched_from(other_path, path) {
@@ -398,8 +404,8 @@ fn merge(path: &str, other_path: &str, given_base: Option<&str>, dry_run: bool) 
     Ok(report)
 }
 
-/// Copies `from` to a file beside `path`, then renames it over `path`, so a crash leaves the old
-/// file or the new one and never half of each.
+/// Copies `from` to a file beside `path`, then renames it over `path`. So a crash leaves the old
+/// file or the new one, and never half of each.
 fn replace_file(path: &str, from: &str) -> Result<()> {
     let temporary = format!("{path}.tmp");
     std::fs::copy(from, &temporary)?;
@@ -409,8 +415,8 @@ fn replace_file(path: &str, from: &str) -> Result<()> {
 }
 
 fn merge_base(path: &str, other: &str, given: Option<&str>) -> Result<Option<(String, Db)>> {
-    // Each is read into memory, never opened: opening a file can write to it, and git's `%O` for
-    // two branches that added the same file is an empty file.
+    // Each base is read into memory and never opened, because opening a file can write to it. Also,
+    // git's `%O` is an empty file when two branches added the same file.
     if let Some(given) = given {
         let Some(base) = read_db(given)? else {
             return error(format!("there is no database file at {given}"));
@@ -425,7 +431,7 @@ fn merge_base(path: &str, other: &str, given: Option<&str>) -> Result<Option<(St
     Ok(None)
 }
 
-/// The database a file holds, read into memory and never opened; `None` if there is no file.
+/// Reads the database a file holds into memory, and never opens it. `None` if there is no file.
 fn read_db(path: &str) -> Result<Option<Db>> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(Db::from_bytes(bytes, READER)?)),
@@ -434,7 +440,7 @@ fn read_db(path: &str) -> Result<Option<Db>> {
     }
 }
 
-/// A record with its stamps, as `db` holds it; `None` if it never held it.
+/// Returns a record with its stamps, as `db` holds it. `None` if `db` never held the record.
 fn record(db: &mut Db, collection: &str, id: &str) -> Result<Option<Record>> {
     Ok(db
         .change(collection, id)?
@@ -442,8 +448,8 @@ fn record(db: &mut Db, collection: &str, id: &str) -> Result<Option<Record>> {
         .transpose()?)
 }
 
-/// The edits the merge drops, as `starlingdb help` describes `conflicts`. A field both sides set to
-/// the same value is no conflict.
+/// Lists the edits the merge drops, as `starlingdb help` describes `conflicts`. A field that both
+/// sides set to the same value is not a conflict.
 fn conflicts(differences: &[RecordDiff], base: &mut Db, merged: &mut Db) -> Result<Vec<Json>> {
     let mut found = Vec::new();
     for RecordDiff {
@@ -456,7 +462,8 @@ fn conflicts(differences: &[RecordDiff], base: &mut Db, merged: &mut Db) -> Resu
         let base = record(base, collection, id)?;
         let base_fields = match &base {
             Some(Record::Live(fields)) => Some(fields),
-            // A record already deleted at the base is deleted on both sides: nothing to drop.
+            // A record that was already deleted at the base is deleted on both sides. So there is
+            // nothing to drop.
             Some(Record::Deleted) => continue,
             None => None,
         };
@@ -495,7 +502,8 @@ fn conflicts(differences: &[RecordDiff], base: &mut Db, merged: &mut Db) -> Resu
     Ok(found)
 }
 
-/// The fields a side wrote since the base: those whose stamp the base does not hold.
+/// Returns the fields that a side wrote since the base. These are the fields with a stamp that the
+/// base does not hold.
 fn edited<'a>(record: &'a Option<Record>, base: Option<&BTreeMap<String, Field>>) -> BTreeMap<&'a str, &'a Json> {
     let Some(Record::Live(fields)) = record else {
         return BTreeMap::new();
@@ -514,7 +522,8 @@ fn verify(path: &str) -> Result<Json> {
 }
 
 fn dump(path: &str) -> Result<Vec<Json>> {
-    // Keys run by collection then ID, but `a.b/x` sorts before `a/x`: put collections in order.
+    // Keys run by collection, then ID. But `a.b/x` sorts before `a/x`, so put the collections in
+    // order.
     let mut by_collection: BTreeMap<String, Vec<Json>> = BTreeMap::new();
     for Change { collection, id, record } in open(path)?.changes()? {
         let line = match records::decode(&record)? {

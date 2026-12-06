@@ -1,14 +1,14 @@
-//! starlingdb: a local-first database in one file whose records merge with any other copy's.
+//! starlingdb is a local-first database stored in one file. Its records merge with those of any
+//! other copy.
 //!
 //! Each layer uses only the ones above it in this list:
-//! - `mst`: a Merkle search tree, so equal contents have equal root hashes and differences are cheap to find
-//! - `file`: the one file a store lives in: on disk natively, in OPFS in a browser
+//! - `mst`: a Merkle search tree. Equal contents have equal root hashes, and differences are cheap to find
+//! - `file`: the one file that holds a store. It is on disk natively, and in OPFS in a browser
 //! - `slots`, `slot_format`: the tree's layout in that file, with transactions (`SlotStore`)
 //! - `records`: what a record is, its encoding, and the rule that merges two copies
 //! - `query`: filters, ordering and counts over records
 //! - `db`: collections of records in a store: writes, queries and merging (`Db`)
-//! - `sync`: the rules by which one copy syncs with another, by comparing their trees, and their JSON
-//! - `typed`: the same reads, writes and queries, checked against a Rust record type
+//! - `sync`: how one copy syncs with another by comparing their trees, and the JSON of the sync messages
 //! - `wasm`: `Db` as a JavaScript class, when built for a browser
 pub mod db;
 pub mod file;
@@ -20,7 +20,6 @@ pub mod slot_format;
 pub mod slots;
 pub mod sync;
 pub mod text;
-pub mod typed;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 
@@ -36,12 +35,12 @@ pub enum Error {
     Io(std::io::Error),
     /// The file does not hold what it should: damaged, or not a starlingdb file.
     Damaged(String),
-    /// A write failed earlier; the store must be reopened.
+    /// A write failed earlier, so the store must be reopened.
     Unusable(String),
     /// The caller asked for something the store cannot do.
     Invalid(String),
-    /// The file is open elsewhere, by this process or another. Nothing is wrong with it: opening
-    /// it again once the other has closed it works.
+    /// The file is open elsewhere, in this process or another. The file itself is fine. Opening it
+    /// again works once the other user has closed it.
     Busy(String),
 }
 

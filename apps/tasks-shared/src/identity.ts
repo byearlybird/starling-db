@@ -1,5 +1,5 @@
 const linked = new URLSearchParams(location.hash.slice(1));
-history.replaceState(null, "", location.pathname); // keep keys and invites out of the address bar
+history.replaceState(null, "", location.pathname); // Keep keys and invites out of the address bar.
 
 export function personKey(): string {
   const saved = localStorage.getItem("key");

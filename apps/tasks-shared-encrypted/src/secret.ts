@@ -2,7 +2,7 @@ import { generateSecret } from "@starlingdb/core";
 import { base64url } from "./base64";
 
 const linked = new URLSearchParams(location.hash.slice(1));
-history.replaceState(null, "", location.pathname); // keep secrets out of the address bar
+history.replaceState(null, "", location.pathname); // Keep secrets out of the address bar.
 
 export function personSecret(): string {
   const saved = localStorage.getItem("secret");

@@ -25,7 +25,7 @@ class Tasks extends Database<{ tasks: Task }> {
   }
   addTwo(first: string, second: string) {
     this.add(first, first);
-    this.add(second, second); // throws if `second` is taken
+    this.add(second, second); // Throws if `second` is taken.
   }
   all() {
     return this.tx
@@ -42,10 +42,10 @@ class Tasks extends Database<{ tasks: Task }> {
 
 const databases = { tasks: Tasks };
 
-/** A page and a worker, with each file in memory the first time it's opened. */
+/** A page and a worker. Each file is created in memory the first time it's opened. */
 function setup() {
   const files = new Map<string, Promise<SharedDb>>();
-  /** What a file held when it was closed, as a file on disk would. */
+  /** What each file held when it was closed, as a file on disk would keep it. */
   const closed = new Map<string, Uint8Array>();
   const channel = new MessageChannel();
   host(channel.port1 as any, databases, {
@@ -66,7 +66,7 @@ function setup() {
       closed.delete(file);
     },
   });
-  // Each test says how its database is opened: the opener passes its options on as they are.
+  // Each test says how its database is opened. The opener passes its options on unchanged.
   const starling = createClient(databases, {
     worker: () => channel.port2 as any,
     device: "laptop",
@@ -108,7 +108,7 @@ test("an action that throws writes nothing, and its call rejects with its error"
   await db.add("x", "Taken");
   expect(await rejection(db.toggle("nope"))).toBe("no task nope");
   expect(await rejection(db.addTwo("y", "x"))).toBe("tasks/x already exists");
-  expect((await db.all()).map((task) => task.id)).toEqual(["x"]); // not "y": the transaction rolled back
+  expect((await db.all()).map((task) => task.id)).toEqual(["x"]); // Not "y", because the transaction rolled back.
 });
 
 test("onChange hears every action, and stops when asked", async () => {
@@ -195,7 +195,7 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   });
   await db.add("a", "One");
   expect(left().length).toBeGreaterThan(0);
-  await starling.remove("tasks", { file: "old" }); // open: by its name alone, without its secret
+  await starling.remove("tasks", { file: "old" }); // Removed while open, by its name alone, without its secret.
   expect(left()).toEqual([]);
   expect(await rejection(db.all())).toBe("that database was closed");
 
@@ -205,9 +205,9 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   });
   await again.add("a", "One");
   await again.close();
-  await starling.remove("tasks", { file: "old" }); // closed
+  await starling.remove("tasks", { file: "old" }); // Removed while closed.
   expect(left()).toEqual([]);
-  await starling.remove("tasks", { file: "never-there" }); // nothing to delete is no error
+  await starling.remove("tasks", { file: "never-there" }); // Nothing to delete is not an error.
 });
 
 test("a sealed database keeps a second file, the sealed mirror", async () => {
@@ -259,8 +259,8 @@ test("a server that's down makes it offline; one that answers 410 makes it gone,
     new Response("closed", { status: 410 })) as unknown as typeof fetch;
   expect(await rejection(db.sync())).toBe("the server no longer has this database");
   expect(db.status).toBe("gone");
-  expect(starling.status).toBe("synced"); // a database that's gone doesn't count against the rest
-  await db.sync(); // and no longer tries
+  expect(starling.status).toBe("synced"); // A database that's gone doesn't count against the rest.
+  await db.sync(); // It also no longer tries to sync.
 });
 
 test("opening a file twice gives one handle, which closes when both have closed", async () => {
@@ -270,7 +270,7 @@ test("opening a file twice gives one handle, which closes when both have closed"
   expect(second).toBe(first);
   await first.add("a", "One");
   await first.close();
-  expect(await second.count()).toBe(1); // still open: `second` hasn't closed
+  expect(await second.count()).toBe(1); // Still open, because `second` hasn't closed.
   await second.close();
   expect(await rejection(second.count())).toBe("that database was closed");
   const again = starling.open("tasks", { file: "shared" });
@@ -292,7 +292,7 @@ test("the client hears every database's changes, and closes them all", async () 
   expect(await rejection(one.count())).toBe("that database was closed");
 });
 
-// Types only: checked by `tsc`, never run.
+// Type checks only. `tsc` checks them, and they never run.
 async function typesOnly() {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "types" });
@@ -306,7 +306,7 @@ async function typesOnly() {
   starling.open("notes", { file: "notes" });
   // @ts-expect-error: the page never sees the transaction
   db.tx;
-  // @ts-expect-error: what the opener takes, which is options, not a promise of them
+  // @ts-expect-error: the opener takes options, not a promise of them
   starling.open("tasks", Promise.resolve({ file: "later" }));
   // @ts-expect-error: the opener takes an argument
   starling.open("tasks");

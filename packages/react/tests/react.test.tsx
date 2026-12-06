@@ -15,14 +15,14 @@ class Notes extends Database<{ notes: { text: string } }> {
 }
 const databases = { notes: Notes };
 
-/** A client of its own for each test, its hooks, and each `open` the worker side was asked for, by file. */
+/** Sets up a separate client for each test, its hooks, and a record by file of each `open` the worker side was asked for. */
 function setup() {
   const client = createClientInMemory(databases, { open: { notes: (file: string) => ({ file }) } });
   const opens: string[] = [];
   const handles = new Set<unknown>();
   const open = client.open;
   client.open = (database, ...arg) => {
-    // Counts a new handle only: a file that's open already gives the same one, without asking the worker.
+    // Counts new handles only. A file that's already open gives the same handle without asking the worker.
     const db = open(database, ...arg);
     if (!handles.has(db)) opens.push(arg[0]);
     handles.add(db);
@@ -44,7 +44,7 @@ async function render(ui: ReactNode) {
   return { container, root };
 }
 
-/** Lets messages to and from the worker side, and the renders they cause, finish. */
+/** Waits for messages to and from the worker side, and the renders they cause, to finish. */
 async function settle() {
   for (let i = 0; i < 5; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 }
@@ -72,7 +72,7 @@ test("components that open one file share it, and it's opened once, StrictMode o
   expect(opens).toEqual(["shared"]);
   await act(async () => root.unmount());
   await settle();
-  // Closed once both unmounted: opening it again asks the worker side again.
+  // Closed once both unmounted, so opening it again asks the worker side again.
   client.open("notes", "shared");
   await settle();
   expect(opens).toEqual(["shared", "shared"]);
@@ -82,14 +82,14 @@ test("the client opens the database a component has open, and removes its files"
   const { client, NoteList } = setup();
   const { container } = await render(<NoteList file="kept" />);
   await settle();
-  const db = client.open("notes", "kept"); // the file the component has open: the same database
+  const db = client.open("notes", "kept"); // The file the component has open, so the same database.
   await act(() => db.add("a", "One"));
   await settle();
   expect(container.textContent).toBe("One");
   await db.close();
 
   await client.remove("notes", "kept");
-  expect(await client.open("notes", "kept").texts()).toEqual([]); // its files went
+  expect(await client.open("notes", "kept").texts()).toEqual([]); // Its files were deleted.
 });
 
 test("a query that fails is thrown to the error boundary", async () => {
@@ -190,10 +190,10 @@ test("useSyncStatus, given a database, is that database's", async () => {
   }
   const { container } = await render(<Status />);
   await settle();
-  expect(container.textContent).toBe("undefined"); // it doesn't sync
+  expect(container.textContent).toBe("undefined"); // It doesn't sync.
 });
 
-// Type tests: what each hook takes comes from the database's opener.
+// Type tests. The argument each hook takes comes from the database's opener.
 function _types() {
   const { useDatabase, useDatabases } = setup();
   useDatabase("notes", "a");

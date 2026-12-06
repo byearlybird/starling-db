@@ -1,100 +1,140 @@
 ---
 title: StarlingDB
-description: The embedded database for apps and agents.
+description: Sync everywhere. Surrender nothing. The embedded database for apps and agents.
 template: splash
 hero:
-  tagline: The embedded database for apps and agents. Copies for every user, device, and agent. Write to each on its own; merge them in any order.
+  title: Sync everywhere.<br />Surrender nothing.
+  tagline: The embedded database for apps and agents.
   actions:
     - text: Start in TypeScript
       link: /typescript/quickstart/
-    - text: Start in Rust
-      link: /rust/quickstart/
 ---
 
+import { Card, CardGrid, Code, LinkButton } from "@astrojs/starlight/components";
 import SyncDemo from "../../components/SyncDemo.astro";
 
 <SyncDemo />
 
-## Sync two copies
+## Every device gets a copy. Copies merge in any order.
 
-Each copy of a database works on its own. To bring two copies up to date, sync them:
+<CardGrid>
+  <Card title="You don't write merge code">
+    When two copies change the same record, it merges field by field, and a deletion wins. You can
+    merge in any order, as often as you like. The result is the same. [How merging works](/merging/)
+  </Card>
+  <Card title="Agents work in parallel">
+    Give each agent its own copy. Check its work, then merge it back or drop it. No agent waits, and
+    you never need to undo anything. [Parallel agents](/agents/)
+  </Card>
+  <Card title="Optional: a server that can't read your data">
+    Sync works the same without it. When you need it, add `sealed`. The server then holds only
+    encrypted values. [End-to-end encryption](/guides/encryption/)
+  </Card>
+</CardGrid>
 
-```ts
-// On the laptop. Each request is plain JSON: send it any way you like.
-await laptop.sync((request) => sendToPhone(request));
+## The numbers
 
-// On the phone, for each request that arrives. Send back what this returns.
-const answer = await phone.answerSync(request);
-```
+<div class="proof not-content">
+  <div>
+    <p class="proof-number">~25 KB</p>
+    <p>
+      of JSON to sync one change each way. This holds from 10,000 records to a million. [What a sync
+      sends](/merging/#what-a-sync-sends)
+    </p>
+  </div>
+  <div>
+    <p class="proof-number">12 ms</p>
+    <p>for 10,000 gets by ID. SQLite takes 53 ms. [Compared with SQLite](/compared-with-sqlite/)</p>
+  </div>
+  <div>
+    <p class="proof-number">Simulated</p>
+    <p>
+      Tests replay crashes, disk failures and damaged files from a seed. Every copy must end with
+      the same records. [The
+      simulation](https://github.com/byearlybird/starlingdb/blob/main/packages/core/tests/simulation.rs)
+    </p>
+  </div>
+  <div>
+    <p class="proof-number">MPL-2.0</p>
+    <p>Open source. [The code](https://github.com/byearlybird/starlingdb)</p>
+  </div>
+</div>
 
-Neither copy keeps track of the other. A sync compares what the two hold and sends only the
-records that differ, so it is safe to repeat, and safe to interrupt.
+## Questions
 
-When two copies changed the same record, StarlingDB merges it field by field. A deletion always
-wins. [Merging](/merging/) explains the rules.
+<details>
+<summary>Is it ready for production?</summary>
 
-Two databases that hold the same records have the same root, a short code. Compare the roots to
-check that two copies match.
+Not yet. StarlingDB is in alpha. The file format and the API can still change. There is no tool
+to convert files between versions.
 
-Copies also let several agents work on the same data at once. Give each agent a copy, and merge the
-copies back in any order. [Parallel agents](/agents/) shows how.
+</details>
 
-## How it compares with SQLite
+<details>
+<summary>Where does it run?</summary>
 
-Like SQLite, each copy of a StarlingDB database is one file that your app reads and writes directly,
-with one writer.
-Unlike SQLite, it stores JSON records and not tables, it has no SQL, and its copies merge.
+It runs in three places:
 
-|                                        | StarlingDB                                                                                   | SQLite                                                                    |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Data                                   | JSON records in named collections                                                            | Tables, queried with SQL                                                  |
-| Transactions                           | Yes                                                                                          | Yes                                                                       |
-| Filters                                | Equals, not equal, ranges, `in`, starts with, ends with, substrings, array contains, and, or | All of those, and `like`, matching without case, nested fields            |
-| Sort                                   | Any number of fields, then ID                                                                | Any expressions                                                           |
-| Limit, offset, count, count by a field | Yes                                                                                          | Yes                                                                       |
-| Sum, min, max, average                 | No                                                                                           | Yes                                                                       |
-| Joins                                  | No                                                                                           | Yes                                                                       |
-| Indexes                                | No. Every query reads its whole collection                                                   | Yes                                                                       |
-| Unique and foreign-key constraints     | No                                                                                           | Yes                                                                       |
-| Full-text search                       | No                                                                                           | Yes                                                                       |
-| Concurrent readers                     | No                                                                                           | Yes                                                                       |
-| In memory                              | Yes                                                                                          | Yes                                                                       |
-| In a browser                           | Yes, with the npm package                                                                    | Yes, with its WebAssembly build                                           |
-| Merge between copies                   | Yes, field by field, in any order                                                            | No. Its session extension records changes, but you must resolve conflicts |
-| A quick check that two copies match    | Yes, compare their roots                                                                     | No                                                                        |
+- In [browsers](/guides/web/). It runs in a dedicated worker and keeps its file in the origin
+  private file system, the storage that a browser gives each site.
+- In [Tauri](/guides/tauri/) apps on desktop and mobile. A second copy is kept on disk.
+- On servers under Node and Bun, and in Cloudflare Durable Objects. See
+  [Sync through a server](/guides/server/).
 
-## Speed compared with SQLite
+</details>
 
-These timings are for 100,000 small to-do records on an Apple M2 Pro.
+<details>
+<summary>How big is it?</summary>
 
-SQLite is set up the way an app might use it for the same data:
+The WebAssembly module is 605 KB, or 217 KB gzipped.
 
-- It stores each record as JSON text in one table, and queries it with its JSON functions.
-- It does not use a write-ahead log. This is its default.
-- It waits for the disk on every commit (`synchronous=FULL`), as StarlingDB does.
+</details>
 
-If you add an index on a field, SQLite filters on that field much faster than either column here.
+<details>
+<summary>Do I need a server?</summary>
 
-|                                            | StarlingDB | SQLite |
-| ------------------------------------------ | ---------: | -----: |
-| Load 100,000 in one commit                 |     313 ms | 200 ms |
-| Every record                               |      69 ms |  63 ms |
-| One list (1 in 20)                         |      22 ms |  52 ms |
-| Newest 25                                  |      17 ms |  60 ms |
-| Count not done, by list                    |      25 ms |  85 ms |
-| 10,000 gets by ID                          |      12 ms |  53 ms |
-| 1,000 inserts, a commit each               |     108 ms | 246 ms |
-| 1,000 updates of two fields, a commit each |     170 ms | 237 ms |
-| 1,000 deletes, a commit each               |     122 ms | 227 ms |
+No. Any two copies can sync. Each request and answer is plain JSON, and you can send it any way
+you like. To sync a user's devices, most apps run a server that holds one more copy. You can run
+that server on [Cloudflare or your own Node or Bun server](/guides/server/). It never needs to
+read your data.
 
-To run the benchmark yourself, use `cargo run --release --example bench_queries 100000`. It checks
-that both databases return the same records before it times them.
+</details>
 
-## Alpha
+<details>
+<summary>Where does a Tauri app's data live?</summary>
 
-StarlingDB is in alpha. The file format and the API can still change.
+It lives in the webview's private file system. The [Tauri plugin](/guides/tauri/) keeps a second
+copy on disk in sync. If the webview's storage is cleared, the app syncs the records back from
+disk.
 
-To get started, choose your language:
+</details>
 
-- [TypeScript quickstart](/typescript/quickstart/), for the npm package `@starlingdb/core`
-- [Rust quickstart](/rust/quickstart/), for the crate `starlingdb`
+<details>
+<summary>What doesn't it do?</summary>
+
+It has no SQL, joins, indexes, sums or averages. Each copy has one writer at a time. Every query
+reads its whole collection. [Compared with SQLite](/compared-with-sqlite/) lists the differences.
+
+</details>
+
+<details>
+<summary>How do I get my data out?</summary>
+
+Every record is JSON. Read them all with `query`, or get the whole file as bytes with `toBytes`.
+
+</details>
+
+<details>
+<summary>I use Rust.</summary>
+
+The core is a Rust crate, [`starlingdb`](https://crates.io/crates/starlingdb). Its API is
+documented on [docs.rs](https://docs.rs/starlingdb). This site covers TypeScript only.
+
+</details>
+
+## Start building
+
+<div class="closing not-content">
+  <Code code="npm install @starlingdb/core" lang="bash" />
+  <LinkButton href="/typescript/quickstart/">Start in TypeScript</LinkButton>
+</div>

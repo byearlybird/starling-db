@@ -1,5 +1,5 @@
-// The Worker that tests/cloudflare.js runs in the Workers runtime: a Durable Object that holds a
-// server's copy, and checks its file against a model of one.
+// The Worker that tests/cloudflare.js runs in the Workers runtime. It is a Durable Object that
+// holds a server's copy and checks its file against a model file.
 import { DurableObject } from "cloudflare:workers";
 import { Db, SyncedObject, answerSync, durableFile } from "@starlingdb/cloudflare";
 import { checkFile } from "@starlingdb/core/testing";
@@ -7,7 +7,7 @@ import { checkFile } from "@starlingdb/core/testing";
 export class Copy extends DurableObject {
   #db;
 
-  /** Opened at its first use: the objects that check a file hold no database. */
+  /** Opened at first use, because the objects that check a file hold no database. */
   get db() {
     return (this.#db ??= new Db(durableFile(this.ctx.storage), "server"));
   }
@@ -22,14 +22,14 @@ export class Copy extends DurableObject {
   }
 
   /**
-   * Checks the object's file against a model of one, then opens it again. With `pageBytes`, the
-   * file first gets the layout that a version with pages of that size would have left. This version
-   * must read and write that file as it is. Small pages also put many more page edges under the
-   * same steps.
+   * Checks the object's file against a model file, then opens it again.
+   * With `pageBytes`, the file first gets the layout that a version with pages of that size would
+   * have left. This version must read and write that file as it is.
+   * Small pages also test many more page edges with the same steps.
    */
   checkFile(steps, span, pageBytes) {
     if (pageBytes) {
-      durableFile(this.ctx.storage); // makes the tables
+      durableFile(this.ctx.storage); // Makes the tables.
       this.ctx.storage.sql.exec("UPDATE starling_file SET page_bytes = ?", pageBytes);
     }
     const model = checkFile(durableFile(this.ctx.storage), { steps, span, seed: pageBytes ?? 0 });
@@ -48,7 +48,7 @@ export class Copy extends DurableObject {
   }
 }
 
-/** `SyncedObject` as an app extends it: with a method of its own that writes to the copy. */
+/** `SyncedObject` extended as an app would, with its own method that writes to the copy. */
 export class Shared extends SyncedObject {
   add(id, title) {
     this.db.insert("todos", id, { title });
@@ -59,7 +59,7 @@ export class Shared extends SyncedObject {
 export default {
   async fetch(request, env) {
     const [, name, method] = new URL(request.url).pathname.split("/");
-    // A device's own requests go to the object as they are: it answers both a sync and a socket.
+    // A device's own requests go to the object unchanged. The object answers both a sync and a socket.
     if (name === "shared" && method === "device")
       return env.SHARED.get(env.SHARED.idFromName("shared")).fetch(request);
     if (name === "shared") {

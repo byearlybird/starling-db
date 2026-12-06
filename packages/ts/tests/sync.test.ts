@@ -8,7 +8,7 @@ await init();
 type Todo = { title: string; done: boolean };
 type Schema = { todos: Todo };
 
-/** A server's copy, and what was asked of it. `lose` drops the next answer on its way back. */
+/** A server's copy, and a record of what was asked of it. `lose` drops the next answer on its way back. */
 function server() {
   const db = new Db<Schema>(memoryFile(), "server");
   const requests: SyncRequest[] = [];
@@ -50,7 +50,7 @@ test("two devices sync through a server's copy", async () => {
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
   expect(await laptop.sync(exchange)).toEqual({ changed: [], same: true });
-  // The laptop named its root, learned the server holds nothing, and sent its record.
+  // The laptop sent its root, learned that the server holds nothing, and sent its record.
   expect(requests).toEqual([
     { root: (await laptop.root())! },
     { changes: [expect.objectContaining({ id: "a" })] },
@@ -88,14 +88,14 @@ test("a sync moves what differs, within 512 KB a message", async () => {
   ];
   await laptop.write(todos(9000));
   await laptop.sync(exchange);
-  // The phone holds nothing: it takes every record, a page at a time.
+  // The phone holds nothing, so it takes every record, one page at a time.
   requests.length = replies.length = 0;
   expect((await phone.sync(exchange)).changed.length).toBe(9000);
   expect(requests.length).toBeGreaterThan(1);
   for (const message of [...requests, ...replies])
     expect(JSON.stringify(message).length).toBeLessThanOrEqual(512 * 1024);
 
-  // One record changed on each side: both come from the server, and the phone sends back only its own.
+  // One record changed on each side. The server sends both, and the phone sends back only its own.
   await phone.update("todos", "t0042", { done: true });
   db.update("todos", "t2042", { done: true });
   requests.length = replies.length = 0;
@@ -124,7 +124,7 @@ test("an answer that never arrives needs no making up for", async () => {
   await expect(phone.sync(exchange)).rejects.toThrow("the answer was lost");
   expect(await phone.get("todos", "b")).toBeUndefined();
 
-  // Nothing was remembered, so the next sync is like any other: only what differs travels.
+  // Nothing was remembered, so the next sync is like any other. Only what differs is sent.
   requests.length = replies.length = 0;
   expect(await phone.sync(exchange)).toEqual({
     changed: [{ collection: "todos", id: "b" }],
@@ -148,7 +148,7 @@ test("a record written while a request is out goes with the same call", async ()
     state.beforeReply = async () => {};
     await laptop.insert("todos", "b", { title: "Call home", done: false });
   };
-  // The write lands between the steps of the comparison; the roots differ at its end, and the
+  // The write lands between the steps of the comparison. The roots differ at the end, so the
   // sync compares again.
   expect(await laptop.sync(exchange)).toEqual({
     changed: [{ collection: "todos", id: "t0100" }],
@@ -165,7 +165,7 @@ test("a device that is always being written to stops asking, and loses nothing",
   state.beforeReply = async () => {
     await laptop.insert("todos", `t${written++}`, { title: "More", done: false });
   };
-  // Four rounds, then it leaves the rest to the next sync, and says that the copies differ.
+  // After four rounds, the sync leaves the rest to the next sync and reports that the copies differ.
   expect((await laptop.sync(exchange)).same).toBe(false);
   expect(requests.length).toBeLessThanOrEqual(8);
 
@@ -183,8 +183,8 @@ test("a copy in a page answers, and its steps can be taken one at a time", async
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
-  // The phone's root differs, so it answers with its root's summary; the laptop then knows which
-  // records differ, and asks for one and sends the other.
+  // The phone's root differs, so it answers with its root's summary. From that, the laptop knows
+  // which records differ. It asks for one and sends the other.
   const session = await laptop.askSync();
   const first = session.request();
   expect(first).toEqual({ root: (await laptop.root())! });
@@ -215,7 +215,7 @@ test("a request that is not one changes nothing", async () => {
 test("an answer that is not one is refused, not taken for a copy with no records", async () => {
   const laptop = await openInMemory<Schema>("laptop");
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
-  // Such as the body of a server's error, passed on without a look at its status.
+  // For example, the body of a server's error, passed on without checking its status.
   const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
   await expect(laptop.sync(exchange)).rejects.toThrow("`root`");
   expect(answerSync(server().db, {})).toEqual({ root: null });

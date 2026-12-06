@@ -1,12 +1,13 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-/// A string that shares the bytes it was read with: every key and value of a node read from the
-/// file points into that slot's one buffer, so reading a node copies none of them. Cloning shares
-/// the buffer too. A `Text` keeps its whole buffer alive, so one made from a slot holds that slot.
+/// A string that shares the buffer it was read from. Every key and value of a node read from the
+/// file points into its slot's one buffer, so reading a node copies none of them. Cloning a `Text`
+/// shares the buffer too. A `Text` keeps its whole buffer alive, so a `Text` made from a slot keeps
+/// that whole slot in memory.
 #[derive(Clone)]
 pub struct Text {
-    /// Always UTF-8 from `start` to `end`: both ways to make a `Text` see to that.
+    /// Always UTF-8 from `start` to `end`. Both ways to make a `Text` ensure this.
     bytes: Rc<[u8]>,
     start: usize,
     end: usize,
@@ -37,8 +38,8 @@ impl From<&str> for Text {
 impl std::ops::Deref for Text {
     type Target = str;
     fn deref(&self) -> &str {
-        // SAFETY: `slice` checked these bytes are in bounds and UTF-8, and `from` took them from a
-        // `str`; nothing changes them or the range afterwards.
+        // SAFETY: `slice` checked that these bytes are in bounds and UTF-8, and `from` took them
+        // from a `str`. Nothing changes the bytes or the range afterwards.
         unsafe { std::str::from_utf8_unchecked(self.bytes.get_unchecked(self.start..self.end)) }
     }
 }
@@ -69,7 +70,8 @@ impl std::fmt::Display for Text {
     }
 }
 
-/// Escapes `%` and the whitespace that would break a node's space-separated hashed text.
+/// Escapes `%` and any whitespace that would break a node's hashed text, which separates fields
+/// with spaces.
 pub fn escape_into(text: &str, out: &mut Vec<u8>) {
     for byte in text.bytes() {
         match byte {

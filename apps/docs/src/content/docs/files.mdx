@@ -3,51 +3,34 @@ title: Files
 description: Where a StarlingDB database is stored, how to open it, when a write is safe, and how to copy and check it.
 ---
 
-import { Code, Tabs, TabItem } from "@astrojs/starlight/components";
+import { Code } from "@astrojs/starlight/components";
 import { region } from "../../snippet";
 import ts from "../../../snippets/sync.ts?raw";
-import rust from "../../../../../packages/core/examples/guide_sync.rs?raw";
 
-A StarlingDB database is one file. Your app reads and writes the file directly. There is no
-server.
+A StarlingDB database is one file. Your app reads and writes the file directly, with no database
+server in between.
 
 ## Open a database
 
 You can keep a database in a file or in memory.
 
-<Tabs syncKey="language">
-  <TabItem label="TypeScript">
-    <Code code={region(ts, "opens")} lang="ts" />
+<Code code={region(ts, "opens")} lang="ts" />
 
-    **`open`** keeps the database in a file that the browser stores for your site. Use it for data
-    that must last.
+**`open`** keeps the database in a file that the browser stores for your site. Use it for data
+that must last.
 
-    - Call it in a dedicated worker. Browsers do not allow this kind of file access anywhere else.
-    - All tabs of your app share the file. Only one tab can use the file at a time, so the tabs take
-      turns. This is why every call returns a promise.
+- Call it in a dedicated worker: a script that one page starts and that runs in the background.
+  Browsers do not allow this kind of file access anywhere else.
+- All tabs of your app share the file. Only one tab can use the file at a time, so the tabs take
+  turns. This is why every call returns a promise.
 
-    **`openInMemory`** keeps the database in memory. The data is lost when the page closes. It works
-    without a worker. Use it for tests.
-
-  </TabItem>
-  <TabItem label="Rust">
-    <Code code={region(rust, "opens")} lang="rust" />
-
-    **`Db::open`** keeps the database in a file on disk. Use it for data that must last.
-
-    - If the file does not exist, it is created.
-    - The file stays locked until you close or drop the database. A second attempt to open the same
-      file fails.
-
-    **`Db::in_memory`** keeps the database in memory. The data is lost when you drop the database.
-    Use it for tests.
-
-  </TabItem>
-</Tabs>
+**`openInMemory`** keeps the database in memory. It works without a worker. The data is lost when
+the page closes, so use it for tests.
 
 ## When a write is safe
 
-A commit saves all of its changes or none of them. How safe a commit is depends on what goes wrong:
+Each call that writes, such as `insert` or `transaction`, saves its changes in one commit. A commit
+saves all of its changes or none of them. What you keep after a failure depends on what goes wrong:
 
 | What happens                                     | What you keep                                       |
 | ------------------------------------------------ | --------------------------------------------------- |
@@ -63,40 +46,27 @@ Close the database when your app shuts down. This makes the last commit safe.
 
 ## Copy a database
 
-You can get the whole database as bytes, and open a database in memory from those bytes. Use this
-to export, import or back up data.
+To export, import or back up data, get the whole database as bytes. You can then open a database
+in memory from those bytes.
 
-<Tabs syncKey="language">
-  <TabItem label="TypeScript">
-    <Code code={region(ts, "bytes")} lang="ts" />
-  </TabItem>
-  <TabItem label="Rust">
-    <Code code={region(rust, "bytes")} lang="rust" />
-  </TabItem>
-</Tabs>
+<Code code={region(ts, "bytes")} lang="ts" />
 
 :::caution
-If you will write to both the original and the copy, and merge them later, open the copy with a
-different device name. See [Choose a device name](/merging/#choose-a-device-name).
+You might write to both the original and the copy, and merge them later. If so, open the copy with
+a different device name. See [Choose a device name](/merging/#choose-a-device-name).
 :::
 
 ## Check a file for damage
 
-StarlingDB stores a checksum with everything in the file. An open database checks each part of
-the file the first time it reads that part. To check the whole file at once, call `verify`.
+StarlingDB stores a checksum with everything in the file. A checksum is a short value computed
+from the data, which changes if the data is damaged. An open database checks each part of the file
+the first time it reads that part. To check the whole file at once, call `verify`.
 
-<Tabs syncKey="language">
-  <TabItem label="TypeScript">
-    <Code code={region(ts, "verify")} lang="ts" />
-  </TabItem>
-  <TabItem label="Rust">
-    <Code code={region(rust, "verify")} lang="rust" />
-  </TabItem>
-</Tabs>
+<Code code={region(ts, "verify")} lang="ts" />
 
 You can also open a file in the [editor](/editor/) to see its contents and verify it.
 
 ## The file format can change
 
 StarlingDB is in alpha. A new version might not be able to read a file that an older version
-wrote, and there is no tool to convert files yet.
+wrote. There is no tool to convert files yet.

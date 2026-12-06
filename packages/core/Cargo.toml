@@ -11,23 +11,19 @@ keywords = ["database", "embedded", "merge", "local-first", "wasm"]
 categories = ["database-implementations", "wasm"]
 
 [lib]
-# "cdylib" is what becomes the .wasm file; "rlib" is what Rust programs, tests and examples link.
+# "cdylib" builds the .wasm file. "rlib" is what Rust programs, tests and examples link to.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sha2 = "0.10"
 
-# Records rely on serde_json's default map, which keeps keys sorted, for their one encoding: do not
-# turn on "preserve_order" or "arbitrary_precision".
+# Records rely on serde_json's default map, which keeps keys sorted. That gives each record one
+# encoding. Do not turn on "preserve_order" or "arbitrary_precision".
 serde_json = "1"
-# For src/typed.rs, which reads and writes records as structs. serde_json is built on it already.
-serde = "1"
-# `#[derive(Collection)]`, also for src/typed.rs. It runs when compiling, and adds nothing to the built library.
-starlingdb-derive = { path = "../derive", version = "0.1.0" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# "asm" turns on the ARMv8 SHA-256 instructions; without it the crate hashes in software, 5.6x
-# slower. It does not build for wasm.
+# "asm" turns on the ARMv8 SHA-256 instructions. Without it, the crate hashes in software, which is
+# 5.6x slower. It does not build for wasm.
 sha2 = { version = "0.10", features = ["asm"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -38,10 +34,6 @@ js-sys = "0.3"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Only for examples/bench_queries.rs, which runs the same queries on SQLite.
 rusqlite = { version = "0.32", features = ["bundled"] }
-# For the record structs in tests/typed.rs.
-serde = { version = "1", features = ["derive"] }
-# For the random IDs in the guide examples the documentation site shows.
-uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 # For tests/web.rs, which runs in a browser.

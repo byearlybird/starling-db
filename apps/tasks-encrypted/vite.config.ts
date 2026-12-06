@@ -5,6 +5,6 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 export default defineConfig({
   plugins: lazyPlugins(() => [react(), cloudflare()]),
   worker: { format: "es" },
-  // For the tunnel in the README.
+  // Needed for the tunnel that the README describes.
   server: { allowedHosts: [".trycloudflare.com"] },
 });

@@ -1,5 +1,6 @@
-// What synced-object.ts uses of the Workers runtime, so this package builds without Cloudflare's
-// own types. An app that imports `@starlingdb/cloudflare` has those, and they take this one's place.
+// Declares the parts of the Workers runtime that synced-object.ts uses, so this package builds
+// without Cloudflare's own types. An app that imports `@starlingdb/cloudflare` has Cloudflare's
+// types, and they replace these.
 declare module "cloudflare:workers" {
   import type { SqlStorage } from "./durable-file";
 

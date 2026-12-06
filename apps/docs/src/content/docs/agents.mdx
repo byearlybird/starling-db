@@ -1,6 +1,6 @@
 ---
 title: Parallel agents
-description: Give each agent its own copy of a StarlingDB database, let them write at the same time, and merge the copies back in any order.
+description: Give each agent its own copy of the database. All agents write at once, and you merge the copies back in any order.
 ---
 
 import { Code } from "@astrojs/starlight/components";
@@ -8,11 +8,12 @@ import AgentsDemo from "../../components/AgentsDemo.astro";
 import { region } from "../../snippet";
 import ts from "../../../snippets/agents.ts?raw";
 
-A database file has one writer. When several agents work on the same data, they would have to
-take turns. With StarlingDB you give each agent its own copy instead. The agents write at the same
-time, and you merge the copies back when they finish.
+With StarlingDB, you give each agent its own copy of the database. The agents write at the same
+time. When they finish, you merge the copies back. Without copies, agents that share one database
+file must take turns, because a file has one writer.
 
-Run the agents below. Then shuffle the merge order and watch the root: it ends the same every time.
+Run the agents below. Then shuffle the merge order and watch the root. The root is a short code that
+sums up every record in a copy. It ends the same every time.
 
 <AgentsDemo />
 
@@ -21,12 +22,13 @@ Run the agents below. Then shuffle the merge order and watch the root: it ends t
 - **No agent waits for another.** Each copy has one writer: its agent.
 - **You can merge in any order.** The result is the same. You can also merge a copy twice.
 - **A failed agent costs nothing.** Do not merge its copy. There is nothing to undo.
-- **You can check an agent's work first.** A copy is a database. Query it before you merge it.
+- **You can check an agent's work first.** A copy is a database, so you can query it before you
+  merge it.
 - **You can see what each agent changed.** A sync returns the records that it changed.
 
 ## Give each agent a copy
 
-Get the main database as bytes, and open one copy for each agent from those bytes.
+Get the main database as bytes. Then open one copy for each agent from those bytes.
 
 <Code code={region(ts, "fork")} lang="ts" />
 
@@ -40,15 +42,17 @@ Then run the agents. They do not need to know about each other.
 
 ## Merge the copies back
 
-Sync the main database with each copy. A sync sends only the records that differ.
+Sync the main database with each copy. A sync is an exchange that leaves both copies with the
+same records. It sends only the records that differ.
 
 <Code code={region(ts, "merge")} lang="ts" />
 
-A sync leaves both sides with the same records, so each copy also receives what the main database
-holds. If an agent is still working, it can carry on, and you can sync its copy again later.
+Each copy also receives what the main database holds. If an agent is still working, it can carry
+on. You can sync its copy again later.
 
-An agent can also run in another process or on another machine. A request and an answer are plain
-JSON, so you can send them any way you like. See [Sync with another copy](/merging/#sync-with-another-copy).
+An agent can also run in another process or on another machine. Each request and answer of a sync
+is plain JSON, so you can send it any way you like. See
+[Sync with another copy](/merging/#sync-with-another-copy).
 
 ## Check a copy before you merge it
 
@@ -59,14 +63,15 @@ You cannot undo a merge. If you do not trust an agent's work, read its copy firs
 ## Design your records for agents
 
 A record merges field by field. If two agents change different fields of the same record, both
-changes are kept. The demo shows this: the formatter fixes a contact's name and phone while the
-enricher sets its title, and the merged contact has all three.
+changes are kept. The demo shows this. The formatter fixes a contact's name and phone, and the
+enricher sets its title. The merged contact has all three changes.
 
-If two agents change the same field, only one change is kept: the one with the higher stamp. To
-avoid this, follow these rules:
+If two agents change the same field, only one change is kept: the one with the higher stamp. A
+stamp is a note stored with each field. It holds a counter and the device name of the copy that
+last wrote the field. To avoid losing a change, follow these rules:
 
 - **Give each agent its own fields or records to write.** In the demo, one agent sets titles and
-  another fixes names, and every agent adds notes of its own. No two agents write the same field.
+  another fixes names. Every agent adds notes of its own. No two agents write the same field.
 - **Put values that must agree in one field.** A merged record can take one field from each agent.
 - **Use random IDs for new records.** Then two agents never insert the same ID.
 - **Remember that a deletion always wins.** If one agent deletes a record, it is deleted after the

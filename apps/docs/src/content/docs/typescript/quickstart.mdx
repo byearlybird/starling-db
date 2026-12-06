@@ -13,7 +13,8 @@ records, and merge two copies of the data.
 
 ## Before you start
 
-You need a web app built with a bundler that supports web workers, such as Vite.
+You need a web app built with a bundler that supports web workers, such as Vite. The same code runs
+in a Tauri app. See [Tauri apps](/guides/tauri/).
 
 StarlingDB is in alpha. Its file format and its API can still change.
 
@@ -26,8 +27,8 @@ npm install @starlingdb/core
 ## 2. Start a worker
 
 Your database code must run in a dedicated worker. A dedicated worker is a script that one page
-starts and that runs in the background. Browsers allow the file access that StarlingDB needs
-only there.
+starts and that runs in the background. Browsers allow the file access that StarlingDB needs only
+in a dedicated worker.
 
 <Code code={region(page, "worker")} lang="ts" title="main.ts" />
 
@@ -39,18 +40,18 @@ Put the rest of the code on this page in the worker.
 
 `open` takes two names:
 
-- **The file name.** The browser keeps the file in storage that is private to your site. Every tab
-  of your app that opens the same file name shares one database.
+- **The file name.** The browser keeps the file in storage that is private to your site. All tabs
+  of your app that open the same file name share one database.
 - **The device name.** It identifies this copy of the data when copies merge. Use a different name
   on each device, such as a random ID that you create once and store. Use the same name every time
   you open this copy. [Merging](/merging/#choose-a-device-name) explains why.
 
 The type in angle brackets is your schema. It lists each collection and the type of its records.
-TypeScript then checks your collection names, your records and your queries against it.
+TypeScript uses it to check your collection names, records and queries.
 
 ## 4. Write records
 
-A record is a JSON object. Each record has an ID that you choose, and belongs to a named
+A record is a JSON object. Each record has an ID that you choose. Each record belongs to a named
 collection. You do not need to create a collection first.
 
 For most records, use a random ID. [Choose an ID](/typescript/records/#choose-an-id) explains when
@@ -66,17 +67,22 @@ Read one record by its ID with `get`. Find records with `query`.
 
 ## 6. Sync two copies
 
-Any two copies of a database can sync. In this example the second copy is a database in memory.
-In your app, it would be on another device or a server, and each request and its answer would
-travel as JSON.
+Any two copies of a database can sync. A sync is an exchange that leaves both copies with the same
+records. In this example, the second copy is a database in memory. In your app, it would be on
+another device or a server. Each request and answer would travel between them as JSON.
 
 <Code code={region(source, "merge")} lang="ts" />
 
-After a sync, both copies hold the same records. Neither copy remembers the other, so any two
-copies can sync at any time.
+The code checks the result with `root`. A root is a short code that sums up every record in a
+copy. Two copies with the same records have the same root.
+
+Neither copy remembers the other after a sync. So any two copies can sync at any time.
 
 ## Next steps
 
 - [Records and queries](/typescript/records/) lists every way to write, filter and sort records.
+- [Web apps](/guides/web/) builds an app on this. It gives you a ready-made worker and sync with a
+  server.
+- [Sync through a server](/guides/server/) keeps a user's devices in sync.
 - [Merging](/merging/) explains how copies merge and how to keep them in sync.
 - [Files](/files/) explains where the data is stored and when a write is safe.

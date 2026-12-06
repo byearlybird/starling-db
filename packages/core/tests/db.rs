@@ -1,4 +1,4 @@
-// Native only: the browser build has tests/web.rs.
+// Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::BTreeMap;
@@ -51,7 +51,7 @@ fn queries_filter_by_equality_and_ranges() {
     // Numbers compare by value, and never equal a string or a boolean.
     assert_eq!(ids(&mut db, json!({ "where": { "rank": 2 } })), ["a", "f"]);
     assert_eq!(ids(&mut db, json!({ "where": { "rank": "10" } })), ["c"]);
-    // Null is a value; a missing field matches nothing.
+    // Null is a value. A missing field matches nothing.
     assert_eq!(ids(&mut db, json!({ "where": { "note": null } })), ["a"]);
     // Ranges match only values of the bound's type.
     assert_eq!(ids(&mut db, json!({ "where": { "rank": { "gte": 2, "lt": 10 } } })), ["a", "f"]);
@@ -67,9 +67,9 @@ fn queries_filter_by_equality_and_ranges() {
 #[test]
 fn queries_filter_by_not_in_and_the_start_of_strings() {
     let mut db = mixed_items("tests");
-    // "g" has no tag, so is neither "x" nor not "x".
+    // "g" has no tag, so it is neither "x" nor not "x".
     assert_eq!(ids(&mut db, json!({ "where": { "tag": { "not": "x" } } })), ["b", "d", "f"]);
-    // The array in "e" is no value at all; every other rank is a value other than 2.
+    // The array in "e" counts as no value at all. Every other rank is a value other than 2.
     assert_eq!(ids(&mut db, json!({ "where": { "rank": { "not": 2 } } })), ["b", "c", "d", "g"]);
     assert_eq!(
         ids(&mut db, json!({ "where": { "rank": { "in": [10, "10", null] } } })),
@@ -171,7 +171,7 @@ fn fields_named_any_or_all_can_still_be_tested() {
 #[test]
 fn queries_order_by_one_field_then_by_id() {
     let mut db = mixed_items("order");
-    // null, false, true, numbers, strings; "e" holds an array and is left out.
+    // The order is null, false, true, numbers, strings. "e" holds an array and is left out.
     assert_eq!(
         ids(&mut db, json!({ "orderBy": { "field": "rank" } })),
         ["g", "d", "a", "f", "b", "c"]
@@ -189,7 +189,8 @@ fn queries_order_by_one_field_then_by_id() {
 #[test]
 fn queries_order_by_several_fields_each_in_its_direction_then_by_id() {
     let mut db = mixed_items("orders");
-    // Tags x: a, c, e; y: b, d; z: f. "g" has no tag, and "e" an array in rank: both are left out.
+    // Tags are x: a, c, e; y: b, d; z: f. "g" has no tag and "e" has an array in rank, so both
+    // are left out.
     let by = |orders: Json| json!({ "orderBy": orders });
     let tag_then_rank = by(json!([{ "field": "tag" }, { "field": "rank", "direction": "desc" }]));
     assert_eq!(ids(&mut db, tag_then_rank.clone()), ["c", "a", "b", "d", "f"]);
@@ -328,7 +329,8 @@ fn records_survive_reopening() {
 fn a_file_opens_once_at_a_time() {
     let path = temp_path("lock");
     let db = Db::open(&path, "laptop").unwrap();
-    // Its own kind of error, so a caller can tell a file to wait for from one it cannot use.
+    // `Busy` is its own kind of error. So a caller can tell a file to wait for from a file it cannot
+    // use.
     assert!(matches!(Db::open(&path, "laptop"), Err(Error::Busy(_))));
     db.close().unwrap();
     Db::open(&path, "laptop").unwrap();
@@ -364,7 +366,8 @@ fn concurrent_edits_merge_per_field_and_deletion_wins() {
     phone.merge_from(&mut laptop).unwrap();
     assert_eq!(phone.root(), laptop.root());
     let mut tx = phone.begin();
-    // Each field is the copy's that wrote it. Both wrote `list`: the laptop wrote it twice, so its is later.
+    // Each field holds the value of the copy that wrote it. Both copies wrote `list`. The laptop
+    // wrote it twice, so the laptop's stamp is later.
     assert_eq!(
         tx.get("todos", "t1").unwrap(),
         json!({ "title": "Buy oat milk", "done": true, "list": "errands" })
@@ -482,7 +485,7 @@ fn a_merge_reports_the_records_it_changed() {
     tx.update("notes", "n1", json!({ "body": "newer" })).unwrap();
     tx.commit().unwrap();
 
-    // The phone's own edit is not something the merge changed, and a change sent twice counts once.
+    // The merge does not list the phone's own edit as changed. A change sent twice counts once.
     let mut changes = laptop.changes().unwrap();
     changes.extend(changes.clone());
     assert_eq!(names(phone.merge(&changes).unwrap()), ["todos/t1", "todos/t2"]);
@@ -493,7 +496,7 @@ fn a_merge_reports_the_records_it_changed() {
 
 #[test]
 fn a_record_has_exactly_one_encoding() {
-    // The first line is the stamp most fields hold; a field that holds another spells it.
+    // The first line is the stamp most fields hold. A field that holds another stamp spells it.
     for text in [
         "7.phone\ndone false\ntitle {\"a\":1,\"b\":[1.5,\"x y\"]}",
         "7.phone\ndone false\nlist @3.laptop \"errands\"\ntitle \"Buy milk\"",
@@ -575,7 +578,8 @@ fn a_suspended_transaction_resumes_with_its_writes_until_something_else_commits(
     drop(tx.suspend());
     assert!(db.begin().get("todos", "t1").unwrap().is_some());
 
-    // One the database has moved on from is refused, not applied to a tree it was not built on.
+    // A suspended transaction that the database has moved on from is refused. It is not applied to
+    // a tree it was not built on.
     let mut tx = db.begin();
     tx.insert("todos", "t2", json!({})).unwrap();
     let stale = tx.suspend();
@@ -688,7 +692,7 @@ fn a_database_opens_from_another_ones_bytes() {
     assert_eq!(copy.root(), db.root());
     copy.verify().unwrap();
 
-    // The copy is its own database: writing to it leaves the source as it was.
+    // The copy is a separate database. Writing to it leaves the source as it was.
     let mut tx = copy.begin();
     tx.update("todos", "t000", json!({ "title": "changed" })).unwrap();
     tx.commit().unwrap();

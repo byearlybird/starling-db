@@ -1,4 +1,4 @@
-// The package under Node, which the other tests do not run on.
+// Tests the package under Node. The other tests do not run on Node.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { Db, answerSync, diskFile } from "@starlingdb/core/node";
 const newPath = () => join(mkdtempSync(join(tmpdir(), "starling-")), "user.starling");
 const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));
 
-// A device syncs with a copy on disk, which is there when opened again.
+// A device syncs with a copy on disk, and the copy is still there when opened again.
 const path = newPath();
 const server = new Db(diskFile(path), "server");
 const laptop = await openInMemory("laptop");
@@ -35,8 +35,8 @@ again.verify();
 assert.equal(again.root(), await laptop.root());
 again.close();
 
-// Many processes open one file at the same instant: one gets it, whether or not a lock was left
-// there by a process that is gone.
+// Many processes open one file at the same instant. Exactly one gets it, whether or not a process
+// that is gone left a lock there.
 for (const leftOver of [false, true]) {
   for (let trial = 0; trial < 10; trial++) {
     const raced = newPath();
@@ -62,7 +62,7 @@ for (const leftOver of [false, true]) {
       ["opened", "refused", "refused", "refused", "refused", "refused"],
       `left over: ${leftOver}`,
     );
-    diskFile(raced).close(); // and the one that got it let go of it
+    diskFile(raced).close(); // The process that got the file also let go of it.
   }
 }
 console.log(`node ${process.version}: passed`);

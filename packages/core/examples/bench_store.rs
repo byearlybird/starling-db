@@ -1,4 +1,4 @@
-// Times the slot store on a workload of small JSON records, as JSON on stdout:
+// Times the slot store on a workload of small JSON records. Prints the times as JSON on stdout:
 //   cargo run --release --example bench_store <records> <dir>
 use std::time::Instant;
 

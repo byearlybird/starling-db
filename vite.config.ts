@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
-/** A path from this file, as `vp` is run from the root and from each package. */
+/** Resolves a path relative to this file, because `vp` runs both from the root and from each package. */
 const path = (fromRoot: string) => fileURLToPath(new URL(fromRoot, import.meta.url));
 
-// Keeps the `.js` and `.d.ts` names the packages' exports point at.
+// Keeps the `.js` and `.d.ts` file names that the packages' exports point at.
 const library = { dts: true, fixedExtension: false } as const;
 
 export default defineConfig({
@@ -16,7 +16,7 @@ export default defineConfig({
       entry: ["src/index.ts", "src/node.ts", "src/http.ts", "src/testing.ts"],
       platform: "neutral",
       // wasm-bindgen writes starlingdb.js and its .wasm into dist before this runs. They stay as they
-      // are, one copy that every entry and the `./wasm` export share, so the module is set up once.
+      // are: one copy that every entry and the `./wasm` export share. So the module is set up once.
       clean: false,
       deps: { neverBundle: [/^\.\/starlingdb(_bg)?\.(js|wasm)$/, /^node:/] },
     },
@@ -53,7 +53,7 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // Loads the WebAssembly from disk. The default entry fetches it, which Node cannot do from a file.
+        // Loads the WebAssembly from disk. The default entry fetches it, and Node cannot fetch a file.
         test: { name: "core", root: path("packages/ts"), setupFiles: ["@starlingdb/core/node"] },
       },
       { test: { name: "editor", root: path("packages/editor") } },
@@ -75,7 +75,7 @@ export default defineConfig({
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
-      // Off because every finding in this repository was an idiom it uses on purpose.
+      // Off, because every finding in this repository was an idiom that the code uses on purpose.
       "typescript/unbound-method": "off",
       "typescript/no-meaningless-void-operator": "off",
       "typescript/no-base-to-string": "off",
@@ -84,12 +84,12 @@ export default defineConfig({
     },
     overrides: [
       {
-        // Declares what the type checker must accept and refuse, and uses none of it.
+        // These files declare what the type checker must accept and refuse, and use none of it.
         files: ["packages/ts/tests/types.ts", "packages/*/tests/*.test.{ts,tsx}"],
         rules: { "no-unused-vars": "off", "no-unused-expressions": "off" },
       },
       {
-        // wasm-bindgen's classes, with the methods the hand-written interfaces add to them.
+        // wasm-bindgen's classes, merged with the methods that the hand-written interfaces add to them.
         files: ["packages/core/src/wasm.d.ts"],
         rules: { "typescript/no-unsafe-declaration-merging": "off" },
       },

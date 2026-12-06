@@ -1,12 +1,15 @@
-// Only one `Db` may have a file open: two would each write over the other's commits. JavaScript
-// cannot lock a file, so while a file is open a second file beside it, `<path>.lock`, names the
-// process that has it. That stops a second open on the same machine, in this process or another.
-// It cannot stop one on another machine that shares the disk, whose processes this one cannot
-// see: there, a lock is treated as left over from a machine that is gone.
+// Only one `Db` may have a file open. Two would each write over the other's commits.
+// JavaScript cannot lock a file. So while a file is open, a second file beside it, `<path>.lock`,
+// names the process that has it open. This stops a second open on the same machine, in this
+// process or another.
+// It cannot stop an open on another machine that shares the disk, because this process cannot see
+// that machine's processes. A lock from another machine is treated as left over from a machine
+// that is gone.
 //
-// A lock is made whole and then linked into place, which only one process can do, so none is ever
-// seen half written. One left by a process that is gone is removed by one process at a time,
-// while it has `<path>.lock.break`.
+// A lock file is written in full and then linked into place. Only one process can link it, so no
+// process ever sees a half-written lock.
+// A lock left by a process that is gone is removed by one process at a time: the process that
+// holds `<path>.lock.break`.
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -32,20 +35,20 @@ import type { SyncFile } from "./starlingdb.js";
 type Lock = {
   pid: number;
   host: string;
-  /** When the process started, if the system reports it. A later process with the same pid has another start time. */
+  /** When the process started, if the system reports it. A later process with the same pid has a different start time. */
   started?: string;
   /** Unique to this lock. It tells this lock apart from any other lock that names the same process. */
   token: string;
 };
 
-/** How long a `.lock.break` file counts as in use. A process holds one for only a few file operations. */
+/** How long a `.lock.break` file counts as in use, in milliseconds. A process holds one for only a few file operations. */
 const BREAK_MS = 5000;
 
-/** When a process started, in the system's own units. `undefined` if the process is gone or the system is not Linux. */
+/** Returns when a process started, in the system's own units. `undefined` if the process is gone or the system is not Linux. */
 function startOf(pid: number | "self"): string | undefined {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    // The fields after the command's name, which is in brackets and may hold spaces.
+    // Split only the fields after the command's name. The name is in brackets and may hold spaces.
     return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
   } catch {
     return undefined;
@@ -54,21 +57,21 @@ function startOf(pid: number | "self"): string | undefined {
 
 function isHeld(lock: Lock): boolean {
   if (lock.host !== hostname() || !Number.isInteger(lock.pid) || lock.pid <= 0) return false;
-  // On Linux this is exact: the lock is held if a process with that pid started when the lock's process did.
+  // On Linux this check is exact. The lock is held if a process with that pid started when the lock's process did.
   const started = startOf(lock.pid);
   if (started !== undefined && lock.started !== undefined) return started === lock.started;
   // Elsewhere, a lock naming this process's pid may come from an earlier process with the same pid.
   // The two cannot be told apart, so the lock counts as held.
   if (lock.pid === process.pid) return true;
   try {
-    process.kill(lock.pid, 0); // sends nothing: throws if there is no such process
+    process.kill(lock.pid, 0); // Sends no signal. Throws if there is no such process.
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM"; // there is one, and it is another user's
+    return (error as NodeJS.ErrnoException).code === "EPERM"; // The process exists but belongs to another user.
   }
 }
 
-/** Creates `path` holding `content`, whole at once, unless there is a file there: returns whether it did. */
+/** Creates `path` holding `content`, all at once, unless a file is already there. Returns whether it created the file. */
 function createWhole(path: string, content: string): boolean {
   const draft = `${path}.${randomUUID()}`;
   writeFileSync(draft, content);
@@ -103,20 +106,22 @@ function lock(path: string, lockPath: string): string {
   for (let attempt = 0; attempt < 5; attempt++) {
     if (createWhole(lockPath, JSON.stringify(mine))) return mine.token;
     const found = textOf(lockPath);
-    if (found === undefined) continue; // released in the meantime
+    if (found === undefined) continue; // The lock was released in the meantime.
     let held: Lock | undefined;
     try {
       held = JSON.parse(found);
     } catch {
-      // Not a lock this wrote: nothing has the file.
+      // The lock file holds something this code did not write, so it is not a lock.
+      // Nothing has the file.
     }
     if (held && isHeld(held)) {
       throw new Error(
         `${path} is open in process ${held.pid}: only one Db can have a file open. If no process has it, delete ${lockPath}`,
       );
     }
-    // The lock is left over. Only the process with the break file removes it, and only if it is
-    // still the lock that was read: another process may have replaced it with its own by now.
+    // The lock is left over. Only the process with the break file removes it. It removes the lock
+    // only if it is still the lock that was read, because another process may have replaced it
+    // with its own by now.
     if (createWhole(breakPath, "")) {
       try {
         if (textOf(lockPath) === found) rmSync(lockPath, { force: true });
@@ -127,13 +132,13 @@ function lock(path: string, lockPath: string): string {
       Date.now() - (statSync(breakPath, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) >
       BREAK_MS
     ) {
-      rmSync(breakPath, { force: true }); // left by a process that stopped while it had it
+      rmSync(breakPath, { force: true }); // Left by a process that stopped while it held the break file.
     }
   }
   throw new Error(`${path} is being opened by another process`);
 }
 
-/** Makes a new file's name in its directory survive a crash, where the system can. */
+/** Makes a new file's name in its directory survive a crash, on systems that allow it. */
 function syncDirectory(path: string) {
   try {
     const descriptor = openSync(dirname(path), "r");
@@ -148,11 +153,11 @@ function syncDirectory(path: string) {
 }
 
 /**
- * The file at `path`, created empty if it is not there; its directory must exist. It is this
- * process's alone until closed, which `Db.close` does.
+ * Opens the file at `path`, and creates it empty if it is not there. Its directory must exist.
+ * The file belongs to this process alone until it is closed. `Db.close` closes it.
  */
 export function diskFile(path: string): SyncFile {
-  // One name for the file however it was reached, so that every open of it meets the same lock.
+  // Use one name for the file, however it was reached, so that every open of it meets the same lock.
   const full = existsSync(path)
     ? realpathSync(path)
     : join(realpathSync(dirname(resolve(path))), basename(path));
@@ -174,7 +179,8 @@ export function diskFile(path: string): SyncFile {
     truncate: (lengthBytes) => ftruncateSync(descriptor, lengthBytes),
     flush: () => fsyncSync(descriptor),
     getSize: () => fstatSync(descriptor).size,
-    // Never throws: `Db` cannot be told, and every commit was synced when it was made.
+    // Never throws, because `Db` cannot handle the error. No data is lost: every commit was synced
+    // when it was made.
     close() {
       if (closed) return;
       closed = true;

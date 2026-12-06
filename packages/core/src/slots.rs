@@ -1,39 +1,41 @@
-// The tree's storage: one file of slots that are reused, never compacted, and never read whole,
-// because every pointer says where its target lives. How the bytes are spelled is in slot_format.rs.
+// The tree's storage. It is one file of slots. Slots are reused, never compacted, and never read
+// whole, because every pointer says where its target lives. slot_format.rs gives the byte layout.
 //
 //   header, meta      the meta slots, written in turn: <seq> <root> <free list> <end>
 //   header, meta      the second copy, 16 KB in, so one bad page write can spoil only one meta
 //   slots             each a node (N), a value too large to sit in its node (B), or the free list (F)
 //
-// A pointer is the hash of what it points at, the byte range of the slot holding it, and the commit
-// that wrote that slot. Nodes point at children and blobs this way, and the meta at the root and
-// the free list. A node's hash leaves the locations out, so the same records give the same root
-// hash in every file. Opening reads the header, the two metas, their free lists and the root; a
-// lookup reads the slots on its path.
+// A pointer holds three things: the hash of its target, the byte range of the slot that holds the
+// target, and the commit that wrote that slot. Nodes point at children and blobs this way. The meta
+// points at the root and the free list this way. A node's hash leaves out these locations, so the
+// same records give the same root hash in every file. Opening reads the header, the two metas,
+// their free lists and the root. A lookup reads the slots on its path.
 //
-// A slot's contents are hashed and checked against its pointer the first time an open store reads
-// it. Hashing is most of what reading a slot costs, so a later read of the same pointer, after the
-// cache has dropped it, checks only that the slot still names that hash. Damage that reaches a slot
-// after its first read is found by `verify`, which always hashes, or by the next store to open
-// the file.
+// The first time an open store reads a slot, it hashes the contents and checks them against the
+// pointer. Hashing is most of the cost of reading a slot. So when the cache has dropped a slot, a
+// later read of the same pointer checks only that the slot still names that hash. Damage that
+// reaches a slot after its first read is found by `verify`, which always hashes, or by the next
+// store to open the file.
 //
-// Slots are copied on write: a commit writes new slots for the nodes it changed, and the slots of
-// the nodes they replace go to the free list, tagged with the commit that replaced them. A slot
-// born in commit b and replaced in commit k is in the trees of commits b to k - 1 and no others.
-// It is reusable once neither meta on disk can reach it; a crash may need either meta. That holds
-// when each meta's commit is k or later. That is all the bookkeeping; there are no reference counts.
+// Slots are copied on write. A commit writes new slots for the nodes it changed. The slots of the
+// nodes they replace go to the free list, tagged with the commit that replaced them. A slot born in
+// commit b and replaced in commit k is in the trees of commits b to k - 1 and no others. A crash
+// may need either meta, so a slot is reusable only once neither meta on disk can reach it. That
+// holds when each meta's commit is k or later. That is all the bookkeeping. There are no reference
+// counts.
 //
 // The free list, in an F slot:
 //   ready      slots reusable now, by size
-//   replaced   per commit, the slots it replaced; reusable as above
-//   retired    per commit, that commit's own free list; reusable once no meta on disk is that commit
+//   replaced   per commit, the slots it replaced. Reusable as above.
+//   retired    per commit, that commit's own free list. Reusable once no meta on disk is that commit.
 //
 // A commit, in this order:
-//   1. write the new slots and free list, into ready slots or at the end; neither meta on disk
-//      can reach any of these
+//   1. write the new slots and free list, into ready slots or at the end. Neither meta on disk
+//      can reach any of these.
 //   2. sync, so all of it is on disk before any meta points at it
-//   3. write the meta into the slot of the older one
-// Opening takes the newest meta whose root and free list are intact, and cuts the file to its end.
+//   3. write the meta over the older of the two metas
+// Opening uses the newest meta whose root and free list are intact. It then cuts the file to that
+// meta's end.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -96,10 +98,10 @@ impl Content<'_> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Check {
-    /// Its contents hash to the hash it names.
+    /// The slot's contents hash to the hash that the slot names.
     Contents,
-    /// It names a hash and its contents are well formed. For a slot whose contents were hashed
-    /// earlier.
+    /// The slot names a hash and its contents are well formed. Use it for a slot whose contents
+    /// were hashed earlier.
     Name,
 }
 
@@ -110,15 +112,15 @@ pub enum Stored {
 }
 
 const META_BYTES: u64 = slot_format::META_BYTES as u64;
-/// Each meta has its own page of the file, sized to the largest common page size (Apple silicon's).
-/// A torn or misplaced write spoils one page, so it spoils at most one meta.
+/// Each meta has its own page of the file. The page is the largest common page size (Apple
+/// silicon's). A torn or misplaced write spoils one page, so it spoils at most one meta.
 const META_PAGE_BYTES: u64 = 16 * 1024;
-/// Where the two metas' pages start. Each holds the header, then its meta.
+/// Where the two metas' pages start. Each page holds the header, then its meta.
 const META_PAGES_BYTES: [u64; 2] = [0, META_PAGE_BYTES];
 const HEAP_START_BYTES: u64 = 2 * META_PAGE_BYTES;
 
-/// Sizes step up by about √2 (64, 96, 144, 192, 272, …), so content wastes under a third of its slot
-/// and a freed slot fits whatever next needs that size.
+/// Slot sizes step up by about √2 (64, 96, 144, 192, 272, …). So content wastes under a third of
+/// its slot, and a freed slot fits whatever next needs that size.
 pub fn slot_size_for(content_bytes: u64) -> u64 {
     let mut size = 64;
     let mut step = 1;
@@ -129,7 +131,7 @@ pub fn slot_size_for(content_bytes: u64) -> u64 {
     size
 }
 
-/// The bytes at `offset_bytes`, fewer if the file ends first.
+/// Reads the bytes at `offset_bytes`. It returns fewer bytes if the file ends first.
 fn read_at(file: &File, offset_bytes: u64, length_bytes: u64) -> Result<Vec<u8>> {
     let mut bytes = vec![0; length_bytes as usize];
     let read = file.read_at(&mut bytes, offset_bytes)?;
@@ -137,8 +139,9 @@ fn read_at(file: &File, offset_bytes: u64, length_bytes: u64) -> Result<Vec<u8>>
     Ok(bytes)
 }
 
-/// Reads the slot `pointer` points at and checks it holds what `pointer` names, as far as `check`
-/// asks. The slot is read into one buffer, which the keys and values of what comes back share.
+/// Reads the slot that `pointer` points at, and checks that it holds what `pointer` names, as far
+/// as `check` asks. The slot is read into one buffer. The keys and values it returns share that
+/// buffer.
 fn read_slot(file: &File, pointer: &Pointer, kind: &str, check: Check) -> Result<Stored> {
     let mut bytes: Rc<[u8]> = std::iter::repeat_n(0, pointer.at.size_bytes as usize).collect();
     let buffer = Rc::get_mut(&mut bytes).expect("nothing else holds the new buffer");
@@ -175,7 +178,8 @@ fn read_free(file: &File, pointer: Option<&Pointer>) -> Result<FreeLists> {
     }
 }
 
-/// The newest meta whose root and free list are intact, the free list it points at, and both metas.
+/// Finds the newest meta whose root and free list are intact. Returns both metas, that meta, and
+/// the free list it points at.
 fn newest_intact_commit(file: &File, file_bytes: u64) -> Result<([Option<Meta>; 2], Meta, FreeLists)> {
     let header = slot_format::HEADER;
     let mut metas = [None, None];
@@ -230,8 +234,8 @@ enum Cached {
     Blob(Text),
 }
 
-/// Keeps at most `capacity` entries. When full, it drops the least recently used until three quarters
-/// remain, so the cost of finding them is paid once per quarter of `capacity` inserts.
+/// Keeps at most `capacity` entries. When full, it drops the least recently used entries until three
+/// quarters remain. So the cost of finding them is paid once per quarter of `capacity` inserts.
 struct Cache {
     capacity: usize,
     clock: u64,
@@ -258,7 +262,7 @@ impl Cache {
     }
 }
 
-/// A key whose value differs between two trees; `None` where a tree lacks the key.
+/// A key whose value differs between two trees. A value is `None` where that tree lacks the key.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Difference {
     pub key: Text,
@@ -269,20 +273,21 @@ pub struct Difference {
 pub struct SlotStore {
     file: File,
     current: Meta,
-    /// The commit of the meta in the other slot, if it is the commit before: a crash during the
-    /// next commit may fall back to either.
+    /// The commit of the meta in the other slot, if it is the commit before `current`. A crash
+    /// during the next commit may fall back to either meta.
     previous: Option<u64>,
-    /// Where the next slot not taken from `ready` goes; ahead of `current.end_bytes` during a commit.
+    /// Where the next slot goes if it is not taken from `ready`. During a commit, this is ahead of
+    /// `current.end_bytes`.
     end_bytes: u64,
     free: FreeLists,
-    /// Slot writes of the commit in progress, made in one pass before it syncs.
+    /// Slot writes of the commit in progress. They are made in one pass before the commit syncs.
     pending: Vec<(u64, Vec<u8>)>,
     cache: Cache,
-    /// The slots whose contents this store has hashed and found to match, so that reading one
-    /// again need not. A slot leaves when it is replaced or written anew.
+    /// The slots whose contents this store has hashed and found to match, so a later read need not
+    /// hash them again. A slot leaves this set when it is replaced or written anew.
     checked: HashSet<Pointer>,
-    /// Why a commit failed. After one, the free list and `end_bytes` no longer match the file, so
-    /// every later commit is refused until the file is reopened.
+    /// Why a commit failed. After a failure, the free list and `end_bytes` no longer match the
+    /// file. So every later commit is refused until the file is reopened.
     failure: Option<String>,
 }
 
@@ -293,7 +298,7 @@ impl SlotStore {
         SlotStore::open_file(File::open(path)?)
     }
 
-    /// Opens the store in `file`; an empty file becomes an empty store.
+    /// Opens the store in `file`. An empty file becomes an empty store.
     pub fn open_file(file: File) -> Result<SlotStore> {
         if file.len_bytes()? == 0 {
             let empty = Meta {
@@ -306,7 +311,7 @@ impl SlotStore {
             first.extend(slot_format::encode_meta(&empty)?);
             file.write_all_at(&first, META_PAGES_BYTES[0])?;
             file.write_all_at(slot_format::HEADER, META_PAGES_BYTES[1])?;
-            // The rest of both pages, including the second meta, reads as zeros, which means no meta.
+            // The rest of both pages reads as zeros, including the second meta. Zeros mean no meta.
             file.set_len(HEAP_START_BYTES)?;
         }
         let file_bytes = file.len_bytes()?;
@@ -317,8 +322,8 @@ impl SlotStore {
             .flatten()
             .find(|meta| meta.seq + 1 == current.seq && read_free(&file, meta.free.as_ref()).is_ok())
             .map(|meta| meta.seq);
-        // Drop slots a crash left past the end. The sync below then makes the rest power-safe,
-        // the last commit included.
+        // Drop slots that a crash left past the end. The sync below then makes the rest
+        // power-safe, including the last commit.
         if file_bytes > current.end_bytes {
             file.set_len(current.end_bytes)?;
         }
@@ -354,8 +359,8 @@ impl SlotStore {
         }
     }
 
-    /// Takes up a transaction where `suspend` left it. Refused if the store has committed since:
-    /// the transaction's tree is built on slots that commit may have reused.
+    /// Continues a transaction where `suspend` left it. It fails if the store has committed since,
+    /// because that commit may have reused slots that the transaction's tree is built on.
     pub fn resume(&mut self, suspended: Suspended) -> Result<Transaction<'_>> {
         if suspended.base_seq != self.current.seq {
             return Err(Error::Invalid(
@@ -371,8 +376,8 @@ impl SlotStore {
         })
     }
 
-    /// Every key whose value differs between this store's tree (`before`) and `other`'s (`after`), in
-    /// key order. Subtrees the two stores share are skipped unread.
+    /// Every key whose value differs between this store's tree (`before`) and `other`'s tree
+    /// (`after`), in key order. It skips subtrees that the two stores share without reading them.
     pub fn diff_to(&mut self, other: &mut SlotStore) -> Result<Vec<Difference>> {
         let (before, after) = (self.current.root, other.current.root);
         let differences = mst::diff(
@@ -399,7 +404,7 @@ impl SlotStore {
         self.file.len_bytes()
     }
 
-    /// The whole file as it stands: bytes that open as this store.
+    /// The whole file as it is now. These bytes open as this store.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         read_at(&self.file, 0, self.file.len_bytes()?)
     }
@@ -410,16 +415,16 @@ impl SlotStore {
         mst::node_pointers(&mut |pointer| self.load_node(&pointer), root)
     }
 
-    /// The node at `pointer` as another copy needs it to compare trees: see `mst::summary`.
+    /// The node at `pointer`, in the form another copy needs to compare trees. See `mst::summary`.
     pub fn summary(&mut self, pointer: &Pointer) -> Result<String> {
         Ok(mst::summary(&*self.load_node(pointer)?))
     }
 
-    /// Every key whose value differs between this store's tree (`before`) and another copy's
-    /// (`after`), whose root is `remote_root`. `fetched` holds that tree's nodes as the other copy
-    /// sent them, and `local` this tree's nodes by hash, from `node_pointers`: a node of the other
-    /// tree that is not in `fetched` must be in `local`, and is read here. The values of `after` are
-    /// only hashes.
+    /// Every key whose value differs between this store's tree (`before`) and another copy's tree
+    /// (`after`), whose root is `remote_root`. `fetched` holds the other tree's nodes as the other
+    /// copy sent them. `local` holds this tree's nodes by hash, from `node_pointers`. A node of the
+    /// other tree that is not in `fetched` must be in `local`, and is read here. The values of
+    /// `after` are only hashes.
     pub fn diff_remote(
         &mut self,
         local: &HashMap<Hash, Pointer>,
@@ -444,8 +449,9 @@ impl SlotStore {
         )
     }
 
-    /// Reads and hashes every slot the current commit reaches. Other reads check only the slots on
-    /// their path, and each only the first time, so this is what finds damage anywhere else.
+    /// Reads and hashes every slot that the current commit reaches. Other reads check only the
+    /// slots on their path, and each slot only the first time. So this is what finds damage
+    /// anywhere else.
     pub fn verify(&self) -> Result<()> {
         if let Some(free) = &self.current.free {
             read_slot(&self.file, free, "F", Check::Contents)?;
@@ -518,8 +524,8 @@ impl SlotStore {
 
     fn allocate(&mut self, slot_bytes: u64, born_seq: u64) -> Placed {
         // Try the bytes' own size, then one size up. Slots grow a little over time as the varints in
-        // their pointers lengthen; without this, the slots freed by the smaller ones they replace
-        // would sit unused.
+        // their pointers get longer. Without the second try, the slots freed by the smaller ones
+        // they replace would sit unused.
         let fit = slot_size_for(slot_bytes);
         for size_bytes in [fit, slot_size_for(fit + 1)] {
             if let Some(offset_bytes) = self.free.ready.get_mut(&size_bytes).and_then(Vec::pop) {
@@ -544,8 +550,8 @@ impl SlotStore {
         let at = self.allocate(bytes.len() as u64, seq);
         self.pending.push((at.offset_bytes, slot_format::pad(&bytes, at.size_bytes)?));
         // A slot can be reused for an object with the same hash whose children now live elsewhere.
-        // The pointer is the same but the pointers inside differ, so drop the cached entry. What
-        // the file now holds there has not been read back, so it has not been checked either.
+        // The pointer is the same, but the pointers inside differ, so drop the cached entry. The
+        // new bytes in the file there have not been read back, so they have not been checked either.
         let pointer = Pointer { hash: *content.hash(), at };
         self.cache.entries.remove(&pointer);
         self.checked.remove(&pointer);
@@ -563,7 +569,8 @@ impl SlotStore {
         Ok(Pointer { hash, at })
     }
 
-    /// Writes the pending slots, joining those that sit end to end (all the appends do) into one write.
+    /// Writes the pending slots. Slots that sit end to end, as all appends do, are joined into one
+    /// write.
     fn flush(&mut self) -> Result<()> {
         let mut writes = std::mem::take(&mut self.pending);
         writes.sort_by_key(|(offset_bytes, _)| *offset_bytes);
@@ -585,7 +592,8 @@ impl SlotStore {
         Ok(())
     }
 
-    /// The slots of `old_root`'s tree that the new tree does not point at: those the commit replaced.
+    /// The slots of `old_root`'s tree that the new tree does not point at. These are the slots the
+    /// commit replaced.
     fn replaced_slots(&mut self, old_root: Option<Pointer>, reused: &HashSet<Pointer>) -> Result<Vec<Placed>> {
         let mut slots = Vec::new();
         let mut stack: Vec<Pointer> = old_root.into_iter().collect();
@@ -595,7 +603,7 @@ impl SlotStore {
             }
             slots.push(pointer.at);
             let node = self.load_node(&pointer)?;
-            // Nothing reaches a replaced slot, and what next lands in it has not been checked.
+            // Nothing reaches a replaced slot, and whatever lands in it next has not been checked.
             self.checked.remove(&pointer);
             stack.extend(node.children.iter().flatten().map(|child| match child {
                 Ref::Stored(child) => *child,
@@ -613,10 +621,11 @@ impl SlotStore {
         Ok(slots)
     }
 
-    /// Moves to `ready` what neither meta on disk can reach any more.
+    /// Moves to `ready` the slots that neither meta on disk can reach any more.
     fn release_settled(&mut self, current: u64) {
         let on_disk = [Some(current), self.previous];
-        // Born in commit `born` and replaced in commit `replaced`: in the trees of born to replaced - 1.
+        // A slot born in commit `born` and replaced in commit `replaced` is in the trees of commits
+        // `born` to `replaced - 1`.
         let reachable = |born: u64, replaced: u64| on_disk.iter().flatten().any(|commit| born <= *commit && *commit < replaced);
         let mut still_replaced = Vec::new();
         for Batch { seq, slots } in std::mem::take(&mut self.free.replaced) {
@@ -642,8 +651,9 @@ impl SlotStore {
         self.free.retired = still_retired;
     }
 
-    /// One commit: free what is settled, let `step` write its slots and change the next meta
-    /// (returning the slots it replaced), write the free list, sync, then write the meta.
+    /// Runs one commit. It frees what is settled, then lets `step` write its slots and change the
+    /// next meta. `step` returns the slots it replaced. Then it writes the free list, syncs, and
+    /// writes the meta.
     fn transition(&mut self, step: impl FnOnce(&mut SlotStore, &mut Meta) -> Result<Vec<Placed>>) -> Result<()> {
         if let Some(failure) = &self.failure {
             return Err(Error::Unusable(format!(
@@ -686,20 +696,22 @@ impl SlotStore {
     }
 }
 
-/// Reads and writes against one store; nothing reaches the file until `commit`. Borrowing the
-/// store mutably is what guarantees no other commit lands while this transaction is open.
+/// Reads and writes against one store. Nothing reaches the file until `commit`. The transaction
+/// borrows the store mutably, which guarantees that no other commit lands while it is open.
 pub struct Transaction<'s> {
     store: &'s mut SlotStore,
     root: Option<Ref>,
-    /// Nodes this transaction made, by `Ref::New` index; `None` once replaced by a later write.
+    /// Nodes this transaction made, by `Ref::New` index. A node becomes `None` once a later write
+    /// replaces it.
     nodes: Vec<Option<Rc<Node>>>,
     blobs: HashMap<Hash, Text>,
 }
 
-/// A transaction set aside with its writes, holding no borrow of its store, for a caller that
-/// cannot keep one between calls: JavaScript, in the wasm build. `SlotStore::resume` takes it up again.
+/// A transaction set aside with its writes. It holds no borrow of its store. It is for a caller
+/// that cannot keep a borrow between calls: JavaScript, in the wasm build. `SlotStore::resume`
+/// continues it.
 pub struct Suspended {
-    /// The commit the transaction was begun on.
+    /// The commit the transaction began on.
     base_seq: u64,
     root: Option<Ref>,
     nodes: Vec<Option<Rc<Node>>>,
@@ -756,7 +768,7 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// Entries with `lower <= key < upper`, in key order; a `None` bound is open.
+    /// Entries with `lower <= key < upper`, in key order. A `None` bound is open.
     pub fn range(&mut self, lower: Option<&str>, upper: Option<&str>) -> Result<Vec<(Text, Text)>> {
         let mut cursor = self.cursor(lower, upper);
         let mut entries = Vec::new();
@@ -766,8 +778,8 @@ impl Transaction<'_> {
         Ok(entries)
     }
 
-    /// A walk over the same entries as `range`, one `next` at a time, which reads only as far as it
-    /// is taken. Do not write through the transaction while a cursor is in use.
+    /// A walk over the same entries as `range`, one `next` at a time. It reads only as far as it is
+    /// taken. Do not write through the transaction while a cursor is in use.
     pub fn cursor(&self, lower: Option<&str>, upper: Option<&str>) -> mst::Cursor {
         mst::Cursor::new(self.root, lower, upper)
     }
@@ -786,7 +798,7 @@ impl Transaction<'_> {
         }
     }
 
-    /// Sets the transaction aside, writes and all, releasing the store. Dropping the result
+    /// Sets the transaction aside with all its writes, and releases the store. Dropping the result
     /// discards the transaction.
     pub fn suspend(self) -> Suspended {
         Suspended {
@@ -802,8 +814,8 @@ impl Transaction<'_> {
         let Transaction { store, root, nodes, blobs } = self;
         let mut hashes = vec![None; nodes.len()];
         let new_root = root.map(|root| hash_tree(&nodes, &mut hashes, root));
-        // Equal hashes mean equal trees, so there is nothing to write, even if this transaction built
-        // new copies of nodes.
+        // Equal hashes mean equal trees, so there is nothing to write. This holds even if this
+        // transaction built new copies of nodes.
         if new_root == store.current.root.map(|root| root.hash) {
             return Ok(());
         }
@@ -819,7 +831,7 @@ impl Transaction<'_> {
     }
 }
 
-/// The hash of the tree at `node`, hashing each new node once, children first.
+/// The hash of the tree at `node`. It hashes each new node once, children first.
 fn hash_tree(nodes: &[Option<Rc<Node>>], hashes: &mut Vec<Option<Hash>>, node: Ref) -> Hash {
     let index = match node {
         Ref::Stored(pointer) => return pointer.hash,
@@ -890,7 +902,7 @@ fn write_tree(
         children,
     };
     let pointer = store.write_slot(seq, Content::Node(hash, &stored))?;
-    // The next transaction starts by reading this path; without this it would read each node back
+    // The next transaction starts by reading this path. Without this, it would read each node back
     // from the file and hash it again.
     store.cache.insert(pointer, Cached::Node(Rc::new(stored)));
     Ok(pointer)

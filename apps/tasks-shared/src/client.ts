@@ -6,7 +6,7 @@ import { databases, type Home } from "./db";
 import { personKey } from "./identity";
 
 export const key = personKey();
-// Awaited here because the client's openers must be synchronous.
+// Awaited here, because the client's openers must be synchronous.
 export const person = await personOf(key);
 
 export type HomeDb = Handle<typeof Home>;
@@ -21,7 +21,7 @@ function syncAt(path: string): OpenOptions["sync"] {
 
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
-  // Files are named by person, so each person who uses this browser has a set of their own.
+  // Files are named by person, so each person who uses this browser has their own set.
   open: {
     home: () => ({ file: `${person}-home`, sync: syncAt("/api/home") }),
     project: (id: string) => ({
@@ -41,8 +41,8 @@ export function useProjects(home: HomeDb | undefined) {
   const left = ids(false);
   const dbs = useDatabases("project", joined);
 
-  // Every left project, each time: one left while this device was off goes too, and removing one
-  // that's already gone does nothing.
+  // Remove every left project, each time. This also catches a project left while this device was
+  // off. Removing a project that's already gone does nothing.
   useEffect(() => {
     for (const id of left) void client.remove("project", id);
   }, [left.join()]);

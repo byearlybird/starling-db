@@ -1,16 +1,16 @@
-// A sync leaves both copies with the same records, so merging changes the agents' copies too. To
-// let the page merge again in another order, the worker keeps the bytes of all five as they were
-// when the agents finished, and each round of merging starts from those.
+// A sync leaves both copies with the same records, so merging changes the agents' copies too. The
+// page can merge again in another order. To allow that, the worker keeps the bytes of all five
+// databases as they were when the agents finished. Each round of merging starts from those bytes.
 import { openInMemory, type SharedDb, type Stamp } from "@starlingdb/core";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-demo-script";
 
 export type DemoRequest =
   | { kind: "start" }
   | { kind: "write"; agent: number; step: number }
-  /** Puts all five back as they were when the agents finished. */
+  /** Puts all five databases back as they were when the agents finished. */
   | { kind: "beginMerging" }
   | { kind: "merge"; agent: number }
-  /** Syncs the main database with every copy once more, so that all five hold the same records. */
+  /** Syncs the main database with every copy once more, so that all five databases hold the same records. */
   | { kind: "settle" };
 
 export type ContactRow = { id: string } & (
@@ -127,7 +127,8 @@ async function handle(request: DemoRequest): Promise<DemoState> {
   };
 }
 
-// One request at a time, so each reply shows the five databases as that request left them.
+// The worker handles one request at a time, so each reply shows the five databases as that
+// request left them.
 let last: Promise<void> = Promise.resolve();
 onmessage = (event: MessageEvent<{ id: number; request: DemoRequest }>) => {
   const { id, request } = event.data;

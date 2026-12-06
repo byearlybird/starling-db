@@ -1,6 +1,6 @@
 /*
- * Values are the tokens.json of Starling Mono (https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg):
- * change them there first.
+ * These values come from the tokens.json of Starling Mono
+ * (https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg). Change them there first.
  */
 @font-face {
   font-family: "Geist";
@@ -21,7 +21,7 @@
   font-display: swap;
 }
 
-/* Starlight's `:root` is its dark theme. */
+/* Starlight uses `:root` for its dark theme. */
 :root {
   --paper: #0a0a0a;
   --paper-sunk: #121212;
@@ -71,7 +71,7 @@
   --shadow-hard: 4px 4px 0 0 #0a0a0a;
 }
 
-/* Both selectors, because Starlight sets some of these again for its light theme. */
+/* Both selectors are needed, because Starlight sets some of these again for its light theme. */
 :root,
 :root[data-theme="light"] {
   --sl-font: var(--font-sans);
@@ -86,7 +86,7 @@
   --sl-color-gray-6: var(--paper-sunk);
   --sl-color-gray-7: var(--paper-sunk);
   --sl-color-black: var(--paper);
-  /* No accent hue: what Starlight would colour is ink, and selected things invert. */
+  /* No accent hue. Where Starlight would add colour, we use ink, and selected items invert. */
   --sl-color-accent-low: var(--paper-sunk);
   --sl-color-accent: var(--ink);
   --sl-color-accent-high: var(--ink);
@@ -108,9 +108,9 @@
 }
 
 /*
- * Square, with borders and not shadows. The system has two radii, none and full, so every corner
- * on the site is square but the few named here. !important, because Starlight, its code blocks
- * and its search each round their own corners.
+ * Square corners, with borders instead of shadows. The design system has two radii: none and
+ * full. So every corner on the site is square, except the few named here. This uses !important,
+ * because Starlight, its code blocks and its search each round their own corners.
  */
 *,
 *::before,
@@ -128,7 +128,7 @@
   box-shadow: none;
 }
 
-/* The landing page has the sidebar only to have its menu on a phone (see routeData.js). */
+/* The landing page has a sidebar only so that it has a menu on a phone (see routeData.js). */
 :root[data-has-hero][data-has-sidebar] {
   --sl-content-width: 67.5rem;
 }
@@ -141,7 +141,7 @@
   }
 }
 
-/* Geist Pixel is the display face, never below 20px: titles and section titles only. */
+/* Geist Pixel is the display font. Use it only for titles and section titles, never below 20px. */
 .site-title,
 h1,
 .sl-markdown-content h2 {
@@ -149,7 +149,7 @@ h1,
   font-weight: 400;
   letter-spacing: 0;
 }
-/* 16px tall puts each unit of the mark's 12×8 grid on exactly 2px; Starlight would fill the nav's height. */
+/* At 16px tall, each unit of the mark's 12×8 grid is exactly 2px. Without this, Starlight would make the mark as tall as the nav. */
 .site-title img {
   height: 16px;
   width: auto;
@@ -163,7 +163,7 @@ h1,
   color: var(--ink-muted);
 }
 
-/* The system's components that the site uses, as its bundle.css has them. */
+/* The design system's components that the site uses, copied from its bundle.css. */
 :where(.st-btn, .st-input, .st-check input):focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-width);
@@ -306,13 +306,59 @@ h1,
 }
 
 /*
- * Safari on a phone zooms the page into a field whose text is under 16px. This is last and
- * !important because it holds for every field, whichever component set its size.
+ * Safari on a phone zooms in on a field whose text is smaller than 16px. This rule comes last and
+ * uses !important, because it applies to every field, whatever component set its size.
  */
 @media (pointer: coarse) {
   input,
   select,
   textarea {
     font-size: 16px !important;
+  }
+}
+
+/* The landing page's numbers, questions and closing call to action. */
+.proof {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-6);
+  margin-block: var(--space-6);
+}
+.proof > div {
+  border-top: var(--border-width) solid var(--line-strong);
+  padding-top: var(--space-3);
+}
+.proof p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+.proof .proof-number {
+  font-family: var(--font-pixel);
+  font-size: 32px;
+  line-height: 40px;
+  color: var(--ink);
+  margin-bottom: var(--space-2);
+}
+.sl-markdown-content details {
+  border-bottom: var(--border-width) solid var(--line);
+  padding-block: var(--space-3);
+}
+.sl-markdown-content details summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.closing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-block: var(--space-6) var(--space-12);
+}
+.closing .expressive-code {
+  margin: 0;
+}
+@media (min-width: 50rem) {
+  :root[data-has-hero] .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

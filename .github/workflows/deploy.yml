@@ -1,10 +1,11 @@
 # Builds the documentation site and deploys it to Cloudflare, on every push to main.
 #
-# The site runs the real database in the page, so its build needs the npm package, which is the
+# The site runs the real database in the page. So its build needs the npm package, which is the
 # Rust crate compiled to WebAssembly.
 #
-# Needs two repository secrets: CLOUDFLARE_API_TOKEN, a token that may edit Workers, and
-# CLOUDFLARE_ACCOUNT_ID.
+# Needs two repository secrets:
+# - CLOUDFLARE_API_TOKEN: a token that may edit Workers.
+# - CLOUDFLARE_ACCOUNT_ID.
 name: Deploy the docs
 
 on:
@@ -28,8 +29,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
-      # Compiling wasm-bindgen takes minutes, so it is kept between runs. The version must be the
-      # one in Cargo.lock.
+      # Compiling wasm-bindgen takes minutes, so it is cached between runs. The version must match
+      # the one in Cargo.lock.
       - uses: actions/cache@v4
         id: wasm-bindgen
         with:
@@ -38,19 +39,18 @@ jobs:
       - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          cache: true
 
-      - run: pnpm --filter @starlingdb/core build
-      - run: pnpm --filter @starlingdb/editor build
-      - run: pnpm --filter docs check
-      - run: pnpm --filter docs build
+      - run: vp run -F @starlingdb/core build
+      - run: vp run -F @starlingdb/editor build
+      - run: vp run -F @starlingdb/worker build
+      - run: vp run -F docs check
+      - run: vp run -F docs build
 
-      - run: pnpm dlx wrangler@4 deploy
+      - run: vp dlx wrangler@4 deploy
         working-directory: apps/docs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

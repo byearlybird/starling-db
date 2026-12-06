@@ -1,12 +1,12 @@
 # Tasks, synced between your devices
 
-A to-do list that works offline and syncs between your phone and laptop through a small server.
-Every device keeps the whole list in its own database, in the browser, and syncs it with the
-server's copy whenever either changes.
+This is a to-do list that works offline. It syncs between your phone and laptop through a small
+server. Every device keeps the whole list in its own database in the browser. It syncs that
+database with the server's copy whenever either one changes.
 
 ## Run it
 
-Build the database packages once, from the repository's root (see the main README):
+First, build the database packages once, from the repository's root (see the main README):
 
 ```bash
 pnpm install
@@ -24,8 +24,8 @@ pnpm dev          # http://localhost:5173
 
 ### On your phone too
 
-Browsers only give a page its own files (OPFS) on `https://` or `localhost`, so a phone can't use
-`http://<your-laptop>:5173`. Either:
+Browsers give a page its own files (OPFS) only on `https://` or `localhost`. So a phone can't use
+`http://<your-laptop>:5173`. Instead, do one of these:
 
 - **Tunnel** the dev server to a temporary `https://` address, with no account:
   `pnpm dlx cloudflared tunnel --url http://localhost:5173`
@@ -35,28 +35,28 @@ Open the app on your laptop, tap **Add a device**, and scan the code with your p
 
 ## How it works
 
-| File               | What it does                                                                                                                                                                                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/index.ts`  | The server: one Durable Object per account, holding that account's copy of the tasks, which `answerSync` syncs with. It tells each device's open WebSocket when another device changed it.                                                                                                                    |
-| `src/db.ts`        | The tasks database, as a class: its schema, and a method for each thing the page does with it, each one transaction. Both the page and the worker import it.                                                                                                                                                  |
-| `src/db.worker.ts` | One line, `serve(databases)`: the worker the database runs in (only there can a page open its OPFS file).                                                                                                                                                                                                     |
-| `src/client.ts`    | The page's side: the client, from [`@starlingdb/worker`](../../packages/worker), which says how the database is opened (its file, and how it syncs), and the hooks made from it with [`@starlingdb/react`](../../packages/react). The library syncs after each write, and whenever the server says "changed". |
-| `src/account.ts`   | The account: a random key. A second device joins by opening a link that carries it.                                                                                                                                                                                                                           |
-| `src/main.tsx`     | Renders the app.                                                                                                                                                                                                                                                                                              |
-| `src/App.tsx`      | The page, in React: `useDatabase`, `useQuery` and `useSyncStatus`, from the shared [`@starlingdb/mono`](../../packages/mono) components.                                                                                                                                                                      |
+| File               | What it does                                                                                                                                                                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/index.ts`  | The server. It runs one Durable Object per account, which holds that account's copy of the tasks. Devices sync with that copy through `answerSync`. When one device changes the copy, the server tells every other device through its open WebSocket.                                                                               |
+| `src/db.ts`        | The tasks database, as a class. It has the schema, and one method for each thing the page does with the database. Each method is one transaction. Both the page and the worker import this file.                                                                                                                                    |
+| `src/db.worker.ts` | The worker the database runs in. It is one line, `serve(databases)`. The database must run in a worker, because only a worker can open the page's OPFS file.                                                                                                                                                                        |
+| `src/client.ts`    | The page's side. It creates the client with [`@starlingdb/worker`](../../packages/worker), which says how the database is opened: its file, and how it syncs. It also makes the hooks from the client with [`@starlingdb/react`](../../packages/react). The library syncs after each write, and whenever the server says "changed". |
+| `src/account.ts`   | The account, which is a random key. A second device joins by opening a link that carries the key.                                                                                                                                                                                                                                   |
+| `src/main.tsx`     | Renders the app.                                                                                                                                                                                                                                                                                                                    |
+| `src/App.tsx`      | The page, in React. It uses `useDatabase`, `useQuery` and `useSyncStatus`, and is built from the shared [`@starlingdb/mono`](../../packages/mono) components.                                                                                                                                                                       |
 
-- **Accounts:** an account is a random 128-bit key, sent to the server with each sync. There's no
-  sign-up or password: whoever has the key has the account, so treat the link like a password.
-  The key travels after `#` in the link, which browsers don't send to servers.
-- **Offline:** writes go to the device's database first, so the app works offline. When the
-  socket reconnects, the device syncs what it missed and what it wrote meanwhile.
-- **Two devices change the same task:** both changes are kept if they are to different fields,
-  such as its title and whether it's done. For the same field, one device's value is kept
-  (see "Syncing through a server" in the main README).
-- **Device names:** each browser names itself with a random ID, stored in `localStorage` and
-  shared by its tabs, as they share one database file.
+- **Accounts:** an account is a random 128-bit key. The device sends it to the server with each
+  sync. There's no sign-up or password. Whoever has the key has the account, so treat the link like
+  a password. The key travels after `#` in the link, and browsers don't send that part to servers.
+- **Offline:** writes go to the device's database first, so the app works offline. When the socket
+  reconnects, the device syncs the changes it missed and the changes it made in the meantime.
+- **Two devices change the same task:** if they change different fields, such as the title and
+  whether it's done, both changes are kept. If they change the same field, one device's value is
+  kept (see "Syncing through a server" in the main README).
+- **Device names:** each browser names itself with a random ID. The ID is stored in `localStorage`
+  and shared by the browser's tabs, because the tabs share one database file.
 
 ## Next
 
-[`tasks-encrypted`](../tasks-encrypted) is the same app, with the tasks encrypted so that the server
+[`tasks-encrypted`](../tasks-encrypted) is the same app, with the tasks encrypted so the server
 can't read them.

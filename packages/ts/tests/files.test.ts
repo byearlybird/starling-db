@@ -30,7 +30,7 @@ test("a database lives in a file in memory, and another starts from a copy of it
   db.verify();
   expect(db.sizeBytes()).toBe(db.toBytes().length);
 
-  // As plain bytes and as a Node `Buffer`, whose `slice` shares its memory: neither is written to.
+  // Try plain bytes and a Node `Buffer`, whose `slice` shares its memory. Neither may be written to.
   for (const bytes of [db.toBytes(), Buffer.from(db.toBytes())]) {
     const before = Uint8Array.from(bytes);
     const copy = new Db<Schema>(memoryFile(bytes), "phone");
@@ -63,7 +63,7 @@ test("a database lives in a file on disk, which one Db has at a time", () => {
   const root = db.root();
   expect(() => diskFile(path)).toThrow(`is open in process ${process.pid}`);
   db.close();
-  // Nothing is left beside the file: no lock, and none of what a lock is made from.
+  // Nothing is left beside the file: no lock, and no draft or break file used to make one.
   expect(readdirSync(dirname(path))).toEqual(["user.starling"]);
 
   const again = new Db<Schema>(diskFile(path), "server");
@@ -105,7 +105,7 @@ test("a lock is kept while its process runs, and taken over once it is gone", ()
   expect(() => diskFile(path)).toThrow(`is open in process ${process.ppid}`);
   expect(existsSync(path)).toBe(false);
 
-  // No such process; no process at all; another machine's; not a lock.
+  // Cases: no such process, no process at all, another machine's process, and not a lock.
   for (const leftOver of [
     () => lock(2 ** 30),
     () => lock(0),

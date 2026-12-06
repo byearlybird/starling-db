@@ -87,7 +87,7 @@ test("two devices that change different fields of one record while apart keep bo
       done: { counter: 2, device: "phone" },
     });
   }
-  // A sync that follows finds nothing to do: the same record seals to the same bytes on each device.
+  // The next sync finds nothing to do, because the same record seals to the same bytes on each device.
   expect(await phone.sync(exchange)).toEqual({ changed: [], same: true });
   for (const secretText of ["oat milk", "todos", "title", "done"]) {
     expect(serverHolds(server, secretText)).toBe(false);
@@ -111,7 +111,7 @@ test("a write that committed but was not sealed is sealed when the pair is opene
   const mirror = await openInMemory("laptop");
   const laptop = await sealed(app, mirror, secret);
   await laptop.insert("todos", "a", { title: "Sealed", done: false });
-  await app.insert("todos", "b", { title: "Written behind its back", done: false }); // as if a tab closed before sealing
+  await app.insert("todos", "b", { title: "Written behind its back", done: false }); // As if a tab closed before sealing.
 
   const reopened = await sealed(app, mirror, secret);
   await reopened.sync(exchange);
@@ -129,7 +129,7 @@ test("a record written on the mirror but not yet opened is opened when the pair 
 
   const app = await openInMemory<Schema>("phone");
   const mirror = await openInMemory("phone");
-  await mirror.sync(exchange); // synced, as if the tab closed before opening what came
+  await mirror.sync(exchange); // As if the tab closed after the sync but before opening what it brought.
   const phone = await sealed(app, mirror, secret);
   expect(await phone.get("todos", "a")).toEqual({ title: "From the laptop", done: false });
 });
@@ -148,7 +148,7 @@ test("a later version the mirror synced is opened over the app's older one when 
   await phone.update("todos", "a", { done: true });
   await phone.sync(exchange);
 
-  await mirror.sync(exchange); // as if the tab closed before opening what came
+  await mirror.sync(exchange); // As if the tab closed before opening what the sync brought.
   await sealed(app, mirror, secret);
   expect(await app.get("todos", "a")).toEqual({ title: "Draft", done: true });
 });

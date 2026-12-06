@@ -1,5 +1,5 @@
-# Checks every pull request and every push to main: formatting, lint and types, then the builds
-# and the TypeScript tests.
+# Checks every pull request and every push to main. It checks formatting, lint and types, then
+# runs the builds and the TypeScript tests.
 #
 # The packages are the Rust crate compiled to WebAssembly, so the job needs the Rust toolchain.
 name: CI
@@ -25,8 +25,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
-      # Compiling wasm-bindgen takes minutes, so it is kept between runs. The version must be the
-      # one in Cargo.lock.
+      # Compiling wasm-bindgen takes minutes, so it is cached between runs. The version must match
+      # the one in Cargo.lock.
       - uses: actions/cache@v4
         id: wasm-bindgen
         with:
@@ -40,7 +40,7 @@ jobs:
           node-version-file: .node-version
           cache: true
 
-      # The builds come first: the type checks read each package's built declarations.
+      # The builds come first, because the type checks read each package's built declarations.
       - run: vp run -r build
       - run: vp check
       - run: vp run -r check

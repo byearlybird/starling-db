@@ -42,13 +42,13 @@ export function App() {
   const home = useDatabase("home");
   const name = useQuery(home, (home) => home.name().then((name) => name ?? ""));
   const [selected, setProject] = useState<string>();
-  // Open while the app is, so each stays in step, and the list shows every change at once.
+  // Projects stay open while the app is open. So each stays in step, and the list shows every change at once.
   const projects = useProjects(home);
-  const project = selected && !projects?.left.includes(selected) ? selected : undefined; // left it: back to the list
+  const project = selected && !projects?.left.includes(selected) ? selected : undefined; // Left the project, so go back to the list.
   const [moved, setMoved] = useState<Moved>();
   const [error, setError] = useState<string>();
 
-  // Joining the project in the link, once there's a name to join as.
+  // Join the project in the link, once there's a name to join as.
   useEffect(() => {
     if (!home || !name || !invite) return;
     joinProject(home, invite).then(setProject, (error: Error) =>
@@ -100,7 +100,7 @@ function ProjectList({
 }) {
   const status = useSyncStatus();
   const ready = projects.filter((project) => project.db);
-  // Each project's name, again after a change to any of them: the client tells of every database's.
+  // Each project's name, loaded again after a change to any project. The client reports changes to every database.
   const named = useQuery(
     client,
     async () =>
@@ -153,7 +153,7 @@ function ProjectView(props: {
   const { id, home, back, moved, onMoved } = props;
   const db = props.project?.db;
   const status = useSyncStatus();
-  // "gone": a member moved the project to a new secret, and closed its relay.
+  // "gone" means a member moved the project to a new secret and closed its relay.
   const closed = useSyncStatus(db) === "gone";
   const tasks = useQuery(db, (db) => db.tasks());
   const name = useQuery(db, (db) => db.name());

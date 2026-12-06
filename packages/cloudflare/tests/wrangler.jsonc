@@ -1,5 +1,5 @@
-// The Worker tests/cloudflare.js runs. `pnpm test` bundles it with wrangler, as an app's
-// Worker is bundled, into tests/.wrangler/test.
+// The Worker that tests/cloudflare.js runs. `pnpm test` bundles it with wrangler into
+// tests/.wrangler/test, the same way an app's Worker is bundled.
 {
   "name": "starlingdb-cloudflare-test",
   "main": "worker.js",

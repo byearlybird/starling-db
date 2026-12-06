@@ -1,22 +1,28 @@
-// End-to-end encrypted sync. The README's "Syncing end-to-end encrypted" says what the server
-// can and cannot see. The mirror is the database that syncs: a tree's hashes cover what it holds,
-// so the copy a server compares with must hold exactly what the server does.
+// End-to-end encrypted sync. The README's "Syncing end-to-end encrypted" section says what the
+// server can and cannot see.
+// The mirror is the database that syncs. A tree's hashes cover what the tree holds, so the copy
+// that a server compares with must hold exactly what the server holds.
 //
-// In the mirror every record is in one collection, `sealed`, under an ID that is a keyed hash of
-// its collection and ID. A live record holds each of its fields under a keyed hash of the field's
-// name, with the field's own stamp, so the mirror merges field by field exactly as the app's
-// database does. A field's value is AES-GCM of its name and JSON, bound to the mirror ID, the
-// hashed name and the stamp. One more field, `record`, seals the record's collection and ID. A
-// deleted record is `deleted` there too, as a merge must see it to let it win.
+// In the mirror, every record is in one collection, `sealed`. Its ID is a keyed hash of the app
+// record's collection and ID.
+// A live record holds each of its fields under a keyed hash of the field's name, with the field's
+// own stamp. So the mirror merges field by field, exactly as the app's database does.
+// A field's value is the AES-GCM encryption of the field's name and JSON. The encryption is bound
+// to the mirror ID, the hashed name and the stamp.
+// One more field, `record`, seals the record's collection and ID.
+// A deleted record is also `deleted` in the mirror, because a merge must see the deletion to let
+// it win.
 //
-// A field seals to the same bytes on every device, every time: its nonce is a keyed hash of what
-// is sealed. Two copies of the mirror hold the same records only if they hold the same bytes, and
-// a write seals its whole record again, the fields it left alone included. The server can tell
-// that two fields are the same field of one record, but not of two.
+// A field seals to the same bytes on every device, every time, because its nonce is a keyed hash
+// of what is sealed. This matters because two copies of the mirror hold the same records only if
+// they hold the same bytes. For the same reason, a write seals its whole record again, including
+// the fields it did not change.
+// The server can tell that two fields are the same field of one record. It cannot tell that two
+// fields of different records are the same field.
 //
-// Writes through the returned database are sealed into the mirror once they commit. One that
-// commits but is not sealed, as when a tab closes between the two, is sealed the next time the
-// pair is opened, when `sealed` compares every record of the two.
+// Writes through the returned database are sealed into the mirror once they commit. A write can
+// commit without being sealed, for example when a tab closes between the two steps. Such a write
+// is sealed the next time the pair is opened, when `sealed` compares every record of the two.
 import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index";
 import { recordFields, recordText } from "./starlingdb.js";
 import type { Change, Changed, Collections, RecordField, Tx, Untyped } from "./starlingdb.js";
@@ -27,7 +33,7 @@ const DELETED = "deleted";
 const NAME = "record";
 const NAME_STAMP = "0.sealed";
 
-/** `SharedDb`, with `sync` syncing the sealed mirror. The steps of a sync are left out, as they would skip the sealing. */
+/** `SharedDb`, with `sync` syncing the sealed mirror. The separate sync steps are left out, because they would skip the sealing. */
 export type SealedDb<Schema extends Collections<Schema> = Untyped> = Omit<
   SharedDb<Schema>,
   "answerSync" | "askSync" | "finishSync"
@@ -36,15 +42,16 @@ export type SealedDb<Schema extends Collections<Schema> = Untyped> = Omit<
   sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
 };
 
-/** A new secret for `sealed`: 32 random bytes, to share between a user's devices and keep from the server. */
+/** Makes a new secret for `sealed`: 32 random bytes. Share it between a user's devices, and keep it from the server. */
 export function generateSecret(): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(32));
 }
 
 /**
- * `app` with its records synced sealed, through `mirror`. Both are this device's, opened with the
- * same device name; `secret` is the same on all of the user's devices. Resolves once every record
- * of the two agrees.
+ * Wraps `app` so that its records sync sealed, through `mirror`.
+ * Both databases belong to this device and must be opened with the same device name.
+ * `secret` must be the same on all of the user's devices.
+ * Resolves once every record agrees between the two databases.
  */
 export async function sealed<Schema extends Collections<Schema> = Untyped>(
   app: SharedDb<Schema>,
@@ -53,7 +60,7 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
 ): Promise<SealedDb<Schema>> {
   if (secret.length !== 32) throw new Error("a secret is 32 bytes: see generateSecret");
   const keys = await deriveKeys(secret);
-  /** Each mirror ID this device has worked out, to the record it stands for: a deletion names no record. */
+  /** Maps each mirror ID this device has worked out to the record it stands for. Needed because a deletion names no record. */
   const names = new Map<string, { collection: string; id: string }>();
 
   const hashed = async (name: string) =>
@@ -116,7 +123,7 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     return { collection: SEALED, id: hid, record: recordText(sealedFields) };
   }
 
-  /** The app's record a mirror record stands for; `undefined` for a deletion of one this device has never held. */
+  /** Returns the app record that a mirror record stands for. `undefined` for a deletion of a record this device has never held. */
   async function unseal({ id: hid, record }: Change): Promise<Change | undefined> {
     const sealedFields = recordFields(record);
     if (!sealedFields) {
@@ -163,8 +170,8 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
       if (record) opened.push(record);
       else unknown.push(change.id);
     }
-    // A deletion names only its mirror ID. If the app holds that record, it is found by working
-    // out the mirror ID of every record there; if not, there is nothing for it to delete.
+    // A deletion names only its mirror ID. If the app holds that record, we find it by working out
+    // the mirror ID of every app record. If the app does not hold it, there is nothing to delete.
     if (unknown.length) {
       for (const { collection, id } of await app.changes()) await mirrorId(collection, id);
       for (const hid of unknown) {
@@ -175,8 +182,9 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     return opened.length ? app.merge(opened) : [];
   }
 
-  // Brings the two into agreement. Where a record's stamps differ, each gives its version to the
-  // other and both merges keep the later fields, so the rule for which wins lives only in the merge.
+  // Brings the two databases into agreement. Where a record's stamps differ, each database gives
+  // its version to the other, and both merges keep the later fields. This way the rule for which
+  // version wins lives only in the merge.
   const inMirror = new Map(
     (await mirror.changes()).filter((c) => c.collection === SEALED).map((c) => [c.id, c]),
   );
@@ -256,10 +264,12 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
 }
 
 /**
- * The stamps a record's fields hold, in order, whichever field holds each; `deleted` for a deleted
- * record. A write stamps the fields it sets with a stamp no other write has, so two versions of a
- * record with the same stamps are the same version. It leaves out the field a mirror record adds,
- * so a record and its mirror record compare equal when they agree.
+ * Lists the stamps of a record's fields, sorted, regardless of which field holds each stamp.
+ * Returns `deleted` for a deleted record.
+ * A write stamps the fields it sets with a stamp that no other write has. So two versions of a
+ * record with the same stamps are the same version.
+ * The field that a mirror record adds is left out, so a record and its mirror record compare equal
+ * when they agree.
  */
 function stampsOf(record: string): string {
   const fields = recordFields(record);

@@ -3,7 +3,7 @@
 <title>starlingdb between tabs</title>
 <!--
   Tests that workers sharing one database (src/index.ts) pass its file between them. Two workers of
-  one page stand in for two tabs: Web Locks, BroadcastChannel and OPFS treat them the same.
+  one page stand in for two tabs, because Web Locks, BroadcastChannel and OPFS treat them the same.
 
     pnpm --filter @starlingdb/core build
     python3 -m http.server 8765        (in the repository root)
@@ -16,7 +16,7 @@
   const log = (line) => (document.querySelector("#log").textContent += `${line}\n`);
   const fileName = "tabs-test.starling";
 
-  /** A worker, and `ask`, which sends it one action and resolves with what came of it. */
+  /** Starts a worker. Returns it with `ask`, which sends the worker one action and resolves with the result. */
   function tab() {
     const worker = new Worker("./tabs-worker.js", { type: "module" });
     const pending = new Map();
@@ -55,7 +55,7 @@
     await first.ask("insert", { id: "c", values: { count: 0 } });
     check("one tab reads what the other wrote", await second.ask("get", { id: "c" }), { count: 0 });
 
-    // Both at once, each asking for the file while the other has it.
+    // Run both at once, so each asks for the file while the other has it.
     const rounds = 100;
     const adds = [];
     for (let i = 0; i < rounds; i++)
@@ -80,7 +80,7 @@
     await third.ask("addOne", { id: "c" });
     check("a third tab joins", await second.ask("get", { id: "c" }), { count: 2 * rounds + 1 });
 
-    // `first` has the file open when it is terminated, as a tab that is closed does.
+    // `first` has the file open when it is terminated, just as a tab that is closed would.
     await first.ask("addOne", { id: "c" });
     first.worker.terminate();
     check("a tab that goes away frees the file", await second.ask("get", { id: "c" }), {

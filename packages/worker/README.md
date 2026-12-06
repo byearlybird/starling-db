@@ -1,16 +1,17 @@
 # @starlingdb/worker
 
-[StarlingDB](../ts) in a web worker, without writing the worker.
+This package runs [StarlingDB](../ts) in a web worker, so you don't have to write the worker
+yourself.
 
-A browser only gives out the synchronous file handles StarlingDB stores its files through in a
-dedicated worker, so every app needs one, and code to call it from the page. This package is that
-code:
+StarlingDB stores its files through synchronous file handles. Browsers give out those handles only
+in a dedicated worker. So every app needs a worker, plus code to call it from the page. This package
+is that code:
 
-- you write each kind of database once, as a class;
-- the worker serves the classes;
-- the page calls their methods, typed.
+- You write each kind of database once, as a class.
+- The worker serves the classes.
+- The page calls their methods, with types.
 
-It can also sync each database with a server and keep it in step.
+It can also sync each database with a server and keep the two in step.
 
 ## Three files
 
@@ -49,7 +50,7 @@ import { databases } from "./db";
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
   open: {
-    tasks: () => ({ file: "tasks" }), // how each database is opened, said once
+    tasks: () => ({ file: "tasks" }), // how each database is opened, stated once
   },
 });
 const db = client.open("tasks");
@@ -59,33 +60,38 @@ const all = await db.all(); // Found<Task>[]
 db.onChange(() => render()); // after a write here or in another tab, or a sync
 ```
 
-`new Worker(new URL(..., import.meta.url))` is the form bundlers (Vite, webpack, Parcel) find a
-worker by, so it stays in your code. Nothing starts until a database is opened, so the client can
-be made as its module loads, and imported wherever it's used.
+Bundlers (Vite, webpack, Parcel) find a worker by the form
+`new Worker(new URL(..., import.meta.url))`, so that line stays in your code. Nothing starts until
+you open a database. So you can create the client when its module loads, and import it wherever you
+use it.
 
 ## Methods
 
-- **The schema is the type argument:** `Database<{ tasks: Task }>`. `this.tx` is typed from it.
+- **The schema is the type argument:** `Database<{ tasks: Task }>`. `this.tx` gets its types from
+  it.
 - **Each method is one transaction.**
-  - What it writes commits together, or not at all if it throws.
+  - Everything it writes commits together. If it throws, nothing commits.
   - No other tab's write comes between its reads and its writes.
-  - One that only reads tells no one. One that wrote is synced, and other tabs hear of it.
+  - A method that only reads notifies no one. A method that wrote is synced, and other tabs are told.
 - **Methods run in the worker.**
-  - They can't use the page's variables, and they must not be async: the library refuses one that is.
-  - What they take and return is copied across, so it must be plain data.
-  - `this.tx` is the transaction of the call being run. It's `protected`, so the page can't reach it.
+  - They can't use the page's variables.
+  - They must not be async. The library refuses an async method.
+  - Their arguments and return values are copied between page and worker, so they must be plain
+    data.
+  - `this.tx` is the transaction of the current call. It's `protected`, so the page can't reach it.
   - Each call gets a new instance of the class, so a field keeps nothing from one call to the next.
-- **Write them as methods** (`add() {}`), not arrow-function fields (`add = () => {}`): the library
+- **Write them as methods** (`add() {}`), not arrow-function fields (`add = () => {}`). The library
   finds them on the class.
-- **A few names are the handle's own:** `status`, `onChange`, `onStatus`, `sync`, `close` and
-  `destroy`. A class that uses one is refused when it's opened.
-- **On the page,** each method returns a promise: `add(title: string)` is called as `await db.add("…")`.
-  `Handle<typeof Tasks>` is the type of what `open` returns.
+- **Some names are reserved for the handle:** `status`, `onChange`, `onStatus`, `sync`, `close` and
+  `destroy`. If a class uses one, opening it fails.
+- **On the page,** each method returns a promise. You call `add(title: string)` as
+  `await db.add("…")`. `Handle<typeof Tasks>` is the type of what `open` returns.
 
 ## Opening a database
 
-`open` in `createClient` has an opener for each database: a function that gives its options.
-Everything names a database by its opener's argument, if it takes one:
+The `open` option of `createClient` has an opener for each database. An opener is a function that
+returns the database's options. If the opener takes an argument, you name the database by the
+opener's name plus that argument everywhere:
 
 ```ts
 open: {
@@ -98,29 +104,30 @@ client.open("project", id);
 client.remove("project", id);
 ```
 
-An opener takes one argument at most: several values go in an object. Its options:
+An opener takes at most one argument. To pass several values, put them in an object. The options
+are:
 
-| Option         |                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `file`         | The file's name in this origin's OPFS, without an extension.                                                                        |
-| `secret`       | 32 bytes. Seals every record before it syncs, as `sealed` does. It keeps a second file, `<file>.sealed`.                            |
-| `sync.url`     | Each request of a sync is POSTed here; the server answers with `answerSync`.                                                        |
-| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when it opens and on every message, and reconnects when it drops. |
-| `sync.headers` | Sent with every sync request, e.g. `Authorization`.                                                                                 |
+| Option         |                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`         | The file's name in this origin's OPFS, without an extension.                                                                                |
+| `secret`       | 32 bytes. Seals (encrypts) every record before it syncs, as `sealed` does. Keeps a second file, `<file>.sealed`.                            |
+| `sync.url`     | Each request of a sync is POSTed here. The server answers with `answerSync`.                                                                |
+| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops. |
+| `sync.headers` | Sent with every sync request, for example `Authorization`.                                                                                  |
 
-On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`: it
-answers `url`, and is the socket at `live`.
+On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`. It
+answers at `url`, and it is the socket at `live`.
 
-- **`client.open`** returns the database at once. Its calls wait until it's open. Opening a file
-  that's open already gives the same handle, which closes when each `open` of it has closed.
-- **An opener is synchronous.** A file name or key that takes work to find, such as one derived
-  from a secret, is worked out before the client is made, as with a top-level `await`.
-- **`client.remove`** deletes a database's files from this browser, sealed or not, and closes it
-  first if it's open in this tab.
-- **`client.file`** gives the name of the file a database is kept in.
+- **`client.open`** returns the database at once. Its calls wait until it's open. If the file is
+  already open, you get the same handle. It closes once every `open` of it has closed.
+- **An opener is synchronous.** Some file names or keys take work to find, such as one derived from
+  a secret. Work those out before you create the client, for example with a top-level `await`.
+- **`client.remove`** deletes a database's files from this browser, sealed or not. If the database
+  is open in this tab, it closes it first.
+- **`client.file`** gives the name of the file that holds a database.
 
-`device` (an option of `createClient`) names this browser in the records it writes. By default it's a
-random ID kept in `localStorage`.
+`device` (an option of `createClient`) names this browser in the records it writes. By default it's
+a random ID kept in `localStorage`.
 
 ## Status
 
@@ -128,23 +135,28 @@ random ID kept in `localStorage`.
   - `syncing`
   - `synced`
   - `offline`: it couldn't reach the server, and will try again
-  - `gone`: the server answered 410, or closed the socket with 4410. It no longer has the database, so syncing stops.
-- `client.status` is the worst status across all your open databases, for one badge in the app.
-- `db.sync()` syncs now. It resolves once the database is in step, and rejects if it can't be.
+  - `gone`: the server answered 410, or closed the socket with 4410. The server no longer has the
+    database, so syncing stops.
+- `client.status` is the worst status across all your open databases, for a single badge in the
+  app.
+- `db.sync()` syncs now. It resolves once the database is in step, and rejects if it can't get there.
 
-## What's left to the app
+## What your app must handle
 
-- When a database opens, closes or is deleted: `client.remove` deletes one, and `db.destroy()` one
-  you have open.
+- When a database opens, closes or is deleted. `client.remove` deletes any database, and
+  `db.destroy()` deletes one you have open.
 - Calls to its own server that aren't syncs, such as invites.
-- A read-then-write that spans two databases: read from one, and pass the result to a method of the other.
+- A read-then-write that spans two databases. Read from one, and pass the result to a method of the
+  other.
 
-The four apps in [`apps/`](../../apps) use it, from one database to many, sealed and shared.
+The four apps in [`apps/`](../../apps) use this package. They range from one database to many,
+sealed and shared.
 
 ## Testing an app
 
-`createClientInMemory` (from `@starlingdb/worker/memory`) is `createClient` without a worker: it runs
-the worker's half in the same process, on databases in memory. It needs no worker and no OPFS, so it works in Bun, Node or a test runner's DOM:
+`createClientInMemory` (from `@starlingdb/worker/memory`) is `createClient` without a worker. It runs
+the worker's half in the same process, on databases in memory. It needs no worker and no OPFS, so it
+works in Bun, Node or a test runner's DOM:
 
 ```ts
 import { createClientInMemory } from "@starlingdb/worker/memory";
@@ -163,5 +175,5 @@ await db.add("Buy milk");
 pnpm --filter @starlingdb/worker test
 ```
 
-The tests run the page's and the worker's halves in one process, joined by a `MessageChannel`, on
-databases in memory.
+The tests run the page's half and the worker's half in one process, joined by a `MessageChannel`,
+on databases in memory.

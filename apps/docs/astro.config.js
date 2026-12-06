@@ -12,25 +12,22 @@ export default defineConfig({
       },
       customCss: ["./src/styles/starling-mono.css"],
       routeMiddleware: "./src/routeData.js",
+      components: { Hero: "./src/components/Hero.astro" },
       sidebar: [
-        { label: "TypeScript", items: ["typescript/quickstart", "typescript/records"] },
+        { label: "Start", items: ["typescript/quickstart", "typescript/records"] },
         {
-          label: "Rust",
-          items: [
-            "rust/quickstart",
-            "rust/records",
-            { label: "API on docs.rs", link: "https://docs.rs/starlingdb" },
-          ],
+          label: "Guides",
+          items: ["guides/web", "guides/tauri", "guides/server", "guides/encryption", "agents"],
         },
-        { label: "How it works", items: ["merging", "files"] },
-        { label: "Guides", items: ["agents"] },
+        { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
         { label: "Tools", items: ["editor"] },
       ],
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starlingdb" },
       ],
       expressiveCode: {
-        // The two themes with next to no colour, as the design system has one hue and saves it for errors.
+        // The two themes with almost no colour. The design system has one hue, and keeps it for
+        // errors.
         themes: ["min-dark", "min-light"],
         styleOverrides: {
           borderRadius: "0",
@@ -41,10 +38,10 @@ export default defineConfig({
     }),
   ],
   vite: {
-    // The landing page's demo runs StarlingDB in a module worker, which loads its wasm by URL.
+    // The landing page's demo runs StarlingDB in a module worker. The worker loads its wasm by URL.
     worker: { format: "es" },
-    // Starlight's tabs use satteri, whose native part cannot be found once it is bundled into a
-    // page. Left out of the bundle, it must be a dependency of this app to be found at all.
+    // Starlight's tabs use satteri. Its native part cannot be found once it is bundled into a page.
+    // So it is left out of the bundle, and this app must list it as a dependency to find it.
     environments: { prerender: { resolve: { external: ["satteri"] } } },
   },
 });

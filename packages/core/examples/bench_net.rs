@@ -1,9 +1,9 @@
-// What a sync takes over a network, as JSON on stdout, one line a case and link:
+// Measures what a sync takes over a network. Prints JSON on stdout, one line per case and link:
 //   cargo run --release --example bench_net <records> <changed> <dir>
 //
 // The server's copy sits behind a TCP socket on this machine, and every request and answer
-// crosses it as JSON text. Each link then adds what a real one would: half its round trip time
-// each way, and the time its speed needs to carry the bytes. Nothing is compressed.
+// crosses it as JSON text. Each link then adds the delays a real link would: half its round trip
+// time each way, and the time its speed needs to carry the bytes. Nothing is compressed.
 // Each case runs five times with fresh changes, and the line gives the middle time.
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -48,8 +48,8 @@ fn read_message(stream: &mut TcpStream) -> std::io::Result<String> {
     Ok(String::from_utf8(text).expect("a message is text"))
 }
 
-/// Answers sync requests from the socket until the other end closes it. A message that is a
-/// list of ids and a title is the benchmark changing those records on the server.
+/// Answers sync requests from the socket until the other end closes it. A message that is a list of
+/// IDs and a title is the benchmark's way to change those records on the server.
 fn serve(listener: TcpListener, path: String) {
     let mut server = Db::open(path, "server").expect("the server's file");
     let (mut stream, _) = listener.accept().expect("a connection");
@@ -181,7 +181,8 @@ fn main() -> Result<()> {
                 }
                 tx.commit()?;
                 costs.push(sync_over(&mut device, &mut stream, link)?);
-                // The device's own changes move the server's root, so only a sync that sends none can check it here.
+                // The device's own changes move the server's root. So only a sync that sends no changes can
+                // check the root here.
                 if on_device == 0 {
                     let root = json!({ "root": device.root().map(|root| root.to_vec()) }).to_string();
                     assert_eq!(root, server_root);

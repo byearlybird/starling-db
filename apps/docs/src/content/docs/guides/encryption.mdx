@@ -1,0 +1,61 @@
+---
+title: End-to-end encryption
+description: Optionally sync through a server that holds only encrypted values and cannot read your users' records.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../snippet";
+import source from "../../../../snippets/encryption.ts?raw";
+
+Add end-to-end encryption when whoever runs the server must not be able to read your users'
+records. It is optional, and sync works the same without it.
+
+With `sealed`, the server holds each field's value encrypted with AES-GCM. The server needs no key.
+It is the [same server](/guides/server/) as without encryption. This works because a merge compares
+only the stamp of each field, never its value. (A stamp is a note stored with each field. It holds
+a counter and the device name of the copy that last wrote the field.) So encrypted records still
+merge field by field.
+
+## Seal a database
+
+Open two databases on the device. Pass both to `sealed`, with a secret:
+
+- **The app's database** holds the records in plain text. Your queries read it.
+- **The mirror** holds the same records sealed. It is the copy that syncs.
+
+<Code code={region(source, "sealed")} lang="ts" />
+
+Use the sealed database as you would any other. A write goes to both the app's database and the
+mirror. A sync brings the server's changes back into both.
+
+Open both databases with the same device name.
+
+## Share the secret
+
+Every device of a user needs the same secret. The server must never see it. StarlingDB does not
+move the secret between devices for you. Two common ways to do it:
+
+- The user types a passphrase on each device.
+- One device shows a QR code, and another device scans it.
+
+If a user loses the secret, the server cannot help. It holds nothing it can decrypt.
+
+## What the server still sees
+
+The server cannot read collection names, IDs, field names or values. Each of these is either
+encrypted or replaced by a keyed hash. A keyed hash is a code made from the original text and the
+secret, and it cannot be turned back into the text. The server can still see:
+
+- How many records there are, and which are deleted.
+- How many fields each record has, and their sizes.
+- Each field's stamp: its counter, and the device name of the copy that last wrote it.
+- When any of these change.
+
+Use a random ID as each device name, so that a device name tells the server nothing.
+
+## Limits
+
+- **Two files on each device.** The device keeps every record twice: once in plain text, and once
+  sealed.
+- **Opening reads both files whole.** When it opens, `sealed` compares every record of the two
+  files. So a large database takes longer to open.

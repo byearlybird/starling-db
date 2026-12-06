@@ -1,5 +1,5 @@
-// How the slot store's file (slots.rs) is spelled in bytes. Hashes are 16 raw bytes and numbers are
-// varints (7 bits a byte, low first).
+// The byte layout of the slot store's file (slots.rs). Hashes are 16 raw bytes. Numbers are varints:
+// 7 bits per byte, low bits first.
 //
 //   "starlingdb 1\n"
 //   meta, 128 bytes, twice:  <body length u8> <body> <first 16 bytes of sha256(body)>, zero padded
@@ -48,7 +48,7 @@ fn pointer(out: &mut Vec<u8>, pointer: Option<&Pointer>) {
     varint(out, pointer.at.born_seq);
 }
 
-/// Every read is bounds-checked and gives `None` on a short or malformed input.
+/// Every read is bounds-checked. A read returns `None` if the input is short or malformed.
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -65,7 +65,7 @@ impl<'a> Reader<'a> {
         self.at += count;
         Some(bytes)
     }
-    /// At most 8 bytes: 56 bits, more than any offset or commit number needs.
+    /// Reads at most 8 bytes, which hold 56 bits. That is more than any offset or commit number needs.
     fn varint(&mut self) -> Option<u64> {
         let mut value = 0;
         for shift in (0..=49).step_by(7) {
@@ -77,7 +77,7 @@ impl<'a> Reader<'a> {
         }
         None
     }
-    /// Where a text's bytes are, for `Text::slice` to share rather than copy.
+    /// Returns where a text's bytes are, so `Text::slice` can share them rather than copy them.
     fn text_range(&mut self) -> Option<Range<usize>> {
         let length = self.varint()? as usize;
         self.raw(length)?;
@@ -132,7 +132,8 @@ fn write_node(out: &mut Vec<u8>, node: &Node) {
     }
 }
 
-/// The node in `input`, which reads the first bytes of `slot`. Its keys and values share `slot`.
+/// Reads a node from `input`, whose bytes are the start of `slot`. The node's keys and values
+/// share `slot`.
 fn read_node(input: &mut Reader, slot: &Rc<[u8]>) -> Option<Node> {
     let level = u32::from(input.byte()?);
     let count = input.varint()?;
@@ -151,7 +152,7 @@ fn read_node(input: &mut Reader, slot: &Rc<[u8]>) -> Option<Node> {
         entries.push(Entry { key, value });
         children.push(input.pointer()?.map(Ref::Stored));
     }
-    // No node is stored empty: a tree with no keys has no root at all.
+    // No node is stored empty, because a tree with no keys has no root at all.
     if count == 0 {
         return None;
     }
@@ -253,7 +254,7 @@ pub fn free_list_hash(free: &FreeLists) -> Hash {
     hash_of(&[b"F ", &free_list_bytes(free)])
 }
 
-/// Unpadded: `pad` stretches it to a slot.
+/// Encodes `content` without padding. `pad` stretches it to fill a slot.
 pub fn encode_slot(content: &Content) -> Vec<u8> {
     let payload = match content {
         Content::Node(_, node) => {
@@ -284,9 +285,9 @@ pub fn pad(bytes: &[u8], size_bytes: u64) -> Result<Vec<u8>> {
     Ok(padded)
 }
 
-/// What `slot` holds. A node's keys and values, and a blob's value, share `slot` rather than copy
-/// out of it. Under `Check::Contents`, `None` unless the contents hash to the hash the slot names;
-/// `Check::Name` leaves that hashing out, and gives back whatever well-formed contents are there.
+/// Decodes what `slot` holds. A node's keys and values, and a blob's value, share `slot` rather
+/// than copy out of it. Under `Check::Contents`, it returns `None` unless the contents hash to the
+/// hash that the slot names. `Check::Name` skips that hashing and returns any well-formed contents.
 pub fn decode_slot(slot: &Rc<[u8]>, check: Check) -> Option<Stored> {
     let hashed = check == Check::Contents;
     let mut input = Reader { bytes: slot, at: 0 };
@@ -297,7 +298,7 @@ pub fn decode_slot(slot: &Rc<[u8]>, check: Check) -> Option<Stored> {
     let payload = input.raw(length)?;
     match kind {
         b'N' => {
-            // Read on from `start` in the slot itself, so positions are positions in `slot`.
+            // Keep reading from `start` in the slot itself, so positions are positions in `slot`.
             let mut body = Reader {
                 bytes: &slot[..start + length],
                 at: start,

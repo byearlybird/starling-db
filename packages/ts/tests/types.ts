@@ -1,5 +1,6 @@
-// What the TypeScript declarations accept and refuse. Nothing here runs: it passes when
-// `tsc` finds no error, and each `@ts-expect-error` line is one the compiler must refuse.
+// Checks what the TypeScript declarations accept and refuse. Nothing here runs.
+// The file passes when `tsc` finds no error. Each `@ts-expect-error` line marks code the compiler
+// must refuse.
 import type { Db, Found, SyncFile } from "../../core/src/wasm";
 
 type Todo = {
@@ -19,7 +20,7 @@ declare const untyped: Db;
 
 // ---- accepted ----
 
-// A database's file is an OPFS handle, or anything else with the methods `Db` calls on one.
+// A database's file is an OPFS handle, or any other object with the methods that `Db` calls on one.
 declare const DbClass: typeof Db;
 declare const handle: FileSystemSyncAccessHandle;
 declare const file: SyncFile;
@@ -116,7 +117,7 @@ db.query("todos", { where: { due: { lt: 20261201 } } });
 db.query("todos", { where: { priority: { startsWith: "1" } } });
 // @ts-expect-error the same, for the text a field ends with
 db.query("todos", { where: { priority: { endsWith: "1" } } });
-// @ts-expect-error and for the text it includes, which an array's `contains` is not
+// @ts-expect-error the same, for the text it includes (an array takes `contains`, not `includes`)
 db.query("todos", { where: { tags: { includes: "home" } } });
 // @ts-expect-error a list holding a value of another type than the field's
 db.query("todos", { where: { title: { in: ["Ship", 2] } } });

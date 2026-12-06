@@ -3,7 +3,7 @@ import { GONE_CLOSE_CODE, httpExchange, SyncGone } from "@starlingdb/core/http";
 import { methodNames, type Database, type DatabaseClass } from "./database";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
-/** Where databases live: OPFS in a browser, memory in tests. */
+/** Where databases are stored: OPFS in a browser, memory in tests. */
 export type Storage = {
   open(file: string, device: string): Promise<SharedDb>;
   remove(file: string): Promise<void>;
@@ -31,8 +31,8 @@ function noting<T extends object>(tx: T, wrote: () => void): T {
 const RECONNECT_MS = 3000;
 
 /**
- * Answers the client on the other end of `port`. `open` gets no answer, so a database that fails
- * to open fails its first call instead.
+ * Answers the client on the other end of `port`.
+ * `open` gets no answer. So a database that fails to open fails its first call instead.
  */
 export function host(port: Port, databases: Record<string, DatabaseClass>, storage: Storage) {
   const opened = new Map<number, Opened>();
@@ -45,7 +45,7 @@ export function host(port: Port, databases: Record<string, DatabaseClass>, stora
     }
     try {
       if (data.type === "remove") {
-        // Both files a database may have, whichever are there: no secret is needed to delete.
+        // Remove both files a database may have, whichever exist. Deleting needs no secret.
         for (const file of filesOf(data.file, true)) await storage.remove(file);
         post({ type: "result", id: data.id, value: undefined });
         return;
@@ -70,11 +70,11 @@ function filesOf(file: string, sealed: boolean): string[] {
 
 class Opened {
   private readonly db: Promise<Db>;
-  /** The class whose methods the page calls; `undefined` if no class has the name. */
+  /** The class whose methods the page calls. `undefined` if no class has the name. */
   private readonly kind?: new (tx: unknown) => Database<any>;
   private readonly methods: string[] = [];
   private readonly files: string[];
-  /** Other tabs that have the same file open hear of writes here through this, and this of theirs. */
+  /** The channel to other tabs that have the same file open. Each side hears of the other's writes through it. */
   private readonly tabs: BroadcastChannel;
   private closed = false;
   private socket?: WebSocket;
@@ -99,7 +99,7 @@ class Opened {
       const app = await storage.open(files[0], device);
       return secret ? sealed(app, await storage.open(files[1], device), secret) : app;
     })();
-    this.db.catch(() => {}); // a call made on it says why it didn't open
+    this.db.catch(() => {}); // Not lost: the first call on it reports why it didn't open.
     this.tabs = new BroadcastChannel(`@starlingdb/worker:${file}`);
     this.tabs.onmessage = () => this.changed(false);
     if (options.sync) {
@@ -136,7 +136,7 @@ class Opened {
     return result;
   }
 
-  /** Tells the page; and, for a write here, the other tabs. */
+  /** Tells the page of a change. For a write in this tab, also tells the other tabs. */
   private changed(here: boolean) {
     if (this.closed) return;
     this.post({ type: "changed", handle: this.options.handle });
@@ -147,7 +147,10 @@ class Opened {
     if (!this.closed) this.post({ type: "status", handle: this.options.handle, status });
   }
 
-  /** Syncs with the server. Called while syncing, it syncs again once that's done, and resolves after. */
+  /**
+   * Syncs with the server. If called during a sync, it syncs again once that sync is done, and
+   * resolves after the second one.
+   */
   sync(): Promise<void> {
     if (!this.options.sync || this.gone || this.closed) return Promise.resolve();
     if (this.running) {
@@ -170,15 +173,16 @@ class Opened {
       this.status("synced");
     } catch (error) {
       if (error instanceof SyncGone) this.stop();
-      // Offline, or the server is down: what was written waits here, and goes with the next sync.
+      // Offline, or the server is down. What was written waits here and goes with the next sync.
       else this.status("offline");
       throw error;
     }
   }
 
   /**
-   * Keeps a socket open to the server, which says "changed" when another device synced something
-   * new. It syncs when the socket opens too, to catch up on what happened while it was closed.
+   * Keeps a socket open to the server. The server says "changed" when another device synced
+   * something new.
+   * It also syncs when the socket opens, to catch up on what happened while the socket was closed.
    */
   private listen() {
     if (this.closed || this.gone) return;

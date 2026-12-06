@@ -1,21 +1,23 @@
-// Values are typed as JSON, so text goes in quotes; anything else would have to guess whether
+// Values are typed as JSON, so text goes in quotes. Any other format would have to guess whether
 // `12` is a number or text.
 import type { Json } from "@starlingdb/core/wasm";
 
 type Values = { [field: string]: Json };
 
 /**
- * One field of the edit form, as typed. `filledWith` is the text the form showed for a field the
- * record already had, and `undefined` for a new one.
+ * One field of the edit form, as typed.
+ * `filledWith` is the text the form showed for a field the record already had. It is `undefined`
+ * for a new field.
  */
 export type FieldText = { name: string; text: string; filledWith: string | undefined };
 
 export type ParsedEdit = { kind: "ok"; changed: Values } | { kind: "error"; message: string };
 
 /**
- * The fields to update: only those whose value is not the one the form was filled with. The
- * fields left alone are not written, so they keep their stamps, and a change made to them
- * meanwhile, here or in a copy merged later, is kept.
+ * Works out the fields to update: only those whose value differs from the one the form was filled
+ * with.
+ * Fields left alone are not written, so they keep their stamps. A change made to them in the
+ * meantime, here or in a copy merged later, is therefore kept.
  */
 export function parseEdit(fields: FieldText[]): ParsedEdit {
   const changed: Values = {};
@@ -27,7 +29,7 @@ export function parseEdit(fields: FieldText[]): ParsedEdit {
     seen.add(name);
     const parsed = parseJson(name, field.text);
     if (parsed.kind === "error") return parsed;
-    // Compared as values, so that retyping the spaces of a value is not a change to it.
+    // Compare as values, so that retyping the spaces in a value does not count as a change.
     const unchanged =
       field.filledWith !== undefined &&
       JSON.stringify(JSON.parse(field.filledWith)) === JSON.stringify(parsed.value);

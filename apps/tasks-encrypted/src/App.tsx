@@ -41,7 +41,7 @@ export function App() {
 
 function ServerView({ status }: { status: string }) {
   const [records, setRecords] = useState<{ collection: string; id: string; record: string }[]>();
-  // Again after each sync: only then does the server hold what changed here.
+  // Load again after each sync, because only then does the server hold what changed here.
   useEffect(() => {
     if (status === "synced") void serverRecords().then(setRecords);
   }, [status]);

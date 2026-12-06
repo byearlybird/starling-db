@@ -1,9 +1,9 @@
-// Deployed by .github/workflows/deploy.yml.
+// .github/workflows/deploy.yml deploys this Worker.
 {
   "name": "starling-db",
   "compatibility_date": "2026-11-01",
-  // Each zone must be in the account that deploys. The second domain serves only links that point
-  // at it: canonical links use starlingdb.dev.
+  // Each zone must be in the account that deploys. The second domain only serves links that point
+  // at it. Canonical links use starlingdb.dev.
   "routes": [
     { "pattern": "starlingdb.dev", "custom_domain": true },
     { "pattern": "starling.byearlybird.dev", "custom_domain": true },

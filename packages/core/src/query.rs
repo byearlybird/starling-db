@@ -1,13 +1,13 @@
-// Filters and ordering over records, as plain data, which db.rs applies as it scans a collection.
-// The JSON form is documented in apps/docs (typescript/records.mdx). Anything the parser does not
-// understand is refused rather than read as matching more than was asked.
+// Filters and ordering over records, as plain data. db.rs applies them as it scans a collection.
+// The JSON form is documented in apps/docs (typescript/records.mdx). The parser refuses anything it
+// does not understand, rather than read it as matching more than was asked.
 use std::cmp::Ordering;
 
 use serde_json::Value as Json;
 
 use crate::{Error, Result};
 
-/// A value that can be compared and sorted. Different types never equal each other, and sort in
+/// A value that can be compared and sorted. Values of different types are never equal. They sort in
 /// this order: null, false, true, numbers, strings (as UTF-8 bytes, not by locale).
 #[derive(Clone, Debug)]
 pub enum Scalar {
@@ -18,7 +18,7 @@ pub enum Scalar {
 }
 
 impl Scalar {
-    /// `None` for an array or an object.
+    /// Converts a JSON value. `None` for an array or an object.
     pub fn of(value: &Json) -> Option<Scalar> {
         match value {
             Json::Null => Some(Scalar::Null),
@@ -29,7 +29,7 @@ impl Scalar {
         }
     }
 
-    /// `None` for an array or an object, which it does not parse.
+    /// Parses JSON text. `None` for an array or an object, which it does not parse.
     pub fn parse(json: &str) -> Option<Scalar> {
         if json.starts_with(['[', '{']) {
             return None;
@@ -78,7 +78,7 @@ pub enum Op {
     Eq,
     /// The field holds a single value other than this one. A record without the field does not match.
     Ne,
-    /// This and the next two match only strings, by bytes, so case-sensitively.
+    /// This op and the next two match only strings. They compare bytes, so they are case-sensitive.
     StartsWith,
     EndsWith,
     Includes,
@@ -97,8 +97,8 @@ pub enum Filter {
         op: Op,
         value: Scalar,
     },
-    /// The field holds an array with `value` among its elements. A field holding the value itself
-    /// does not match, nor does an array holding it deeper down.
+    /// The field holds an array with `value` among its elements. A field that holds the value itself
+    /// does not match. Nor does an array that holds it deeper down.
     Contains {
         field: String,
         value: Scalar,
@@ -111,8 +111,9 @@ pub enum Direction {
     Desc,
 }
 
-/// A query sorts by each of its `order_by` in turn, then by record ID in the last one's direction,
-/// leaving out records without a single value (missing, an array or an object) in any of the fields.
+/// A query sorts by each of its `order_by` in turn, then by record ID in the last one's direction.
+/// It leaves out records without a single value (missing, an array or an object) in any of the
+/// fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OrderBy {
     pub field: String,
@@ -121,9 +122,9 @@ pub struct OrderBy {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Query {
-    /// The records to read; every live record of the collection when `None`.
+    /// The records to read. `None` reads every live record of the collection.
     pub filter: Option<Filter>,
-    /// Record-ID order when empty.
+    /// When empty, records come in record-ID order.
     pub order_by: Vec<OrderBy>,
     pub offset: usize,
     pub limit: Option<usize>,
@@ -147,7 +148,7 @@ impl Filter {
     }
 
     /// Whether a record matches. `json` returns the JSON text of one of the record's fields, or
-    /// `None` if the record lacks it, so only the fields the filter names are read. A missing field
+    /// `None` if the record lacks it. So only the fields the filter names are read. A missing field
     /// never matches, even for `Ne`. Null is a value, not a missing field. Ranges match only values
     /// of the bound's own type. A comparison never matches an array or an object.
     pub fn matches<'a>(&self, json: &dyn Fn(&str) -> Option<&'a str>) -> bool {
@@ -194,8 +195,8 @@ fn parse_conditions(json: &Json) -> Result<Filter> {
     };
     let mut conditions = Vec::new();
     for (field, condition) in fields {
-        // `any` or `all` holding an array joins a `where` per element. No field's condition is an
-        // array, so a field named `any` or `all` can still be tested with a scalar or operators.
+        // `any` or `all` with an array value joins one `where` per element. No field's condition is
+        // an array. So a field named `any` or `all` can still be tested with a scalar or operators.
         if let Json::Array(wheres) = condition
             && (field == "any" || field == "all")
         {
@@ -254,7 +255,8 @@ fn parse_conditions(json: &Json) -> Result<Filter> {
                     let Some(values) = values else {
                         return invalid(format!("query in on {field:?} requires an array of scalars"));
                     };
-                    // An empty list matches nothing, as a list built at run time may be.
+                    // An empty list is allowed, because a list built at run time may be empty. It
+                    // matches nothing.
                     conditions.push(Filter::Any(values.into_iter().map(|value| compare(Op::Eq, value)).collect()));
                     continue;
                 }
@@ -315,8 +317,8 @@ fn parse_orders(json: &Json) -> Result<Vec<OrderBy>> {
     orders.iter().map(parse_order).collect()
 }
 
-/// The values a record sorts by, one for each order, or `None` if the record lacks a single value
-/// in any of their fields. `json` is as for `Filter::matches`.
+/// Returns the values a record sorts by, one for each order. `None` if the record lacks a single
+/// value in any of their fields. `json` is as for `Filter::matches`.
 pub fn sort_values<'a>(orders: &[OrderBy], json: &dyn Fn(&str) -> Option<&'a str>) -> Option<Vec<Scalar>> {
     orders.iter().map(|order| json(&order.field).and_then(Scalar::parse)).collect()
 }

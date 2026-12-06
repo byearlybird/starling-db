@@ -1,4 +1,4 @@
-// Native only: the browser build has tests/web.rs.
+// Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
 use starlingdb::SlotStore;
@@ -28,7 +28,8 @@ fn the_root_depends_only_on_the_records() {
             if reversed {
                 keys.reverse();
             }
-            // Written in two commits with a key put and deleted in between, in different orders.
+            // Each store writes the keys in two commits, in a different order, with a key put and
+            // deleted in between.
             for chunk in keys.chunks(250) {
                 let mut tx = store.begin();
                 for key in chunk {
@@ -61,7 +62,7 @@ fn updates_reuse_freed_slots_and_survive_reopening() {
     let mut sizes = Vec::new();
     for round in 0..300 {
         let mut tx = store.begin();
-        // Same keys, same sizes: what is live stays the same size, blobs included.
+        // Same keys and same sizes, so the live data stays the same size, blobs included.
         let i = round * 7 % 70;
         tx.put(
             &format!("k{i:04}"),
@@ -126,7 +127,7 @@ fn a_tree_elsewhere_is_compared_through_the_summaries_of_the_nodes_it_does_not_s
         let mut store = SlotStore::open(temp_path(name)).unwrap();
         let mut tx = store.begin();
         for i in 0..3000 {
-            // Some values too large to sit in their node: a summary holds only their hashes.
+            // Some values are too large to sit in their node. A summary holds only their hashes.
             tx.put(&format!("k{i:04}"), &"x".repeat(if i % 100 == 0 { 600 } else { 20 }))
                 .unwrap();
         }
@@ -138,18 +139,18 @@ fn a_tree_elsewhere_is_compared_through_the_summaries_of_the_nodes_it_does_not_s
     };
     let (mut ours, mut theirs) = (fill("summaries-ours", None), fill("summaries-theirs", Some("k1234")));
 
-    // Every node once, the root among them: about one for every thirty keys.
+    // Every node appears once, the root among them. There is about one node for every thirty keys.
     let pointers = ours.node_pointers().unwrap();
     assert!(pointers.contains_key(&ours.root().unwrap()));
     assert!((3000 / 45..3000 / 20).contains(&pointers.len()), "{} nodes", pointers.len());
-    // Each summary names its node: it parses to a node of the same hash.
+    // Each summary names its node: it parses to a node with the same hash.
     for (hash, pointer) in &pointers {
         let summary = ours.summary(pointer).unwrap();
         assert_eq!(starlingdb::mst::parse_summary(&summary).unwrap().0, *hash);
     }
 
-    // Their nodes that we lack are the few on the path to the key that differs. From their
-    // summaries and our own nodes, the difference is that key alone.
+    // The only nodes of theirs that we lack are the few on the path to the key that differs. From
+    // their summaries and our own nodes, the difference is that one key.
     let theirs_pointers = theirs.node_pointers().unwrap();
     let fetched: std::collections::HashMap<_, _> = theirs_pointers
         .iter()
@@ -179,7 +180,7 @@ fn replaced_trees_give_their_slots_back() {
     let rewrite_all = |store: &mut SlotStore, round: u32| {
         let mut tx = store.begin();
         for i in 0..2000 {
-            // The same length every round, so every tree needs slots of the same sizes.
+            // Values have the same length every round, so every tree needs slots of the same sizes.
             tx.put(&format!("k{i:04}"), &format!("round {round:02}")).unwrap();
         }
         tx.commit().unwrap();
@@ -188,8 +189,8 @@ fn replaced_trees_give_their_slots_back() {
     for round in 0..4 {
         rewrite_all(&mut store, round);
     }
-    // A slot waits until neither meta on disk reaches it, so the file holds a few trees and no
-    // more. The free list's own slot grows a little as it fills.
+    // A slot is reused only once neither meta on disk reaches it. So the file holds a few trees and
+    // no more. The free list's own slot grows a little as it fills.
     let settled = size();
     for round in 4..30 {
         rewrite_all(&mut store, round);
@@ -238,7 +239,7 @@ fn verify_finds_damage_that_opening_does_not_read() {
     store.verify().unwrap();
     store.close().unwrap();
 
-    // The first slots written: leaves and blobs, far from the root that opening reads.
+    // The first slots written hold leaves and blobs, far from the root that opening reads.
     spoil(&path, 2 * 16 * 1024, &[0xff; 4096]);
 
     let reopened = SlotStore::open(&path).unwrap();

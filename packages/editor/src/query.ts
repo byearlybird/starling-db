@@ -1,5 +1,5 @@
-// The database checks a `where` in full and says what is wrong with it, so this only turns the
-// text into JSON and catches what the database could not explain as well.
+// The database checks a `where` in full and says what is wrong with it. So this file only turns
+// the text into JSON, and catches the errors that the database could not explain as well.
 import type { Json, Query, Untyped } from "@starlingdb/core/wasm";
 
 export type Direction = "asc" | "desc";

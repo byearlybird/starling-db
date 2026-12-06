@@ -1,4 +1,4 @@
-// Buttons say what they do in `data-action`, which mount's one click listener reads.
+// Each button names its action in `data-action`. The single click listener in `mount` reads it.
 import type { Found, Json, Stamp, Untyped } from "@starlingdb/core/wasm";
 import { type FieldText, valueText } from "./edit";
 import { foldLabel, pageLabel } from "./query";
@@ -120,7 +120,10 @@ export function showPage(
   showDeleted(element, page.deletedIds, deletedShown);
 }
 
-/** Kept, not rebuilt, so that it stays open across reads. Lists `shown` IDs at most. */
+/**
+ * Updates the deleted list in place rather than rebuilding it, so it stays open across reads.
+ * Lists at most `shown` IDs.
+ */
 function showDeleted(element: HTMLElement, ids: string[], shown: number): void {
   find(element, "[data-deleted]").hidden = ids.length === 0;
   find(element, "[data-deleted-label]").textContent =
@@ -212,7 +215,7 @@ export function addRecordForm(list: HTMLElement, collection: string, id: string)
   form.dataset.form = "add";
   list.prepend(el("li", { className: "sde-doc sde-doc-editing" }, [form]));
   values.focus();
-  values.setSelectionRange(4, 4); // on the blank line between the braces
+  values.setSelectionRange(4, 4); // Put the cursor on the blank line between the braces.
 }
 
 export function showFormError(form: HTMLElement, message: string): void {
@@ -222,8 +225,8 @@ export function showFormError(form: HTMLElement, message: string): void {
 }
 
 /**
- * Each editable field as it is now typed, with the text the form gave it: a record's own fields
- * by their name, new ones by the name typed.
+ * Reads each editable field as it is now typed, with the text the form first gave it.
+ * A record's own fields go by their name. New fields go by the name typed.
  */
 export function typedFields(form: HTMLElement): FieldText[] {
   return [...form.querySelectorAll<HTMLElement>(".sde-field-row")].map((row) => {
@@ -241,7 +244,7 @@ export function typedFields(form: HTMLElement): FieldText[] {
 
 function stampLabel(stamp: Stamp | undefined): HTMLElement {
   if (!stamp) return el("span", { className: "sde-stamp" }, [""]);
-  // A counter, not a time: stamps hold no clock.
+  // Show a counter, not a time, because stamps hold no clock.
   return el(
     "span",
     {
@@ -279,7 +282,7 @@ function input(name: string, value: string, label: string): HTMLInputElement {
 
 function textArea(name: string, value: string, label: string): HTMLTextAreaElement {
   const control = el("textarea", { className: "st-input sde-json" }, []);
-  // Set as the default value, so the text the form was filled with can be told from what was typed.
+  // Set as the default value, so the text the form was filled with can be told apart from what was typed.
   Object.assign(control, {
     name,
     defaultValue: value,
@@ -312,7 +315,7 @@ function fields(value: Json[] | { [key: string]: Json }): HTMLElement {
 }
 
 function valueNode(value: Json): Node {
-  // Empty ones too: there is nothing to unfold.
+  // Empty objects and arrays too, because there is nothing to unfold.
   if (value === null || typeof value !== "object" || Object.keys(value).length === 0) {
     return el("span", { className: `sde-${value === null ? "null" : typeof value}` }, [
       JSON.stringify(value),
@@ -333,7 +336,7 @@ export function find<E extends Element = HTMLElement>(within: ParentNode, select
   return found;
 }
 
-/** An element with text and children, built without parsing HTML, so record data is never markup. */
+/** Builds an element with text and children without parsing HTML, so record data is never treated as markup. */
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   properties: Partial<Pick<HTMLElement, "className" | "title">>,

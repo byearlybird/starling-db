@@ -5,8 +5,9 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Runs `steps` random steps on `file`, which must start empty, at offsets below `span` bytes, and
- * returns the bytes it must now hold. Throws at the first step where the file and the model differ.
+ * Runs `steps` random steps on `file`, at offsets below `span` bytes. `file` must start empty.
+ * Returns the bytes the file must now hold.
+ * Throws at the first step where the file and the model differ.
  * The same `seed` gives the same steps.
  */
 export function checkFile(
@@ -34,7 +35,7 @@ export function checkFile(
       resize(length);
       file.truncate(length);
     } else if (action < 5) {
-      // Never zero, so a write that lands in the wrong place can't pass for the zeros of a gap.
+      // Bytes are never zero, so a write that lands in the wrong place can't pass for the zeros of a gap.
       const bytes = Uint8Array.from({ length: upTo(span) }, () => 1 + upTo(255));
       if (bytes.length > 0 && at + bytes.length > model.length) resize(at + bytes.length);
       if (bytes.length > 0) model.set(bytes, at);

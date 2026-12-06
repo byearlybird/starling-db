@@ -1,7 +1,7 @@
 export function accountKey(): string {
   const saved = localStorage.getItem("account");
   const linked = new URLSearchParams(location.hash.slice(1)).get("account");
-  history.replaceState(null, "", location.pathname); // keep the key out of the address bar
+  history.replaceState(null, "", location.pathname); // Keep the key out of the address bar.
 
   if (linked && linked !== saved) {
     if (!saved || confirm("Switch this browser to the account in the link?")) {

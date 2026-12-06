@@ -1,103 +1,112 @@
-// The TypeScript face of wasm.rs, which puts this file into the built package's declarations in
-// place of the untyped ones wasm-bindgen would write. Types only: queries stay plain objects that
-// Rust reads and checks (query.rs), and these make the compiler check them first, per field.
+// The TypeScript face of wasm.rs. wasm.rs puts this file into the built package's declarations, in
+// place of the untyped ones wasm-bindgen would write. This file holds types only. Queries stay
+// plain objects that Rust reads and checks (query.rs). These types make the compiler check them
+// first, field by field.
 //
 //   type Todo = { title: string; done: boolean; due?: string };
 //   const db = new Db<{ todos: Todo }>(handle, "laptop");
 //   db.query("todos", { where: { done: false, due: { lt: "2026-12-01" } }, orderBy: { field: "title" } });
 //
-// The types say what the app writes; nothing checks that stored records match them. A record
-// merged from a copy running other code can lack a field or hold another type in it.
+// The types say what the app writes. Nothing checks that stored records match them. A record
+// merged from a copy running other code can lack a field, or hold another type in it.
 
-/** A value a query can compare and sort by: anything but an array or an object. */
+/** A value that a query can compare and sort by. It is anything except an array or an object. */
 export type Scalar = null | boolean | number | string;
 
 export type Json = Scalar | Json[] | { [key: string]: Json };
 
-/** A database whose collections are not described: any collection, any fields. */
+/** A database whose collections are not described. It can hold any collection, with any fields. */
 export type Untyped = Record<string, Record<string, Json>>;
 
-/** The fields of record type `T` that can hold a scalar, so can be filtered, sorted and counted by. */
+/**
+ * The fields of record type `T` that can hold a scalar. A query can filter, sort and count by these
+ * fields.
+ */
 export type ScalarField<T> = {
   [F in keyof T & string]-?: [Extract<T[F], Scalar>] extends [never] ? never : F;
 }[keyof T & string];
 
-/** The bounds a field of type `V` can be held within; only strings and numbers have any. */
+/** The bounds that a query can set on a field of type `V`. Only strings and numbers have bounds. */
 export type Range<V> = [V] extends [never] ? unknown : { lt?: V; lte?: V; gt?: V; gte?: V };
 
-/** How a string field can be matched by its start. Matching is case-sensitive. */
+/**
+ * How a query can match a string field by its start, its end or text that it includes. Matching is
+ * case-sensitive.
+ */
 export type TextTests<V> = [V] extends [never]
   ? unknown
   : { startsWith?: string; endsWith?: string; includes?: string };
 
 /**
- * The tests one field of type `V` can be put to, of which at least one must be named. `not` leaves
- * out records without the field, and an empty `in` matches nothing.
+ * The tests that a query can put one field of type `V` to. A condition must name at least one test.
+ * `not` leaves out records that lack the field. An empty `in` matches nothing.
  */
 export type Tests<V> = { not?: V; in?: V[] } & Range<Extract<V, string | number>> &
   TextTests<Extract<V, string>>;
 
-/** The one test of a field holding an array `A`: that a scalar is among its elements. */
+/** The one test of a field that holds an array `A`. It checks that a scalar is in the array. */
 export type Contains<A extends readonly unknown[]> = [A] extends [never]
   ? never
   : { contains: Extract<A[number], Scalar> };
 
 /**
- * What one field of type `V` must be: equal to a value, or passing every test named; or, for an
- * array, holding a value.
+ * What one field of type `V` must be. It must equal a value, or pass every test that the condition
+ * names. A field that holds an array must hold the value.
  */
 export type Condition<V> =
   | Extract<V, Scalar>
   | ([Extract<V, Scalar>] extends [never] ? never : Tests<Extract<V, Scalar>>)
   | Contains<Extract<V, readonly unknown[]>>;
 
-/** The fields of record type `T` that can hold an array, so can be asked what they contain. */
+/** The fields of record type `T` that can hold an array. A query can ask what they contain. */
 export type ArrayField<T> = {
   [F in keyof T & string]-?: [Extract<T[F], readonly unknown[]>] extends [never] ? never : F;
 }[keyof T & string];
 
 /**
- * What `any` or `all` holds: `where`s of which one, or every one, must hold. A record with a field
- * of that name can still test it, since no field's condition is an array.
+ * What `any` or `all` holds. It is a list of `where`s. One of them (`any`) or every one (`all`)
+ * must hold. A record that has a field named `any` or `all` can still test that field, because no
+ * field's condition is an array.
  */
 type Joined<T, F> = F extends "any" | "all" ? Where<T>[] : string extends F ? Where<T>[] : never;
 
-/** Conditions on a record's fields, all of which must hold, with `any` and `all` to nest `where`s. */
+/** Conditions on a record's fields. All of them must hold. `any` and `all` nest `where`s. */
 export type Conditions<T> = {
   [F in ScalarField<T> | ArrayField<T> | "any" | "all"]?:
     | (F extends keyof T ? Condition<T[F]> : never)
     | Joined<T, F>;
 };
 
-/** One set of conditions, or an array of sets of which any one must hold. */
+/** One set of conditions, or an array of sets. With an array, any one set must hold. */
 export type Where<T> = Conditions<T> | Conditions<T>[];
 
-/** One field to sort by, ascending unless `direction` says otherwise. */
+/** One field to sort by. The sort is ascending unless `direction` says otherwise. */
 export type Order<T> = { field: ScalarField<T>; direction?: "asc" | "desc" };
 
 export type Query<T> = {
-  /** Every live record of the collection when left out. */
+  /** When left out, every live record of the collection matches. */
   where?: Where<T>;
   /**
-   * By the field, then by record ID, leaving out records without a scalar in the field. An array sorts by each
-   * field in turn, the first deciding most, and leaves out records without a scalar in any of them. The IDs
-   * follow the last field's direction. Record-ID order when left out.
+   * Sorts by the field, then by record ID. It leaves out records that lack a scalar in the field.
+   * An array sorts by each field in turn, and the first field decides most. It leaves out records
+   * that lack a scalar in any of those fields. The IDs follow the last field's direction. When left
+   * out, records come in record-ID order.
    */
   orderBy?: Order<T> | Order<T>[];
-  /** How many of the matches to pass over before the first one returned: a whole number, zero or more. */
+  /** How many matches to skip before the first one returned. It is a whole number, zero or more. */
   offset?: number;
-  /** A positive integer. */
+  /** It must be a positive integer. */
   limit?: number;
 };
 
 export type Found<T> = { id: string; values: T };
 
-/** When a field was written: the later counter wins a merge, and the device settles ties. */
+/** When a field was written. In a merge, the later counter wins. The device settles ties. */
 export type Stamp = { counter: number; device: string };
 
 export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kind: "absent" };
 
-/** One write of `Db.write`. */
+/** One write in a `Db.write` call. */
 export type Write<Schema> = {
   [C in keyof Schema & string]:
     | { op: "insert"; collection: C; id: string; values: Schema[C] }
@@ -105,78 +114,115 @@ export type Write<Schema> = {
     | { op: "delete"; collection: C; id: string };
 }[keyof Schema & string];
 
-/** A record as another database's `merge` takes it, in its text encoding. */
+/** A record in its text encoding, in the form that another database's `merge` takes. */
 export type Change = { collection: string; id: string; record: string };
 
-/** One field of a record's text encoding: its stamp as `<counter>.<device>`, and its value as JSON text. */
+/**
+ * One field of a record's text encoding. `stamp` holds the field's stamp as `<counter>.<device>`.
+ * `json` holds its value as JSON text.
+ */
 export type RecordField = { name: string; stamp: string; json: string };
 
-/** The fields of a record in its text encoding, as a `Change` holds it; `undefined` for a deleted record. */
+/**
+ * Returns the fields of a record in its text encoding, as a `Change` holds it. Returns `undefined`
+ * for a deleted record.
+ */
 export function recordFields(record: string): RecordField[] | undefined;
 
-/** The text encoding of a live record with these fields. */
+/** Returns the text encoding of a live record with these fields. */
 export function recordText(fields: RecordField[]): string;
 
 /**
- * What a copy sends the one it syncs with: `SyncSession.request()` gives each, and `Db.answerSync`
- * answers it. Every part is optional, and each request and answer takes at most 512 KB, but for
- * a record larger than that, which travels alone. Plain JSON.
+ * What a copy sends to the copy that it syncs with. `SyncSession.request()` gives each request.
+ * `Db.answerSync` answers it. Every part is optional. Each request and answer takes at most 512 KB.
+ * The exception is a record larger than that, which travels alone. A request is plain JSON.
  */
 export type SyncRequest = {
-  /** The asking copy's root, in the first request. If the answering copy's differs, its answer starts with the summary of its root. */
+  /**
+   * The asking copy's root. Only the first request holds it. If the answering copy's root differs,
+   * its answer starts with the summary of its root.
+   */
   root?: string;
-  /** Nodes of the answering copy's tree whose summaries are wanted: 32 hex characters each, in one string. */
+  /**
+   * The nodes of the answering copy's tree whose summaries the asking copy wants. Each node is 32
+   * hex characters, and all of them come in one string.
+   */
   nodes?: string;
-  /** Records wanted, by their keys in the tree. */
+  /** The records that the asking copy wants, by their keys in the tree. */
   keys?: string[];
   /**
-   * Records both copies hold and that differ: each key with the outline of the asking copy's
-   * record, which is its text without the values. The answer brings the fields the other copy's
-   * record wins, and names in `want` the fields it does not.
+   * Records that both copies hold and that differ. Each is a key with the outline of the asking
+   * copy's record. The outline is the record's text without the values. The answer brings the
+   * fields that the other copy's record wins. In `want`, it names the fields that the other record
+   * does not win.
    */
   have?: [key: string, outline: string][];
-  /** Records sent, for the answering copy to merge in first. */
+  /** Records that the asking copy sends. The answering copy merges them in first. */
   changes?: Change[];
-  /** Asks for every record after this key, in key order, as many as fit: "" from the first. */
+  /**
+   * Asks for every record after this key, in key order, as many as fit. "" asks from the first
+   * record.
+   */
   after?: string;
 };
 
-/** What `Db.answerSync` answers a request with. Each part but `root` is left out when empty. Plain JSON. */
+/**
+ * What `Db.answerSync` answers a request with. The answer leaves out each part except `root` when
+ * that part is empty. A reply is plain JSON.
+ */
 export type SyncReply = {
-  /** The answering copy's root as it answers: `null` when it holds no records. */
+  /** The answering copy's root when it answers. It is `null` when the copy holds no records. */
   root: string | null;
-  /** Summaries of the nodes asked for, as many as fit: each node's keys and the hashes of its values and children. */
+  /**
+   * Summaries of the nodes that the request asked for, as many as fit. A summary holds a node's
+   * keys and the hashes of its values and children.
+   */
   nodes?: string[];
-  /** The records asked for, as many as fit. Of those in `have`, only the fields that win. */
+  /**
+   * The records that the request asked for, as many as fit. For records in `have`, it holds only
+   * the fields that win.
+   */
   changes?: Change[];
-  /** The keys in `have` whose record on the asking copy wins some fields, with those fields' names: it sends them next. */
+  /**
+   * The keys in `have` whose record on the asking copy wins some fields. Each key comes with the
+   * names of those fields. The asking copy sends those fields next.
+   */
   want?: [key: string, fields: string[]][];
-  /** When not every record after `after` fit: the key of the last one sent, to ask after next. */
+  /**
+   * The key of the last record sent. The next request asks for the records after it. It is set when
+   * not every record after `after` fit.
+   */
   after?: string;
-  /** The answering copy no longer holds something asked for: it was written to meanwhile. */
+  /**
+   * Says that the answering copy no longer holds something that the request asked for, because the
+   * copy was written to in the meantime.
+   */
   gone?: boolean;
 };
 
 /**
- * One sync on the asking copy, from `Db.askSync` to the `finishSync` that returns "same" or
- * "differ". It holds what this copy has learned of the other's tree, and nothing of its own file,
- * so the database may be written to between steps.
+ * One sync on the asking copy. It lasts from `Db.askSync` to the `finishSync` call that returns
+ * "same" or "differ". It holds what this copy has learned of the other copy's tree. It holds
+ * nothing of this copy's own file, so the app may write to the database between steps.
  */
 export class SyncSession {
   private constructor();
-  /** The request to send now. */
+  /** Returns the request to send now. */
   request(): SyncRequest;
   free(): void;
 }
 
-/** A record a merge changed in this database, to read again. Its collection may be one the schema lacks. */
+/**
+ * A record that a merge changed in this database, so the app should read it again. Its collection
+ * may be one that the schema lacks.
+ */
 export type Changed = { collection: string; id: string };
 
 /**
- * What `Db` asks of the file it lives in: the six methods it calls on an OPFS file's
- * `FileSystemSyncAccessHandle`, which is one. Anything else with these methods serves, such as
- * `memoryFile` from `starlingdb`. `read` and `write` return how many bytes they moved,
- * `read` fewer than the buffer holds only at the end of the file.
+ * What `Db` needs from the file that it lives in. These are the six methods that it calls on an
+ * OPFS file's `FileSystemSyncAccessHandle`. That handle is a `SyncFile`. Anything else with these
+ * methods also works, such as `memoryFile` from `starlingdb`. `read` and `write` return how many
+ * bytes they moved. `read` returns fewer bytes than the buffer holds only at the end of the file.
  */
 export type SyncFile = {
   read(buffer: Uint8Array, options: { at: number }): number;
@@ -187,14 +233,14 @@ export type SyncFile = {
   close(): void;
 };
 
-/** What a schema must be: each collection's name mapped to the type of its records. */
+/** What a schema must be. It maps each collection's name to the type of its records. */
 export type Collections<Schema> = { [C in keyof Schema]: object };
 
 /** What both `Db` and a transaction's `tx` can do. On `Db`, each write is a commit of its own. */
 interface Operations<Schema> {
-  /** Creates a record. An ID already in use, or deleted, throws. */
+  /** Creates a record. Throws if the ID is already in use or deleted. */
   insert<C extends keyof Schema & string>(collection: C, id: string, values: Schema[C]): void;
-  /** Sets some fields of a live record, leaving the others alone. */
+  /** Sets some fields of a live record. It leaves the other fields alone. */
   update<C extends keyof Schema & string>(
     collection: C,
     id: string,
@@ -202,104 +248,137 @@ interface Operations<Schema> {
   ): void;
   /** Deletes a record and retires its ID. */
   delete(collection: keyof Schema & string, id: string): void;
-  /** The record's values, or `undefined` if it is missing or deleted. */
+  /** Returns the record's values, or `undefined` if the record is missing or deleted. */
   get<C extends keyof Schema & string>(collection: C, id: string): Schema[C] | undefined;
   state<C extends keyof Schema & string>(collection: C, id: string): State<Schema[C]>;
-  /** The matching live records; without `options`, every record in ID order. */
+  /** Returns the matching live records. Without `options`, it returns every record in ID order. */
   query<C extends keyof Schema & string>(
     collection: C,
     options?: Query<Schema[C]>,
   ): Found<Schema[C]>[];
-  /** How many records `query` would give for the same `options` without their offset and limit: the total a paged table shows. */
+  /**
+   * Returns how many records `query` would give for the same `options`, without their offset and
+   * limit. This is the total that a paged table shows.
+   */
   count<C extends keyof Schema & string>(collection: C, options?: Query<Schema[C]>): number;
-  /** How many matching records hold each value of `field`, with `undefined` for records without a scalar there. */
+  /**
+   * Counts how many matching records hold each value of `field`. The key `undefined` counts records
+   * that lack a scalar in that field.
+   */
   countBy<C extends keyof Schema & string, F extends ScalarField<Schema[C]>>(
     collection: C,
     field: F,
     where?: Where<Schema[C]>,
   ): Map<Extract<Schema[C][F], Scalar> | undefined, number>;
   /**
-   * The names of the collections anything was ever written to, in order: what the file holds,
-   * which may be more than `Schema` names. One whose records are all deleted is still among them.
+   * Returns the names of the collections that anything was ever written to, in order. The list is
+   * what the file holds, which may be more than `Schema` names. A collection whose records are all
+   * deleted is still listed.
    */
   collections(): string[];
   /**
-   * The stamp each field of a live record was last written at, or `undefined` if the record is
-   * missing or deleted. A merge keeps, for each field, the write with the later stamp.
+   * Returns the stamp that each field of a live record was last written at. Returns `undefined` if
+   * the record is missing or deleted. For each field, a merge keeps the write with the later stamp.
    */
   stamps<C extends keyof Schema & string>(
     collection: C,
     id: string,
   ): Record<string, Stamp> | undefined;
   /**
-   * The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves
-   * these out: a deleted record holds nothing to filter or sort by.
+   * Returns the IDs of the collection's deleted records, in order, up to `limit` of them. `query`
+   * leaves these records out, because a deleted record holds nothing to filter or sort by.
    */
   deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): string[];
 }
 
 export class Db<Schema extends Collections<Schema> = Untyped> {
   /**
-   * Opens the database in a file, taking over its handle: an OPFS file's
-   * `FileSystemSyncAccessHandle`, or any other `SyncFile`. An empty file becomes an empty
-   * database. `device` names this copy in its writes: unique to it. Keep it the same on every
-   * open where you can, but a change is safe.
+   * Opens the database in a file, and takes ownership of the file's handle. The handle is an OPFS
+   * file's `FileSystemSyncAccessHandle`, or any other `SyncFile`. An empty file becomes an empty
+   * database. `device` names this copy in its writes. It must be unique to this copy. Keep it the
+   * same on every open where you can. A change is still safe.
    */
   constructor(handle: SyncFile, device: string);
-  /** 32 hex characters, equal for two databases exactly when they hold the same records; `undefined` when empty. */
+  /**
+   * Returns the root hash, as 32 hex characters. Two databases have equal roots exactly when they
+   * hold the same records. Returns `undefined` when the database is empty.
+   */
   root(): string | undefined;
   /**
-   * Calls `run` with a `tx` to read and write through, commits everything it wrote as one commit
-   * and returns what `run` returned. If `run` throws, nothing is written. `run` must not be async.
+   * Calls `run` with a `tx` to read and write through. Then it commits everything `run` wrote as
+   * one commit, and returns what `run` returned. If `run` throws, nothing is written. `run` must
+   * not be async.
    */
   transaction<R>(run: (tx: Tx<Schema>) => R): R;
-  /** Many writes in one commit, all or none; for loading in bulk. */
+  /**
+   * Makes many writes in one commit. Either all of them happen or none do. Use it to load in bulk.
+   */
   write(writes: Write<Schema>[]): void;
-  /** Merges in every record of another open database that differs from this one's, and returns the records it changed here. */
+  /**
+   * Merges in every record of another open database that differs from this one's. Returns the
+   * records it changed here.
+   */
   mergeFrom(other: Db<Schema>): Changed[];
-  /** The database's whole file: to save elsewhere, or to open with `new Db(memoryFile(bytes), device)`. */
+  /**
+   * Returns the database's whole file. You can save it elsewhere, or open it with
+   * `new Db(memoryFile(bytes), device)`.
+   */
   toBytes(): Uint8Array<ArrayBuffer>;
-  /** How large the database's file is. */
+  /** Returns how large the database's file is. */
   sizeBytes(): number;
   /**
-   * Reads everything in the file and checks it against its hashes, throwing where the file is
-   * damaged. Other calls check only what they read, the first time they read it, so damage
-   * elsewhere waits to be found.
+   * Reads everything in the file and checks it against its hashes. Throws where the file is
+   * damaged. Other calls check only what they read, the first time they read it. So damage
+   * elsewhere goes unfound until something reads it.
    */
   verify(): void;
-  /** One record as `merge` takes it, in its text encoding; `undefined` if this database has never held it. */
+  /**
+   * Returns one record in its text encoding, in the form that `merge` takes. Returns `undefined` if
+   * this database has never held the record.
+   */
   change(collection: string, id: string): Change | undefined;
-  /** Every record as `merge` takes it, in key order. It reads the whole file. */
+  /** Returns every record in the form that `merge` takes, in key order. It reads the whole file. */
   changes(): Change[];
-  /** Merges changes from another database in one commit: any order, any number of times. Returns the records it changed here. */
+  /**
+   * Merges changes from another database in one commit. The changes may come in any order, and any
+   * number of times. Returns the records it changed here.
+   */
   merge(changes: Change[]): Changed[];
   /**
-   * Answers a request from a copy that syncs with this one: merges in the records it brings, then
-   * answers with the nodes and records it asks for, as much as fits in 512 KB. Nothing is kept
-   * about who asked, so any copy may ask at any time, and a request or an answer that is lost
-   * needs no repair.
+   * Answers a request from a copy that syncs with this one. It merges in the records that the
+   * request brings. Then it answers with the nodes and records that the request asks for, as much
+   * as fits in 512 KB. It keeps nothing about who asked. So any copy may ask at any time, and a
+   * lost request or answer needs no repair.
    */
   answerSync(request: SyncRequest): SyncReply;
   /**
-   * Starts a sync with another copy: send `session.request()` there, and finish with its answer.
-   * Each request and answer takes at most 512 KB of JSON.
+   * Starts a sync with another copy. Send `session.request()` to that copy, and finish with its
+   * answer. Each request and answer takes at most 512 KB of JSON.
    */
   askSync(): SyncSession;
   /**
-   * Merges in `reply`, the answer to `session.request()`, and returns the records it changed here
-   * and what is left to do. A request: send it, and finish with its answer the same way. "same":
-   * both hold the same records. "differ": one of them was written to while they synced, so ask again.
+   * Merges in `reply`, which is the answer to `session.request()`. Returns the records it changed
+   * here in `changed`, and what is left to do in `next`:
+   * - A request: send it, and finish with its answer the same way.
+   * - "same": both copies hold the same records.
+   * - "differ": one copy was written to while they synced, so ask again.
    */
   finishSync(
     session: SyncSession,
     reply: SyncReply,
   ): { changed: Changed[]; next: SyncRequest | "same" | "differ" };
-  /** Flushes and releases the file, so it can be opened again. The object cannot be used after. */
+  /**
+   * Flushes and releases the file, so that it can be opened again. Afterwards, the object cannot be
+   * used.
+   */
   close(): void;
 }
 export interface Db<Schema extends Collections<Schema> = Untyped> extends Operations<Schema> {}
 
-/** What a `transaction` function is given. It works only until that function returns, and its reads see its writes. */
+/**
+ * What a `transaction` function is given. It works only until that function returns. Its reads see
+ * its own writes.
+ */
 export class Tx<Schema extends Collections<Schema> = Untyped> {
   private constructor();
 }

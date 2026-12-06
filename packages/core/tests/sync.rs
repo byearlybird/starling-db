@@ -1,4 +1,4 @@
-// Native only: the npm package's tests run the same rules through the browser build.
+// Native only. The npm package's tests run the same rules through the browser build.
 #![cfg(not(target_arch = "wasm32"))]
 
 use serde_json::json;
@@ -48,7 +48,8 @@ struct Trip {
     received: usize,
 }
 
-/// What a sync cost: one `Trip` for each request, and the largest request and answer, as JSON.
+/// What a sync cost: one `Trip` for each request, and the size of the largest request or answer, as
+/// JSON.
 #[derive(Debug, Default)]
 struct Cost {
     trips: Vec<Trip>,
@@ -67,8 +68,8 @@ impl Cost {
     }
 }
 
-/// Syncs `device` with `server` within `budget_bytes`, checking that every request and answer fits
-/// in it, and returns what the device was told changed and what it cost.
+/// Syncs `device` with `server` within `budget_bytes`, and checks that every request and answer fits
+/// in it. Returns what the device was told changed, and what the sync cost.
 fn sync_within(device: &mut Db, server: &mut Db, budget_bytes: usize) -> (Vec<Changed>, Cost) {
     let mut cost = Cost::default();
     let changed = device
@@ -101,7 +102,7 @@ fn two_devices_sync_through_a_servers_copy() {
     insert(&mut laptop, "a", "Buy milk");
     insert(&mut phone, "b", "Call home");
 
-    // The server holds nothing: the laptop learns so, and sends its one record.
+    // The server holds nothing. The laptop learns this, and sends its one record.
     let (arrived, cost) = sync(&mut laptop, &mut server);
     assert_eq!(arrived, changed(&[]));
     assert_eq!(
@@ -122,7 +123,8 @@ fn two_devices_sync_through_a_servers_copy() {
     // With nothing new on either side, one request settles it and nothing travels.
     assert_eq!(sync(&mut phone, &mut server).1.trips, [Trip::default()]);
 
-    // Each writes another field of the record while apart: each field goes to the other device.
+    // While apart, each device writes a different field of the record. Each field goes to the other
+    // device.
     update(&mut laptop, "a", json!({ "title": "Buy oat milk" }));
     update(&mut phone, "a", json!({ "done": true }));
     assert_eq!(sync(&mut laptop, &mut server).0, changed(&[]));
@@ -145,7 +147,7 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
     assert!(cost.trips.len() > 3, "{} requests", cost.trips.len());
     assert_eq!(laptop.root(), server.root());
 
-    // One record changed on each side: only the nodes on the paths to those two records are
+    // One record changed on each side. Only the nodes on the paths to those two records are
     // fetched. Each record's changed field travels one way, to the copy that lacks it.
     update(&mut laptop, "t00042", json!({ "done": true }));
     update(&mut server, "t04200", json!({ "done": true }));
@@ -157,7 +159,7 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
     assert!(cost.largest_bytes < 16 * 1024, "{} bytes", cost.largest_bytes);
     assert_eq!(laptop.root(), server.root());
 
-    // Only the server has something new: nothing goes back.
+    // Only the server has something new, so nothing goes back.
     update(&mut server, "t00007", json!({ "done": true }));
     let (arrived, cost) = sync(&mut laptop, &mut server);
     assert_eq!(arrived, changed(&["t00007"]));
@@ -240,8 +242,8 @@ fn a_field_both_copies_changed_travels_one_way_unless_its_stamps_are_the_same() 
     assert_eq!(laptop.root(), twin.root());
     assert_eq!(twin.begin().get("todos", "t00006").unwrap().unwrap()["title"], json!("zebra"));
 
-    // A field tied at one stamp, beside a field that one copy wins: the stamps settle the second,
-    // and the same sync compares again and settles the first.
+    // One field is tied at one stamp, beside a field that one copy wins. The stamps settle the
+    // second field. Then the same sync compares again and settles the first.
     update(&mut laptop, "t00008", json!({ "title": "here" }));
     update(&mut twin, "t00008", json!({ "title": "there" }));
     update(&mut twin, "t00008", json!({ "done": true }));
@@ -279,7 +281,8 @@ fn a_copy_with_no_records_takes_every_record_a_page_at_a_time() {
 
 #[test]
 fn every_request_and_answer_fits_the_budget() {
-    // Many differences on both sides, synced with the smallest budget: many requests, none too large.
+    // Many differences on both sides, synced with the smallest budget. This takes many requests,
+    // and none is too large.
     let (mut server, mut laptop) = (db("server"), db("laptop"));
     fill(&mut laptop, 6000);
     sync(&mut laptop, &mut server);
@@ -301,7 +304,7 @@ fn every_request_and_answer_fits_the_budget() {
 
 #[test]
 fn syncing_ends_where_merging_both_ways_does() {
-    // Pairs of copies written to at random: syncing them must leave both where `merge_from` would.
+    // Pairs of copies written to at random. Syncing them must leave both where `merge_from` would.
     let mut seed: u64 = 7;
     let mut random = |below: u64| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -344,7 +347,7 @@ fn an_answer_that_never_arrives_costs_nothing_to_make_up_for() {
     insert(&mut laptop, "b", "Call home");
     sync(&mut laptop, &mut server);
     insert(&mut phone, "c", "Water plants");
-    // Each of the phone's requests is answered, and the last answer is lost on its way.
+    // Each of the phone's requests is answered, but the last answer is lost on its way.
     let mut answers = 0;
     let lost = phone.sync_with(|request| {
         let reply = server.answer_sync(request)?;
@@ -376,7 +379,7 @@ fn a_copy_never_seen_before_syncs_like_any_other() {
     update(&mut copy, "t00100", json!({ "done": true }));
     let (arrived, cost) = sync(&mut copy, &mut server);
     assert_eq!(arrived, changed(&[]));
-    // Only the field the copy changed travels: the server's older record is not fetched.
+    // Only the field the copy changed travels. The server's older record is not fetched.
     assert_eq!((cost.sent(), cost.received()), (1, 0));
     assert_eq!(copy.root(), server.root());
 
@@ -398,7 +401,7 @@ fn a_record_written_on_the_asking_copy_during_a_sync_goes_with_this_sync_or_the_
     let step = loop {
         let reply = server.answer_sync(session.request()).unwrap();
         if !written {
-            // Between the steps of one sync: the session holds no place in the laptop's file.
+            // Write between the steps of one sync. The session keeps no hold on the laptop's file.
             written = true;
             update(&mut laptop, "t00001", json!({ "done": true }));
             insert(&mut laptop, "new", "Written meanwhile");
@@ -408,7 +411,8 @@ fn a_record_written_on_the_asking_copy_during_a_sync_goes_with_this_sync_or_the_
             break step;
         }
     };
-    // The comparison began before the writes, so they may not have gone yet: the roots say so.
+    // The comparison began before the writes, so they may not have been sent yet. The roots show
+    // whether they were.
     assert_eq!(step == SyncStep::Same, laptop.root() == server.root());
     sync(&mut laptop, &mut server);
     assert_eq!(laptop.root(), server.root());
@@ -422,7 +426,7 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
     sync(&mut laptop, &mut server);
     update(&mut laptop, "t00500", json!({ "done": true }));
 
-    // Another device's record reaches the server between the laptop's requests: the nodes the
+    // Another device's record reaches the server between the laptop's requests. So the nodes the
     // laptop goes on to ask for are gone, or its root differs at the end.
     let mut session = laptop.ask_sync().unwrap();
     let reply = server.answer_sync(session.request()).unwrap();
@@ -455,8 +459,8 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
     assert_eq!((synced.changed, synced.same), (changed(&["b", "c"]), true));
     assert_eq!(laptop.root(), server.root());
 
-    // It asks only so many times. A copy written to before each answer never ends the same, and
-    // the sync says so.
+    // It asks again only a limited number of times. A copy that is written to before each answer
+    // never ends the same, and the sync reports this.
     let mut requests = 0;
     let synced = laptop
         .sync_with(|request| {
@@ -477,8 +481,8 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
     sync(&mut laptop, &mut server);
     update(&mut server, "t00700", json!({ "done": true }));
 
-    // Each kind of thing a request asks for, answered with none of it: the sync ends in an error,
-    // where it would have asked the same again without end.
+    // Answer each kind of thing a request asks for with none of it. The sync ends in an error.
+    // Otherwise it would ask the same again without end.
     let empty = |server: &mut Db, request: &SyncRequest, strip: fn(&mut SyncReply)| {
         let mut reply = server.answer_sync(request)?;
         strip(&mut reply);
@@ -492,7 +496,8 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
     let refused = laptop.sync_with(|request| empty(&mut server, request, no_records)).unwrap_err();
     assert!(refused.to_string().contains("none of the records"), "{refused}");
 
-    // A copy with no records asks for every record after a key, and is told to ask after the same key.
+    // A copy with no records asks for every record after a key. It is told to ask after the same
+    // key again.
     let no_page: fn(&mut SyncReply) = |reply| {
         reply.changes.clear();
         reply.after = Some(String::new());
@@ -555,8 +560,8 @@ fn a_record_too_large_for_the_budget_travels_alone() {
         .unwrap();
     assert_eq!(laptop.root(), server.root());
 
-    // A copy with no records takes both a page at a time, and one that finds the other has none
-    // sends both the same way.
+    // A copy with no records takes both large records a page at a time. A copy that finds the other
+    // has none sends both the same way.
     let (mut phone, mut backup) = (db("phone"), db("backup"));
     phone
         .sync_within(MIN_SYNC_BUDGET_BYTES, |request| within(request, &mut server))
@@ -566,7 +571,7 @@ fn a_record_too_large_for_the_budget_travels_alone() {
         .sync_within(MIN_SYNC_BUDGET_BYTES, |request| within(request, &mut backup))
         .unwrap();
     assert_eq!(backup.root(), phone.root());
-    // One each way between the laptop and the server, two to the phone, two to the backup.
+    // One each way between the laptop and the server, two to the phone, and two to the backup.
     assert_eq!(over, 6);
 
     assert!(laptop.ask_sync_within(MIN_SYNC_BUDGET_BYTES - 1).is_err());
@@ -574,8 +579,8 @@ fn a_record_too_large_for_the_budget_travels_alone() {
 
 #[test]
 fn summaries_that_name_a_node_twice_are_refused() {
-    // Each node names the one below as both of its children. Walked as a tree, forty of them would
-    // be a million million nodes.
+    // Each node names the node below it as both of its children. Walked as a tree, forty of them
+    // would be a million million nodes.
     let value = "0".repeat(32);
     let mut summary = format!("0 - todos/a {value} -");
     for level in 1..40 {
@@ -616,8 +621,9 @@ fn requests_and_replies_travel_as_json() {
         request
     );
 
-    // The roots differ, so the answer starts with the summary of the server's root: its level, its
-    // first child, then each key with its value's hash and the child after it.
+    // The roots differ, so the answer starts with the summary of the server's root. The summary
+    // holds the node's level and first child, then each key with its value's hash and the child
+    // after it.
     let reply = server.answer_sync(&request).unwrap();
     let answered = reply.to_json();
     let server_root = starlingdb::hash::hex(&server.root().unwrap());
@@ -626,7 +632,7 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(answered, json!({ "root": server_root, "nodes": [summary] }));
     assert_eq!(SyncReply::from_json(&answered).unwrap(), reply);
 
-    // The laptop now knows which records differ: it sends `a` and asks for `b`.
+    // The laptop now knows which records differ. It sends `a` and asks for `b`.
     let (_, step) = laptop.finish_sync(&mut session, &reply).unwrap();
     assert_eq!(step, SyncStep::Send);
     let sent = session.request().to_json();
@@ -648,7 +654,7 @@ fn requests_and_replies_travel_as_json() {
     );
     assert_eq!(laptop.finish_sync(&mut session, &reply).unwrap(), (changed(&["b"]), SyncStep::Same));
 
-    // An empty copy asks for everything from the start, and an empty copy's answer says it has no root.
+    // An empty copy asks for everything from the start. An empty copy's answer says it has no root.
     assert_eq!(db("empty").ask_sync().unwrap().request().to_json(), json!({ "after": "" }));
     let nothing = db("empty").answer_sync(&SyncRequest::default()).unwrap();
     assert_eq!(nothing.to_json(), json!({ "root": null }));
@@ -676,14 +682,16 @@ fn requests_and_replies_travel_as_json() {
         json!({ "root": null, "nodes": "abc" }),
         json!({ "root": null, "gone": "yes" }),
         json!(null),
-        // Not an answer at all, such as the body of a server's error: not a copy with no records.
+        // Text that is not an answer at all, such as the body of a server's error. It must not be
+        // read as a copy with no records.
         json!({}),
         json!({ "error": "unauthorized" }),
     ] {
         assert!(SyncReply::from_json(&bad).is_err(), "{bad}");
     }
     assert!(Change::from_json(&json!("a")).is_err());
-    // A record is carried unread, and refused when it is merged in if it is not in its one spelling.
+    // A record is carried unread. It is refused when it is merged in, if it is not in its one
+    // spelling.
     let misspelt = json!({ "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
     let refused = server.answer_sync(&SyncRequest::from_json(&misspelt).unwrap()).unwrap_err();
     assert!(refused.to_string().contains("canonical"), "{refused}");
@@ -713,13 +721,13 @@ fn a_node_summary_that_was_not_asked_for_or_does_not_parse_is_refused() {
 
     let mut session = laptop.ask_sync().unwrap();
     let mut reply = server.answer_sync(session.request()).unwrap();
-    // The summary of the laptop's own root: well formed, and not what was asked for.
+    // The summary of the laptop's own root. It is well formed, but it is not what was asked for.
     reply.nodes[0] = starlingdb::mst::summary(&starlingdb::mst::parse_summary(&good).unwrap().1);
     reply.nodes.push(laptop_root_summary(&mut laptop));
     assert!(laptop.finish_sync(&mut session, &reply).is_err());
 }
 
-/// The summary of `db`'s root, as an answer to another copy would hold it.
+/// The summary of `db`'s root, in the form an answer to another copy would hold it.
 fn laptop_root_summary(db: &mut Db) -> String {
     let mut empty = Db::in_memory("probe").unwrap();
     insert(&mut empty, "zzz", "Unrelated");

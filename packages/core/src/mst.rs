@@ -1,6 +1,6 @@
-// A Merkle search tree: the tree for a set of keys has one canonical shape, so its root hash depends
-// only on the keys and values it holds, never on the order they were written in. Two stores holding
-// the same records have the same root, and `diff` finds what differs without reading what does not.
+// A Merkle search tree. The tree for a set of keys has one canonical shape. So its root hash depends
+// only on the keys and values it holds, never on the order they were written in. Two stores that
+// hold the same records have the same root. `diff` finds what differs without reading what does not.
 //
 // Keys compare as UTF-8 bytes.
 use std::cell::OnceCell;
@@ -24,8 +24,8 @@ pub struct Pointer {
     pub at: Placed,
 }
 
-/// A node on disk, or one a transaction made, by its index there. New nodes are hashed once, at
-/// commit, rather than on every put that rewrites them.
+/// A node on disk, or a node a transaction made, by its index in that transaction. New nodes are
+/// hashed once, at commit, rather than on every put that rewrites them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ref {
     Stored(Pointer),
@@ -48,8 +48,8 @@ impl BlobRef {
     }
 }
 
-/// A value's hash is kept beside it, as every hash of its node needs it. It is worked out once,
-/// when first asked for: a node read only to look up or list its values never hashes them.
+/// A value's hash is kept beside it, because every hash of its node needs it. The hash is worked out
+/// once, when first asked for. So a node read only to look up or list its values never hashes them.
 #[derive(Clone, Debug)]
 pub enum Value {
     Inline(Text, OnceCell<Hash>),
@@ -75,7 +75,8 @@ pub struct Entry {
     pub value: Value,
 }
 
-/// `children[i]` holds the keys between `entries[i - 1]` and `entries[i]`: one more child than entries.
+/// `children[i]` holds the keys between `entries[i - 1]` and `entries[i]`. So there is one more child
+/// than entries.
 #[derive(Clone, Debug)]
 pub struct Node {
     pub level: u32,
@@ -85,17 +86,18 @@ pub struct Node {
 
 pub trait NodeIo {
     fn load(&mut self, node: Ref) -> Result<Rc<Node>>;
-    /// `node`, loaded from `at`, to change into its replacement. A node the transaction made has no
-    /// other parent and is replaced for good, so it is handed over rather than copied.
+    /// Returns `node`, loaded from `at`, for the caller to change into its replacement. A node the
+    /// transaction made has no other parent and is replaced for good. So it is handed over rather
+    /// than copied.
     fn edit(&mut self, at: Ref, node: Rc<Node>) -> Node;
     fn save(&mut self, node: Node) -> Ref;
 }
 
-/// The text a node's hash covers: `<level> <child> (<key> <value> <child>)+`, where a child is a hash
-/// or `-`, a value is its hash, and keys are escaped. Each value is hashed once, on its own, which
-/// keeps this text short. A node is hashed again whenever one of its records changes, and its other
-/// values need not be read again. Slot locations are left out, so equal trees hash equally in every
-/// file. `new_hash` gives the hash of a node the transaction made.
+/// Writes the text a node's hash covers: `<level> <child> (<key> <value> <child>)+`. A child is a
+/// hash or `-`, a value is its hash, and keys are escaped. Each value is hashed once, on its own,
+/// which keeps this text short. A node is hashed again whenever one of its records changes, and its
+/// other values need not be read again. The text leaves out slot locations, so equal trees hash
+/// equally in every file. `new_hash` gives the hash of a node the transaction made.
 fn write_hashed_text(node: &Node, out: &mut Vec<u8>, new_hash: &dyn Fn(usize) -> Hash) {
     let write_child = |out: &mut Vec<u8>, child: &Option<Ref>| match child {
         None => out.push(b'-'),
@@ -126,7 +128,7 @@ pub fn stored_node_hash(node: &Node) -> Hash {
     node_hash(node, &|index| panic!("a stored node points at new node {index}"))
 }
 
-/// How many entries sort before `key`: the index of the gap `key` belongs in.
+/// Counts the entries that sort before `key`. That count is the index of the gap `key` belongs in.
 fn gap_index(entries: &[Entry], key: &str) -> usize {
     entries.partition_point(|entry| &*entry.key < key)
 }
@@ -144,11 +146,11 @@ pub fn get(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<Option<
     Ok(None)
 }
 
-/// A walk over the entries with `lower <= key < upper`, in key order; a `None` bound is open. It
-/// loads each node only on reaching it, so a reader that stops early reads no further. The tree
-/// must not be written to during the walk.
+/// A walk over the entries with `lower <= key < upper`, in key order. A `None` bound is open. The
+/// walk loads each node only when it reaches it, so a reader that stops early reads no further. The
+/// tree must not be written to during the walk.
 pub struct Cursor {
-    /// What is left to visit, next on top.
+    /// What is left to visit, with the next item on top.
     pending: Vec<Pending>,
     lower: Option<Box<str>>,
     upper: Option<Box<str>>,
@@ -198,14 +200,15 @@ impl Cursor {
     }
 }
 
-/// A key whose value differs between two trees; `None` where a tree lacks the key.
+/// A key whose value differs between two trees. `before` or `after` is `None` where that tree lacks
+/// the key.
 pub struct Difference {
     pub key: Text,
     pub before: Option<Value>,
     pub after: Option<Value>,
 }
 
-/// Which of the two trees `diff` is reading; they may live in different stores.
+/// Which of the two trees `diff` is reading. The two trees may live in different stores.
 #[derive(Clone, Copy)]
 pub enum Side {
     Before,
@@ -253,9 +256,9 @@ fn pop_value(stack: &mut Vec<Item>) -> Value {
     }
 }
 
-/// Every key whose value differs between two stored trees, in key order. Each side is a stack of
-/// what is left to compare; when both fronts are subtrees with the same hash, both are dropped
-/// unread. That is what makes the cost follow the size of the difference, not the size of the trees.
+/// Lists every key whose value differs between two stored trees, in key order. Each side is a stack
+/// of what is left to compare. When both fronts are subtrees with the same hash, both are dropped
+/// unread. This is why the cost follows the size of the difference, not the size of the trees.
 pub fn diff(
     load: &mut dyn FnMut(Side, Pointer) -> Result<Rc<Node>>,
     before: Option<Pointer>,
@@ -294,7 +297,7 @@ pub fn diff(
                     });
                 }
             }
-            // The smaller key is in one tree only: the other's front is already past it.
+            // The smaller key is in one tree only, because the other tree's front is already past it.
             (Front::Key(key), Front::Key(other)) if *key > *other => differences.push(Difference {
                 key: other,
                 before: None,
@@ -323,16 +326,17 @@ const ELSEWHERE: Placed = Placed {
     born_seq: 0,
 };
 
-/// A node as another copy needs it to compare trees: the text its hash covers. Values appear only
-/// as their hashes, so a node's summary is short however large its records.
+/// A node in the form another copy needs to compare trees: the text its hash covers. Values appear
+/// only as their hashes. So a node's summary is short, however large its records are.
 pub fn summary(node: &Node) -> String {
     let mut text = Vec::with_capacity(256);
     write_hashed_text(node, &mut text, &|index| panic!("a stored node points at new node {index}"));
     String::from_utf8(text).expect("keys are UTF-8 and the rest is ASCII")
 }
 
-/// The hash of the node `summary` describes, and the node, with each value standing for its hash
-/// and each child for a node elsewhere. `None` for text that `summary` could not have written.
+/// Parses a summary into the hash of the node it describes, and the node. In the node, each value
+/// stands for its hash and each child for a node elsewhere. `None` for text that `summary` could not
+/// have written.
 pub fn parse_summary(text: &str) -> Option<(Hash, Node)> {
     let child = |word: &str| -> Option<Option<Ref>> {
         if word == "-" {
@@ -359,12 +363,12 @@ pub fn parse_summary(text: &str) -> Option<(Hash, Node)> {
     }
     let sorted = node.entries.windows(2).all(|pair| *pair[0].key < *pair[1].key);
     let hash = hash_of(&[b"N ", text.as_bytes()]);
-    // Only the one spelling of each node, so that its text and its hash name each other.
+    // Accept only the one spelling of each node, so that its text and its hash name each other.
     (!node.entries.is_empty() && sorted && stored_node_hash(&node) == hash).then_some((hash, node))
 }
 
-/// Every node of a stored tree, by hash. A node's children are named in it, so the nodes at the
-/// bottom, which are most of them, are found unread.
+/// Maps every node of a stored tree by hash. Each node names its children. So the nodes at the
+/// bottom, which are most of them, are found without being read.
 pub fn node_pointers(load: &mut dyn FnMut(Pointer) -> Result<Rc<Node>>, root: Option<Pointer>) -> Result<HashMap<Hash, Pointer>> {
     let mut found: HashMap<Hash, Pointer> = root.iter().map(|root| (root.hash, *root)).collect();
     let mut stack: Vec<Pointer> = root.into_iter().collect();
@@ -375,7 +379,7 @@ pub fn node_pointers(load: &mut dyn FnMut(Pointer) -> Result<Rc<Node>>, root: Op
                 unreachable!("stored nodes point only at stored nodes")
             };
             found.insert(child.hash, *child);
-            // A level-1 node's children are level 0, which have no children of their own: they need
+            // A level-1 node's children are level 0 and have no children of their own. So they need
             // not be loaded.
             if node.level > 1 {
                 stack.push(*child);
@@ -390,11 +394,12 @@ pub fn elsewhere(hash: Hash) -> Pointer {
     Pointer { hash, at: ELSEWHERE }
 }
 
-/// The nodes of another copy's tree, from `root` down a level at a time, that are neither held here
-/// (`local`, from `node_pointers`) nor `fetched` from the other copy yet.
+/// Lists the nodes of another copy's tree that are neither held here (`local`, from
+/// `node_pointers`) nor `fetched` from the other copy yet. The walk goes from `root` down one level
+/// at a time.
 ///
 /// A tree holds each key once, so no two of its nodes are the same. Summaries that name one node
-/// twice are refused: they are no tree, and walking them could take time without end.
+/// twice are refused. They do not form a tree, and walking them might never end.
 pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Hash, Rc<Node>>) -> Result<Vec<Hash>> {
     let mut missing = Vec::new();
     let mut seen = HashSet::new();
@@ -425,17 +430,18 @@ pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Has
     Ok(missing)
 }
 
-// ---- writes: each returns the new tree's root, saving only the nodes it changed ----
+// ---- writes: each returns the new tree's root and saves only the nodes it changed ----
 //
-// Each operation loads its way down, then edits and saves its way back up; nothing is loaded after
-// the first edit, so a failed load leaves the tree as it was.
+// Each operation loads nodes on its way down, then edits and saves them on its way back up. Nothing
+// is loaded after the first edit, so a failed load leaves the tree as it was.
 
 pub fn put(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, value: Value) -> Result<Ref> {
     let level = key_level(&key);
     put_at(io, tree, key, level, value)
 }
 
-/// `put`, for a key whose level is known: hashed once, not at each node on the way down.
+/// `put` for a key whose level is already known. The key is hashed once, not at each node on the
+/// way down.
 fn put_at(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, level: u32, value: Value) -> Result<Ref> {
     let Some(tree_ref) = tree else {
         return Ok(io.save(Node {
@@ -447,7 +453,7 @@ fn put_at(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, level: u32, value:
     let node = io.load(tree_ref)?;
     if level > node.level {
         drop(node); // so that split can edit it rather than copy it
-        // The new key outranks this whole subtree: it becomes the parent of the subtree's two halves.
+        // The new key outranks this whole subtree, so it becomes the parent of the subtree's two halves.
         let (left, right) = split(io, tree, &key)?;
         return Ok(io.save(Node {
             level,
@@ -467,7 +473,7 @@ fn put_at(io: &mut impl NodeIo, tree: Option<Ref>, key: Text, level: u32, value:
         updated.entries[i] = Entry { key, value };
         return Ok(io.save(updated));
     }
-    // Same level, new key: it lands between two entries and cuts the child in that gap in two.
+    // Same level, new key. The key lands between two entries and cuts the child in that gap in two.
     let (left, right) = split(io, node.children[i], &key)?;
     let mut updated = io.edit(tree_ref, node);
     updated.entries.insert(i, Entry { key, value });
@@ -481,7 +487,7 @@ pub fn remove(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<Opti
     let i = gap_index(&node.entries, key);
 
     if node.entries.get(i).is_some_and(|entry| &*entry.key == key) {
-        // The gaps either side of the removed key become one, so their subtrees are joined.
+        // The gaps on either side of the removed key become one, so their subtrees are joined.
         let joined = join(io, node.children[i], node.children[i + 1])?;
         let mut updated = io.edit(tree_ref, node);
         if updated.entries.len() == 1 {
@@ -502,7 +508,7 @@ pub fn remove(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<Opti
     Ok(Some(io.save(updated)))
 }
 
-/// The trees of the keys below and above `key`, which must not be in the tree.
+/// Splits a tree into the trees of the keys below and above `key`. `key` must not be in the tree.
 fn split(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<(Option<Ref>, Option<Ref>)> {
     let Some(tree_ref) = tree else { return Ok((None, None)) };
     let node = io.load(tree_ref)?;
@@ -513,7 +519,7 @@ fn split(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<(Option<R
     let mut right_children = vec![right];
     right_children.extend(node.children.drain(i + 1..));
     node.children[i] = left;
-    // A half with no keys at this level is not a node of its own: its subtree stands in for it.
+    // A half with no keys at this level is not a node of its own. Its subtree stands in for it.
     let level = node.level;
     let left = if node.entries.is_empty() { left } else { Some(io.save(node)) };
     let right = if right_entries.is_empty() {
@@ -528,7 +534,8 @@ fn split(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<(Option<R
     Ok((left, right))
 }
 
-/// One tree holding the keys of both; every key in `a` sorts before every key in `b`.
+/// Joins two trees into one that holds the keys of both. Every key in `a` must sort before every
+/// key in `b`.
 fn join(io: &mut impl NodeIo, a: Option<Ref>, b: Option<Ref>) -> Result<Option<Ref>> {
     let (Some(a_ref), Some(b_ref)) = (a, b) else { return Ok(a.or(b)) };
     let left = io.load(a_ref)?;

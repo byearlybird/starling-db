@@ -10,7 +10,7 @@ export function Page({
   children,
 }: {
   eyebrow?: string;
-  /** A string is set in Geist Pixel; pass an `EditableText` with the `app-title` class for one that can be edited. */
+  /** A string is set in Geist Pixel. For a title that can be edited, pass an `EditableText` with the `app-title` class. */
   title: ReactNode;
   status: SyncState;
   /** Shows "← Projects" in place of the eyebrow. */
@@ -40,7 +40,7 @@ export function Page({
   );
 }
 
-/** Text to change in place: saved when it loses focus or on Enter, if it changed. */
+/** Text to change in place. If it changed, it is saved when it loses focus or on Enter. */
 export function EditableText({
   value,
   label,
@@ -53,7 +53,7 @@ export function EditableText({
   onRename: (value: string) => void;
 }) {
   return (
-    // Keyed by the value, so a value that changes on another device replaces what is shown.
+    // Keyed by the value, so that a change made on another device replaces what is shown.
     <input
       key={value}
       className={className}
@@ -137,7 +137,7 @@ export function AddForm({
   );
 }
 
-/** A task as the apps' queries give it: starlingdb's `Found<Task>`. */
+/** A task as the apps' queries return it: starlingdb's `Found<Task>`. */
 export type TaskItem = { id: string; values: { title: string; done: boolean } };
 
 export function TaskList({
@@ -176,7 +176,7 @@ export function TaskList({
   );
 }
 
-/** Things to open, by name, or `empty` when there are none. */
+/** A list of things to open, by name. Shows `empty` when there are none. */
 export function OpenList({
   items,
   empty,
@@ -222,7 +222,7 @@ export function ShareLink({
   return (
     <div className="app-share">
       <p>{intro}</p>
-      {/* Black on white in both themes: that's what cameras read best. */}
+      {/* Black on white in both themes, because cameras read that best. */}
       <div className="app-qr">
         <QRCodeSVG value={link} size={168} marginSize={2} />
       </div>

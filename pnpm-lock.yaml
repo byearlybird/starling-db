@@ -35,6 +35,9 @@ importers:
       '@starlingdb/editor':
         specifier: workspace:*
         version: link:../../packages/editor
+      '@starlingdb/worker':
+        specifier: workspace:*
+        version: link:../../packages/worker
       astro:
         specifier: ^7.4.13
         version: 7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(typescript@5.9.3)(yaml@2.9.1)

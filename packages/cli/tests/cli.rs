@@ -18,14 +18,14 @@ fn run(args: &[&str]) -> Output {
         .unwrap()
 }
 
-/// What a command that must succeed printed.
+/// Runs a command that must succeed, and returns the JSON it printed.
 fn ok(args: &[&str]) -> Json {
     let output = run(args);
     assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// What a command that must fail said, and its exit code.
+/// Runs a command that must fail. Returns its exit code and what it printed on stderr.
 fn fails(args: &[&str]) -> (i32, String) {
     let output = run(args);
     assert!(
@@ -48,7 +48,7 @@ fn todos(dir: &Path) -> String {
     todos_written(dir).0
 }
 
-/// The file `todos` makes, and what its first write printed.
+/// Writes the file that `todos` returns. Returns its path and what its first write printed.
 fn todos_written(dir: &Path) -> (String, Json) {
     let file = path(dir, "todos.starling");
     let written = write(
@@ -85,7 +85,7 @@ fn two_agents_branch_edit_and_merge_to_the_same_records() {
         ok(&["changes", &a]),
         json!({ "since": "the branch was made or last merged", "changed": [] })
     );
-    // The branch's starting point is kept beside it: without it, every record counts as a change.
+    // The branch's starting point is kept beside it. Without it, every record counts as a change.
     let base = format!("{a}.base");
     let kept = std::fs::read(&base).unwrap();
     std::fs::remove_file(&base).unwrap();
@@ -130,7 +130,7 @@ fn two_agents_branch_edit_and_merge_to_the_same_records() {
     assert_eq!(ids(&dry["changed"]), ["a1", "t1", "t3"]);
     assert_eq!(ok(&["verify", &main])["root"], before);
 
-    // Merged in either order, the two end with the same records.
+    // Merged in either order, the two files end with the same records.
     let other = path(&dir, "other.starling");
     ok(&["branch", &main, &other]);
     let merged = ok(&["merge", &main, &a]);
@@ -167,8 +167,8 @@ fn each_write_has_a_name_of_its_own_so_any_copy_merges() {
     assert_eq!(first["created"], false);
     assert!(!Path::new(&format!("{main}.device")).exists());
 
-    // Copied as git or `cp` copies a file, not by `branch`: the copies write the same field of the
-    // same record from the same start, and still never carry one stamp for two values.
+    // Copied as git or `cp` copies a file, not by `branch`. The copies write the same field of the
+    // same record from the same start. They still never carry one stamp for two values.
     let (start, copy) = (path(&dir, "start.starling"), path(&dir, "copy.starling"));
     std::fs::copy(&main, &start).unwrap();
     std::fs::copy(&main, &copy).unwrap();
@@ -191,7 +191,7 @@ fn each_write_has_a_name_of_its_own_so_any_copy_merges() {
     };
     assert_ne!(stamp(&main), stamp(&copy));
 
-    // `--base` names where both started, which no `.base` file says here.
+    // `--base` names where both started. No `.base` file says so here.
     let (one, two) = (path(&dir, "one.starling"), path(&dir, "two.starling"));
     std::fs::copy(&main, &one).unwrap();
     std::fs::copy(&copy, &two).unwrap();
@@ -214,7 +214,7 @@ fn each_write_has_a_name_of_its_own_so_any_copy_merges() {
     );
 }
 
-/// Git merges a database file through `starlingdb merge`, as the README sets it up.
+/// Git merges a database file through `starlingdb merge`, when it is set up as the README says.
 #[test]
 fn git_merges_a_database_file_through_starling() {
     let dir = temp_dir("git");
@@ -415,13 +415,13 @@ fn a_merge_reports_the_edits_it_drops() {
     write(
         &main,
         json!([
-            // The same field as the agent, to another value: one of the two is dropped.
+            // The same field as the agent, set to another value. One of the two is dropped.
             { "op": "update", "collection": "todos", "id": "t1", "values": { "title": "Buy soy milk" } },
-            // The same field, to the same value: nothing is lost.
+            // The same field, set to the same value. Nothing is lost.
             { "op": "update", "collection": "todos", "id": "t2", "values": { "done": true } },
             // A deletion wins, so the agent's edit of t3 goes with it.
             { "op": "delete", "collection": "todos", "id": "t3" },
-            // The same new ID on both sides: there is no base to compare with.
+            // The same new ID on both sides. There is no base to compare with.
             { "op": "insert", "collection": "todos", "id": "n1", "values": { "title": "From a person" } },
         ]),
     );
@@ -450,7 +450,7 @@ fn a_merge_reports_the_edits_it_drops() {
         &json!({ "collection": "todos", "id": "t3", "deletedBy": "ours", "dropped": { "title": "Book trains" }, "kept": "ours" })
     );
 
-    // Whichever side a field's write is kept from, the merge itself holds that value.
+    // The merge itself holds the value that it kept, whichever side the value came from.
     for conflict in &conflicts[..2] {
         let kept = &conflict[conflict["kept"].as_str().unwrap()];
         let field = conflict["field"].as_str().unwrap();
@@ -470,7 +470,7 @@ fn a_merge_reports_the_edits_it_drops() {
     let merged = ok(&["merge", &main, &agent]);
     assert_eq!(merged["conflicts"], dry["conflicts"]);
 
-    // Two files neither of which is a branch have no base: no conflicts can be told apart.
+    // Two files that are not branches have no base. So the merge cannot tell which edits conflict.
     let (one, two) = (path(&dir, "one.starling"), path(&dir, "two.starling"));
     write(
         &one,
@@ -484,7 +484,8 @@ fn a_merge_reports_the_edits_it_drops() {
     assert_eq!((&unrelated["base"], &unrelated["conflicts"]), (&Json::Null, &Json::Null));
 }
 
-/// A record's values once `other` is merged into a copy of `file`, leaving both as they are.
+/// Merges `other` into a copy of `file`, and returns the record's values from the copy. Both files
+/// stay as they are.
 fn values_after_merge(dir: &Path, file: &str, other: &str, id: &str) -> Json {
     let copy = path(dir, &format!("check-{id}.starling"));
     std::fs::copy(file, &copy).unwrap();
@@ -506,7 +507,7 @@ fn a_merge_moves_the_base_so_settled_conflicts_stay_settled() {
     assert_eq!(first["conflicts"].as_array().unwrap().len(), 1);
     assert_eq!(first["baseMoved"], true);
 
-    // The agent goes on, and touches only `done`: the title settled above is no conflict again,
+    // The agent goes on, and touches only `done`. The title settled above is not a conflict again,
     // whichever side kept it.
     update(&agent, json!({ "done": true }));
     let second = ok(&["merge", &main, &agent]);
@@ -544,7 +545,7 @@ fn a_merge_moves_the_base_so_settled_conflicts_stay_settled() {
     let merged = ok(&["merge", &copy, &agent, &format!("--base={given}")]);
     assert_eq!(merged["baseMoved"], false);
     assert_eq!(std::fs::read(&given).unwrap(), given_before);
-    // Git's ancestor for a file both branches added is empty, and stays empty.
+    // Git's ancestor for a file that both branches added is empty. It stays empty.
     let empty = path(&dir, "empty");
     std::fs::write(&empty, b"").unwrap();
     ok(&["merge", &copy, &agent, &format!("--base={empty}")]);

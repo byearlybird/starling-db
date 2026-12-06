@@ -5,10 +5,11 @@ type Env = { HOMES: DurableObjectNamespace<Home>; PROJECTS: DurableObjectNamespa
 
 export class Home extends SyncedObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-shared-home"); // the name this copy writes under: no device may share it
+    super(ctx, env, "tasks-shared-home"); // The name this copy writes under. No device may use the same name.
   }
 
-  // Never deleted: a deleted ID can't be inserted again, and the person may be invited back.
+  // A membership is never deleted, because a deleted ID can't be inserted again and the person may
+  // be invited back.
   setMembership(project: string, member: boolean) {
     if (this.db.get("projects", project)) this.db.update("projects", project, { member });
     else this.db.insert("projects", project, { member });
@@ -22,7 +23,7 @@ const INVITE_DAYS = 7;
 
 export class Project extends SyncedObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-shared-project"); // the name this copy writes under: no device may share it
+    super(ctx, env, "tasks-shared-project"); // The name this copy writes under. No device may use the same name.
   }
 
   members(): Member[] {
@@ -73,7 +74,7 @@ export class Project extends SyncedObject<Env> {
     return true;
   }
 
-  // The owner may remove anyone else; a member may remove only themselves.
+  // The owner may remove anyone else. A member may remove only themselves.
   remove(by: string, person: string): boolean {
     const members = this.members();
     const remover = members.find((member) => member.person === by);
@@ -100,7 +101,7 @@ const forbidden = () => new Response("forbidden", { status: 403 });
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    // Sockets cannot send headers from a browser, so the key comes in the query there.
+    // A browser's socket cannot send headers, so for sockets the key comes in the query.
     const key =
       url.searchParams.get("key") ?? request.headers.get("Authorization")?.replace(/^Bearer /, "");
     if (!key || !KEY.test(key)) return new Response("no key", { status: 401 });

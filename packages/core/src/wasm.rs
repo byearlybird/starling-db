@@ -1,6 +1,7 @@
-// `Db` as a JavaScript class; values cross as JSON. A Rust transaction borrows its database, which
-// JavaScript cannot hold between calls, so while a `transaction` function runs its transaction sits
-// suspended in `Inner` (`Tx::suspend`), and each call on `tx` resumes it, works and suspends it again.
+// `Db` as a JavaScript class. Values cross between Rust and JavaScript as JSON. A Rust transaction
+// borrows its database, and JavaScript cannot hold a borrow between calls. So while a `transaction`
+// function runs, its transaction sits suspended in `Inner` (`Tx::suspend`). Each call on `tx`
+// resumes it, does its work and suspends it again.
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -20,12 +21,13 @@ struct Inner {
     db: Db,
     /// The transaction a `transaction` function is running in, and its number.
     open: Option<(u32, Suspended)>,
-    /// How many transactions `transaction` has begun, to tell one's `tx` from an earlier one's.
+    /// How many transactions `transaction` has begun. The number tells one transaction's `tx` from
+    /// an earlier one's.
     begun: u32,
 }
 
-// wasm-bindgen would declare every value that crosses as `any`. wasm.d.ts declares the classes
-// instead, generic over the app's collections, so each item below skips its own declaration.
+// wasm-bindgen would declare every value that crosses as `any`. Instead, wasm.d.ts declares the
+// classes, generic over the app's collections. So each item below skips its own declaration.
 #[wasm_bindgen(typescript_custom_section)]
 const DECLARATIONS: &str = include_str!("wasm.d.ts");
 
@@ -35,7 +37,7 @@ pub struct WasmDb {
 }
 
 /// One sync on the asking copy, between `askSync` and its last `finishSync`. It holds what this copy
-/// has learned of the other's tree, and nothing of its own file.
+/// has learned of the other copy's tree, and nothing of its own file.
 #[wasm_bindgen(js_name = SyncSession, skip_typescript)]
 pub struct WasmSyncSession {
     session: SyncSession,
@@ -51,7 +53,7 @@ impl WasmSyncSession {
 /// What a `transaction` function is given. It works only until that function returns.
 #[wasm_bindgen(js_name = Tx, skip_typescript)]
 pub struct WasmTx {
-    /// Weak, so a `tx` JavaScript still holds does not keep a closed database's file open.
+    /// Weak, so a `tx` that JavaScript still holds does not keep a closed database's file open.
     inner: Weak<RefCell<Inner>>,
     number: u32,
 }
@@ -64,8 +66,8 @@ fn invalid<T>(message: &str) -> Result<T> {
     Err(Error::Invalid(message.into()))
 }
 
-/// A JavaScript value as the JSON it stringifies to. `what` names it in the error for a value JSON
-/// cannot hold, such as `undefined` or a function.
+/// Converts a JavaScript value to the JSON it stringifies to. `what` names the value in the error
+/// for a value that JSON cannot hold, such as `undefined` or a function.
 fn from_js(value: &JsValue, what: &str) -> Result<Json> {
     let not_json = || Error::Invalid(format!("{what} must be a value JSON can hold"));
     let text = js_sys::JSON::stringify(value)
@@ -79,7 +81,8 @@ fn to_js(value: &Json) -> JsValue {
     js_sys::JSON::parse(&value.to_string()).expect("serde_json writes JSON that JSON.parse reads")
 }
 
-// The operations, on a transaction: `Db` runs each in one of its own, `Tx` in the open one.
+// The operations, on a transaction. `Db` runs each in a transaction of its own. `Tx` runs each in
+// the open transaction.
 
 fn insert(tx: &mut Tx, collection: &str, id: &str, values: &JsValue) -> Result<()> {
     tx.insert(collection, id, from_js(values, "a record's values")?)
@@ -113,8 +116,8 @@ fn stamps(tx: &mut Tx, collection: &str, id: &str) -> Result<JsValue> {
     Ok(to_js(&Json::Object(stamps.collect())))
 }
 
-/// The fields of a record in its text encoding, each as `{ name, stamp, json }`: the stamp as
-/// `<counter>.<device>` and the value as its JSON text. `undefined` for a deleted record.
+/// The fields of a record in its text encoding, each as `{ name, stamp, json }`. The stamp is
+/// `<counter>.<device>`, and the value is its JSON text. Returns `undefined` for a deleted record.
 #[wasm_bindgen(js_name = recordFields, skip_typescript)]
 pub fn record_fields(record: &str) -> std::result::Result<JsValue, JsError> {
     let fields = match records::decode(record).map_err(thrown)? {
@@ -148,7 +151,7 @@ pub fn record_text(fields: JsValue) -> std::result::Result<String, JsError> {
             record.insert(name.to_owned(), Field { stamp, value });
         }
         let text = records::encode(&Record::Live(record));
-        // Refuses a field name or device no store would write.
+        // Refuses a field name or device that no store would write.
         records::check(&text)?;
         Ok(text)
     };
@@ -195,8 +198,9 @@ fn changed_to_js(changed: &[Changed]) -> JsValue {
 }
 
 impl WasmDb {
-    /// The database, for a call made on `Db` itself. Refused while a `transaction` function runs:
-    /// a second transaction would not see the first one's writes, and could not commit beside it.
+    /// The database, for a call made on `Db` itself. It is refused while a `transaction` function
+    /// runs. A second transaction would not see the first one's writes, and could not commit
+    /// beside it.
     fn db(&self) -> Result<std::cell::RefMut<'_, Db>> {
         let inner = self.inner.borrow_mut();
         if inner.open.is_some() {
@@ -220,7 +224,8 @@ impl WasmDb {
         self.db().and_then(|mut db| run(&mut db.begin())).map_err(thrown)
     }
 
-    /// The class over a database that Rust opened: JavaScript's only way to one is the constructor.
+    /// Wraps a database that Rust opened in the JavaScript class. JavaScript's only way to open one
+    /// is the constructor.
     pub fn from_db(db: Db) -> WasmDb {
         let inner = Inner { db, open: None, begun: 0 };
         WasmDb {
@@ -231,25 +236,25 @@ impl WasmDb {
 
 #[wasm_bindgen(js_class = Db)]
 impl WasmDb {
-    /// Opens the database in a file, taking over its handle: an OPFS file's, or any object with the
-    /// methods `file.rs` calls on one. An empty file becomes an empty database. `device` names this
-    /// copy in its writes: unique to it. Keep it the same on every open where you can, but a change
-    /// is safe.
+    /// Opens the database in a file, and takes ownership of the file's handle. The handle is an OPFS
+    /// file's handle, or any object with the methods that `file.rs` calls on one. An empty file
+    /// becomes an empty database. `device` names this copy in its writes, and must be unique to it.
+    /// Keep it the same on every open where you can, but a change is safe.
     #[wasm_bindgen(constructor)]
     pub fn new(handle: FileSystemSyncAccessHandle, device: &str) -> std::result::Result<WasmDb, JsError> {
         let db = Db::open_file(File::from_handle(handle, "the file"), device).map_err(thrown)?;
         Ok(WasmDb::from_db(db))
     }
 
-    /// 32 hex characters, equal for two databases exactly when they hold the same records;
-    /// `undefined` when empty.
+    /// The root hash, as 32 hex characters. Two databases have equal roots exactly when they hold
+    /// the same records. `undefined` when empty.
     pub fn root(&self) -> Option<String> {
         self.inner.borrow().db.root().map(|root| hex(&root))
     }
 
-    /// Calls `run` with a `tx` to read and write through, then commits everything it wrote as one
-    /// commit and returns what `run` returned. Reads on `tx` see its earlier writes. If `run`
-    /// throws, nothing is written and the error is thrown on. `run` must not be async: a
+    /// Calls `run` with a `tx` to read and write through. Then it commits everything `run` wrote as
+    /// one commit, and returns what `run` returned. Reads on `tx` see its earlier writes. If `run`
+    /// throws, nothing is written and the error is thrown on. `run` must not be async, because a
     /// transaction cannot stay open while other calls run.
     pub fn transaction(&self, run: &js_sys::Function) -> std::result::Result<JsValue, JsValue> {
         let number = {
@@ -266,7 +271,7 @@ impl WasmDb {
             inner: Rc::downgrade(&self.inner),
             number,
         };
-        // No borrow is held here: `run` reaches the database through `tx`.
+        // No borrow is held here. `run` reaches the database through `tx`.
         let returned = run.call1(&JsValue::NULL, &tx.into());
 
         let mut inner = self.inner.borrow_mut();
@@ -282,7 +287,7 @@ impl WasmDb {
         Ok(returned)
     }
 
-    /// Creates a record from an object. An ID already in use, or deleted, throws.
+    /// Creates a record from an object. It throws if the ID is already in use or deleted.
     pub fn insert(&self, collection: &str, id: &str, values: JsValue) -> std::result::Result<(), JsError> {
         self.commit(|tx| insert(tx, collection, id, &values))
     }
@@ -297,7 +302,7 @@ impl WasmDb {
         self.commit(|tx| tx.delete(collection, id))
     }
 
-    /// Many writes in one commit, all or none, in one call: an array of
+    /// Makes many writes in one call and one commit, all or none. `writes` is an array of
     /// `{ op: "insert" | "update", collection, id, values }` and `{ op: "delete", collection, id }`.
     pub fn write(&self, writes: JsValue) -> std::result::Result<(), JsError> {
         self.commit(|tx| {
@@ -319,7 +324,7 @@ impl WasmDb {
     }
 
     /// The matching live records as `{ id, values }`. `options` is `{ where, orderBy, offset, limit }`,
-    /// each optional; without it, every record in ID order.
+    /// each optional. Without `options`, returns every record in ID order.
     pub fn query(&self, collection: &str, options: JsValue) -> std::result::Result<JsValue, JsError> {
         self.read(|tx| query(tx, collection, &options))
     }
@@ -329,7 +334,7 @@ impl WasmDb {
         self.read(|tx| tx.count(collection, &query_options(&options)?))
     }
 
-    /// The names of the collections anything was ever written to, in order.
+    /// The names of the collections that anything was ever written to, in order.
     pub fn collections(&self) -> std::result::Result<Vec<String>, JsError> {
         self.read(|tx| tx.collections())
     }
@@ -355,15 +360,15 @@ impl WasmDb {
         self.db().and_then(|db| db.size_bytes()).map(|size| size as f64).map_err(thrown)
     }
 
-    /// A `Map` from each value of `field` to how many matching records hold it, with `undefined`
-    /// for records without a single value there. `where` is a query's `where`, or left out.
+    /// A `Map` from each value of `field` to how many matching records hold it. The key `undefined`
+    /// counts records without a single value there. `where` is a query's `where`, or left out.
     #[wasm_bindgen(js_name = countBy)]
     pub fn count_by(&self, collection: &str, field: &str, r#where: JsValue) -> std::result::Result<js_sys::Map, JsError> {
         self.read(|tx| count_by(tx, collection, field, &r#where))
     }
 
-    /// Merges in every record of another open database that differs from this one's, and returns
-    /// the records it changed here as `{ collection, id }`.
+    /// Merges in every record of another open database that differs from this one's. Returns the
+    /// records it changed here as `{ collection, id }`.
     #[wasm_bindgen(js_name = mergeFrom)]
     pub fn merge_from(&self, other: &WasmDb) -> std::result::Result<JsValue, JsError> {
         if Rc::ptr_eq(&self.inner, &other.inner) {
@@ -373,7 +378,8 @@ impl WasmDb {
         merge().map(|changed| changed_to_js(&changed)).map_err(thrown)
     }
 
-    /// Reads everything in the file and checks it against its hashes; throws where it is damaged.
+    /// Reads everything in the file and checks it against its hashes. Throws where the file is
+    /// damaged.
     pub fn verify(&self) -> std::result::Result<(), JsError> {
         self.db().and_then(|db| db.verify()).map_err(thrown)
     }
@@ -391,9 +397,9 @@ impl WasmDb {
         Ok(to_js(&Json::Array(changes.iter().map(Change::to_json).collect())))
     }
 
-    /// Merges changes from another database in one commit: any order, any number of times. A
-    /// change is `{ collection, id, record }`, the record in its text encoding. Returns the records it
-    /// changed here as `{ collection, id }`.
+    /// Merges changes from another database in one commit. Changes may come in any order, any
+    /// number of times. A change is `{ collection, id, record }`, with the record in its text
+    /// encoding. Returns the records it changed here as `{ collection, id }`.
     pub fn merge(&self, changes: JsValue) -> std::result::Result<JsValue, JsError> {
         let merge = || {
             let Json::Array(changes) = from_js(&changes, "changes")? else {
@@ -405,9 +411,10 @@ impl WasmDb {
         merge().map(|changed| changed_to_js(&changed)).map_err(thrown)
     }
 
-    /// Answers a sync request from another copy: merges in the records it brings, then answers
-    /// with what it asks for. The answer is `{ root, nodes, changes, after, gone }`,
-    /// each part but the root left out when empty.
+    /// Answers a sync request from another copy. It merges in the records the request brings, then
+    /// answers with what the request asks for. The answer is
+    /// `{ root, nodes, changes, want, after, gone }`.
+    /// Each part except the root is left out when empty.
     #[wasm_bindgen(js_name = answerSync)]
     pub fn answer_sync(&self, request: JsValue) -> std::result::Result<JsValue, JsError> {
         let answer = || {
@@ -424,9 +431,9 @@ impl WasmDb {
         asked.map(|session| WasmSyncSession { session }).map_err(thrown)
     }
 
-    /// Merges in `reply`, the answer to `session.request()`, and returns `{ changed, next }`: the
-    /// records it changed here, and the next request to send and finish the same way, or "same" or
-    /// "differ".
+    /// Merges in `reply`, the answer to `session.request()`, and returns `{ changed, next }`.
+    /// `changed` is the records it changed here. `next` is the next request to send and finish the
+    /// same way, or "same" or "differ".
     #[wasm_bindgen(js_name = finishSync)]
     pub fn finish_sync(&self, session: &mut WasmSyncSession, reply: JsValue) -> std::result::Result<JsValue, JsError> {
         let mut finish = || {
@@ -445,7 +452,8 @@ impl WasmDb {
         Ok(result.into())
     }
 
-    /// Flushes and releases the file, so it can be opened again. The object cannot be used after.
+    /// Flushes and releases the file, so it can be opened again. The object cannot be used
+    /// afterwards.
     pub fn close(self) -> std::result::Result<(), JsError> {
         let inner = Rc::try_unwrap(self.inner).ok().expect("only `Db` holds its database strongly");
         inner.into_inner().db.close().map_err(thrown)

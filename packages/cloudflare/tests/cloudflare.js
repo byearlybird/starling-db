@@ -1,6 +1,6 @@
-// A server's copy in a Cloudflare Durable Object, on the Workers runtime that Miniflare runs
-// locally: the file `durableFile` keeps in the object's storage, and devices syncing with the
-// copy in it.
+// Tests a server's copy in a Cloudflare Durable Object, on the Workers runtime that Miniflare runs
+// locally. It covers the file that `durableFile` keeps in the object's storage, and devices
+// syncing with the copy in that file.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,8 +8,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { openInMemory } from "@starlingdb/core";
-// Sets up the wasm from its file, for the devices here: `openInMemory` would fetch it, which Node
-// cannot do from disk.
+// Sets up the wasm from its file, for the devices in this test. `openInMemory` would fetch it, and
+// Node cannot fetch from disk.
 import "@starlingdb/core/node";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +18,7 @@ const storage = mkdtempSync(join(tmpdir(), "starling-objects-"));
 function start() {
   return new Miniflare({
     modules: true,
-    // tests/worker.js, as wrangler bundled it.
+    // tests/worker.js, as bundled by wrangler.
     modulesRoot: join(here, ".wrangler/test"),
     scriptPath: join(here, ".wrangler/test/worker.js"),
     modulesRules: [
@@ -46,11 +46,11 @@ async function call(name, method, ...parameters) {
 }
 
 try {
-  // A file as it is made, reaching across several of its pages, each a row of 16 KiB.
+  // A file made with the default layout, reaching across several pages. Each page is a row of 16 KiB.
   const made = await call("file", "checkFile", 600, 100_000);
   assert.equal(made.longest, 16 * 1024);
   assert.ok(made.pages > 1);
-  // Files as versions with other page sizes would have left them: read and written as they are.
+  // Files as versions with other page sizes would have left them. They must be read and written as they are.
   for (const pageBytes of [1, 7, 64]) {
     assert.ok(
       (await call(`file-${pageBytes}`, "checkFile", 1500, 300, pageBytes)).longest <= pageBytes,
@@ -70,7 +70,7 @@ try {
   });
   await laptop.sync(exchange);
 
-  // Each writes another field of the record while apart: both changes are kept.
+  // While apart, each device writes a different field of the record. Both changes are kept.
   await laptop.update("todos", "a", { title: "Buy oat milk" });
   await phone.update("todos", "a", { done: true });
   await laptop.sync(exchange);
@@ -79,7 +79,7 @@ try {
   assert.deepEqual(await laptop.get("todos", "a"), { title: "Buy oat milk", done: true });
   assert.equal(await laptop.root(), await phone.root());
 
-  // Enough records to fill many pages of the object's file, then half of them deleted.
+  // Write enough records to fill many pages of the object's file, then delete half of them.
   await laptop.transaction((tx) => {
     for (let n = 0; n < 1000; n++)
       tx.insert("todos", `bulk-${n}`, { title: `Todo ${n} ${"x".repeat(n % 700)}`, done: false });
@@ -97,7 +97,7 @@ try {
   assert.deepEqual(await call("user-2", "inspect"), { count: 0 });
   console.log("devices sync through a Durable Object: passed");
 
-  // `SyncedObject`: a device syncs by POSTing to it, and hears of changes on a socket.
+  // `SyncedObject`. A device syncs by POSTing to it, and hears of changes on a socket.
   const device = "http://worker/shared/device";
   const post = async (request) => {
     const response = await worker.dispatchFetch(device, {
@@ -108,7 +108,7 @@ try {
       throw Object.assign(new Error(await response.text()), { status: response.status });
     return response.json();
   };
-  // A real socket, as a browser opens one, to the address the runtime listens at.
+  // A real socket, as a browser opens one, to the address the runtime listens on.
   const live = new URL("/shared/device", await worker.ready);
   live.protocol = "ws:";
   const webSocket = new WebSocket(live);
@@ -118,20 +118,20 @@ try {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
   const tablet = await openInMemory("tablet");
-  await tablet.sync(post); // nothing to say yet: the copy doesn't change, so no one is told
+  await tablet.sync(post); // Nothing new yet. The copy doesn't change, so no one is told.
   await settle();
   assert.deepEqual(heard, []);
   await tablet.insert("todos", "t", { title: "From the tablet" });
   await tablet.sync(post);
-  await call("shared", "add", "s", "From the server"); // a method of the app's own, which calls `changed`
+  await call("shared", "add", "s", "From the server"); // The app's own method, which calls `changed`.
   await settle();
   assert.deepEqual(heard, ["changed", "changed"]);
   await tablet.sync(post);
   assert.deepEqual(await tablet.get("todos", "s"), { title: "From the server" });
 
-  // Closed: what it held is deleted, a sync is answered 410, and sockets are closed with 4410:
-  // the one that was open, and one opened after. Node's socket waits some seconds for the
-  // connection to drop before it says so.
+  // After close, what the object held is deleted and a sync is answered 410. Sockets are closed
+  // with 4410: both the one that was open and one opened afterwards. Node's socket waits some
+  // seconds for the connection to drop before it reports the close.
   const closeCode = (socket) =>
     new Promise((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
   const hungUp = closeCode(webSocket);
@@ -140,7 +140,7 @@ try {
   assert.deepEqual(await Promise.all([hungUp, closeCode(new WebSocket(live))]), [4410, 4410]);
   console.log("a SyncedObject syncs, tells its sockets, and closes: passed");
 
-  // The runtime is stopped and started: the object opens the file its storage kept.
+  // Stop and start the runtime. The object opens the file that its storage kept.
   await worker.dispose();
   worker = start();
   assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });

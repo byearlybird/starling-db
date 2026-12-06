@@ -1,8 +1,9 @@
-// The editor reads and writes through the `SharedDb` it is given, so on the app's own origin it
-// works on the app's OPFS file, taking turns with the app's tabs, and its writes are stamped with
-// the device name that file was opened as. It shows what was there when it last read, and reads
-// only what an action changes: a page turn reads that page, and Refresh reads everything again.
-// Merge a copy syncs with the copy in memory, and leaves the copy's file as it was.
+// The editor reads and writes through the `SharedDb` it is given. So on the app's own origin it
+// works on the app's OPFS file and takes turns with the app's tabs. Its writes are stamped with
+// the device name that the file was opened with.
+// It shows what was there when it last read. It reads only what an action changes: a page turn
+// reads that page, and Refresh reads everything again.
+// "Merge a copy" syncs with the copy in memory, and leaves the copy's file unchanged.
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 import type { Query, Untyped } from "@starlingdb/core/wasm";
 import { mergeReport, parseEdit, parseRecord } from "./edit";
@@ -28,7 +29,7 @@ const PAGE_SIZE = 20;
 const DELETED_SHOWN = 100;
 const FILE_DEVICE = "editor";
 
-/** What Verify last found, for the database being looked at. */
+/** What Verify last found for the database being looked at. */
 type Check =
   | { kind: "unchecked" }
   | { kind: "checking" }
@@ -36,23 +37,25 @@ type Check =
   | { kind: "damaged"; message: string };
 
 /**
- * The database being looked at: the one `mount` was given, or one opened from a file, which the
- * editor closes, and whose changes are lost unless it is downloaded.
+ * The database being looked at. It is either the one `mount` was given, or one opened from a file.
+ * The editor closes a database opened from a file, and its changes are lost unless it is
+ * downloaded.
  */
 type Source =
   | { kind: "given"; db: SharedDb; name: string }
   | { kind: "file"; db: SharedDb; name: string; unsaved: boolean };
 
 /**
- * What is being looked at. The query is the one last run, not what the bar holds while typing: a
- * new search is a new object, so the same object is the same search.
+ * What is being looked at.
+ * The query is the one last run, not what the search bar holds while typing. A new search is a new
+ * object, so the same object means the same search.
  */
 type View = { collection: string | undefined; query: Query<Untyped[string]>; offset: number };
 
 /** What was last read, and the view it was read for. */
 type Shown = { view: View; sidebar: Sidebar; page: Page };
 
-/** Shows `db`, called `name` in the top bar, in `element`, replacing what it held. */
+/** Shows `db` in `element`, replacing what `element` held. The top bar calls the database `name`. */
 export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   element.replaceChildren(shell());
   const queryForm = find<HTMLFormElement>(element, "[data-query]");
@@ -60,9 +63,9 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   let source: Source = { kind: "given", db, name };
   let view: View = { collection: undefined, query: {}, offset: 0 };
   let shown: Shown | undefined;
-  // A read that finished after a later one began is out of date, and is dropped.
+  // A read that finishes after a later read began is out of date, and is dropped.
   let reads = 0;
-  // Counts the changes that make the last Verify result out of date: a write, a merge, another file.
+  // Counts the changes that make the last Verify result out of date: a write, a merge, or another file.
   let changes = 0;
 
   /** Shows `next`, reading only what the last read does not hold for it. */
@@ -116,7 +119,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     if (check.kind === "damaged") showError(`The file is damaged: ${check.message}`);
   }
 
-  /** The database changed, or is another: what was read and what Verify found no longer hold. */
+  /** Marks the last read and the last Verify result as out of date, because the database changed or was replaced. */
   function outdate(): void {
     shown = undefined;
     changes++;
@@ -167,8 +170,8 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
       return showError(`${file.name} could not be opened: ${messageOf(failure)}`);
     }
     try {
-      // A sync with the copy in memory, which is dropped after: what this database sends it is
-      // lost, and only says whether the copy lacked anything.
+      // Sync with the copy in memory, which is dropped afterwards. What this database sends it is
+      // lost. It only tells whether the copy lacked anything.
       const copyRoot = await copy.root();
       const { changed } = await source.db.sync((request) => copy.answerSync(request));
       const same = (await copy.root()) === copyRoot;
@@ -207,7 +210,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     }
   }
 
-  /** Makes a write from a form. True once made; if refused, false, and the form says why. */
+  /** Makes a write from a form. Returns true once made. If refused, returns false, and the form says why. */
   async function write(form: HTMLElement, run: (db: SharedDb) => Promise<void>): Promise<boolean> {
     try {
       await run(source.db);
@@ -224,7 +227,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     const collection = view.collection;
     if (collection === undefined) return;
     try {
-      // Read again, as the card shows what was there when the page was read.
+      // Read again, because the card shows what was there when the page was read.
       const state = await source.db.state(collection, id);
       if (state.kind !== "live")
         return showError(
@@ -296,7 +299,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     find<HTMLInputElement>(element, selector).addEventListener("change", (event) => {
       const input = event.target as HTMLInputElement;
       const file = input.files?.[0];
-      // So that choosing the same file again is a change too.
+      // Clear the input, so that choosing the same file again also counts as a change.
       input.value = "";
       if (file) void run(file);
     });
@@ -324,7 +327,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
           offset: Math.max(0, view.offset + Number(button.dataset.step) * PAGE_SIZE),
         });
       case "refresh":
-        // Another tab may have written to the file since. One opened from disk is this page's alone.
+        // Another tab may have written to the file since. A file opened from disk belongs to this page alone.
         if (source.kind === "given") outdate();
         shown = undefined;
         return void show(view);
@@ -369,7 +372,10 @@ async function readSidebar(db: SharedDb): Promise<Sidebar> {
   return { collections, sizeBytes: await db.sizeBytes(), root: await db.root() };
 }
 
-/** The page `view` asks for. What `held` already has for the same collection, search or page is kept, not read. */
+/**
+ * Reads the page that `view` asks for.
+ * Whatever `held` already has for the same collection, search or page is reused, not read again.
+ */
 async function readPage(
   db: SharedDb,
   collection: string,
@@ -383,7 +389,7 @@ async function readPage(
     docs:
       samePage?.page.docs ??
       (await db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE })),
-    // The same query as for the records, as `orderBy` leaves out records without the field.
+    // Use the same query as for the records, because `orderBy` leaves out records without the field.
     total: sameSearch?.page.total ?? (await db.count(collection, view.query)),
     deletedIds:
       sameCollection?.page.deletedIds ?? (await db.deletedIds(collection, DELETED_SHOWN + 1)),

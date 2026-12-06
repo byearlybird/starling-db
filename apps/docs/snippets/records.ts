@@ -1,4 +1,4 @@
-// The Records and queries page shows the regions. Type-checked by `pnpm --filter docs check`.
+// The Records and queries page shows the regions of this file. `pnpm --filter docs check` checks their types.
 import { open } from "@starlingdb/core";
 
 // #region schema
@@ -73,7 +73,7 @@ await db.query("todos", {
   where: { done: false, any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] },
 });
 
-// `all` holds conditions that one object cannot, such as two `any`s.
+// Use `all` for conditions that one object cannot hold, such as two `any`s.
 await db.query("todos", {
   where: {
     all: [

@@ -4,14 +4,14 @@ import { databases } from "./db";
 import { base64url, loadSecret } from "./secret";
 
 export const secret = loadSecret();
-// Awaited here because the client's openers must be synchronous.
+// Awaited here, because the client's openers must be synchronous.
 const key = await accessKey(secret);
 
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
   open: {
     tasks: () => ({
-      file: key, // named by the access key, so that switching secrets never mixes two people's tasks
+      file: key, // Named by the access key, so that switching secrets never mixes two people's tasks.
       secret,
       sync: {
         url: "/api/sync",

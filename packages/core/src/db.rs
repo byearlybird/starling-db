@@ -1,4 +1,4 @@
-// The tree holds nothing about this device, so two stores holding the same records hold the same
+// The tree holds nothing about this device. So two stores that hold the same records hold the same
 // tree and root hash, whatever order the writes and merges happened in.
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -34,8 +34,8 @@ pub enum State {
     Absent,
 }
 
-/// A record in its text encoding (`records::encode`), as another store merges it. A sync may send
-/// only some of its fields.
+/// A record in its text encoding (`records::encode`), in the form another store merges. A sync may
+/// send only some of the record's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub collection: String,
@@ -50,7 +50,8 @@ pub struct Changed {
     pub id: String,
 }
 
-/// A record that differs between two sets of records; `None` where a set lacks it.
+/// A record that differs between two sets of records. `before` or `after` is `None` where that set
+/// lacks the record.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordDiff {
     pub collection: String,
@@ -59,13 +60,14 @@ pub struct RecordDiff {
     pub after: Option<Record>,
 }
 
-/// A stored key's collection and ID; a key that is neither is damage.
+/// Splits a stored key into its collection and ID. A key that does not split this way means the
+/// file is damaged.
 fn split_key(key: &str) -> Result<(&str, &str)> {
     records::parse_record_key(key).ok_or_else(|| Error::Damaged(format!("{key:?} is not a record key")))
 }
 
-/// What a merge stores in the place of `ours` once `theirs`, a record from another store, is
-/// merged in: `None` to leave it as it is. Refuses a text this store could not read back.
+/// Returns what a merge stores in place of `ours` after it merges in `theirs`, a record from another
+/// store. Returns `None` to leave `ours` as it is. Refuses a text that this store could not read back.
 fn merged<'a>(ours: Option<&str>, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
     records::check(theirs)?;
     match ours {
@@ -75,22 +77,22 @@ fn merged<'a>(ours: Option<&str>, theirs: &'a str) -> Result<Option<Cow<'a, str>
 }
 
 impl Db {
-    /// Opens the database in the file at `path`, creating it if there is none. See `open_file`
-    /// for `device`.
+    /// Opens the database in the file at `path`, and creates the file if there is none. See
+    /// `open_file` for `device`.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: impl AsRef<std::path::Path>, device: &str) -> Result<Db> {
         Db::open_file(File::open(path)?, device)
     }
 
-    /// See `open_file` for `device`.
+    /// Opens an empty database in memory. See `open_file` for `device`.
     pub fn in_memory(device: &str) -> Result<Db> {
         Db::open_file(File::in_memory(), device)
     }
 
-    /// Opens the database in `file`; an empty file becomes an empty database. `device` names this
-    /// copy in the stamps of its writes. It must differ from every name another copy of the file
-    /// has written under, or two different writes could carry the same stamp. Keep it the same
-    /// across opens where you can, but a change is safe.
+    /// Opens the database in `file`. An empty file becomes an empty database. `device` names this
+    /// copy in the stamps of its writes. It must differ from every name that another copy of the
+    /// file has written under. Otherwise two different writes could carry the same stamp. Keep the
+    /// name the same across opens where you can, but changing it is safe.
     pub fn open_file(file: File, device: &str) -> Result<Db> {
         records::check_token(device, "device")?;
         Ok(Db {
@@ -115,12 +117,13 @@ impl Db {
         &self.device
     }
 
-    /// Equal for two stores exactly when they hold the same records.
+    /// The root hash of the store's tree. Two stores have equal roots exactly when they hold the
+    /// same records.
     pub fn root(&self) -> Option<Hash> {
         self.store.root()
     }
 
-    /// Reads see the transaction's own writes; nothing reaches the file until `commit`.
+    /// Starts a transaction. Its reads see its own writes. Nothing reaches the file until `commit`.
     pub fn begin(&mut self) -> Tx<'_> {
         Tx {
             tx: self.store.begin(),
@@ -128,7 +131,7 @@ impl Db {
         }
     }
 
-    /// Takes up a transaction where `Tx::suspend` left it. Refused if anything was committed since.
+    /// Resumes a transaction where `Tx::suspend` left it. Fails if anything was committed since then.
     pub fn resume(&mut self, suspended: Suspended) -> Result<Tx<'_>> {
         Ok(Tx {
             tx: self.store.resume(suspended)?,
@@ -136,9 +139,10 @@ impl Db {
         })
     }
 
-    /// Merges in every record of `other` that differs from this store's, in one commit, reading only
-    /// the parts of the trees that differ; `other` is unchanged. Returns the records changed here, in
-    /// key order. A record is listed when anything stored for it changed, even if its values did not.
+    /// Merges in every record of `other` that differs from this store's, in one commit. It reads
+    /// only the parts of the trees that differ, and leaves `other` unchanged. Returns the records
+    /// changed here, in key order. A record is listed when anything stored for it changed, even if
+    /// its values did not.
     pub fn merge_from(&mut self, other: &mut Db) -> Result<Vec<Changed>> {
         let differences = self.store.diff_to(&mut other.store)?;
         let mut tx = self.store.begin();
@@ -160,9 +164,9 @@ impl Db {
         Ok(changed)
     }
 
-    /// Every record this store and `other` hold differently, in key order: `before` is this
-    /// store's and `after` is `other`'s. Like `merge_from`, it reads only the parts of the two
-    /// trees that differ, and changes neither store.
+    /// Lists every record that this store and `other` hold differently, in key order. `before` is
+    /// this store's version and `after` is `other`'s. Like `merge_from`, it reads only the parts of
+    /// the two trees that differ. It changes neither store.
     pub fn diff(&mut self, other: &mut Db) -> Result<Vec<RecordDiff>> {
         self.store
             .diff_to(&mut other.store)?
@@ -179,7 +183,7 @@ impl Db {
             .collect()
     }
 
-    /// Every record, in key order, as another store merges them. Reads the whole tree.
+    /// Lists every record in key order, in the form another store merges. Reads the whole tree.
     pub fn changes(&mut self) -> Result<Vec<Change>> {
         let mut changes = Vec::new();
         self.changes_after(None, &mut |change| {
@@ -189,8 +193,8 @@ impl Db {
         Ok(changes)
     }
 
-    /// One record as another store needs it to merge, in its text encoding: `None` if this store
-    /// has never held it. A deleted record is the change that deletes it.
+    /// One record in its text encoding, in the form another store needs to merge it. `None` if this
+    /// store has never held the record. For a deleted record, this is the change that deletes it.
     pub fn change(&mut self, collection: &str, id: &str) -> Result<Option<Change>> {
         self.change_at(&records::record_key(collection, id)?)
     }
@@ -217,8 +221,9 @@ impl Db {
         text.map(|text| change_from(key, &text)).transpose()
     }
 
-    /// The records after the key `after` (exclusive), in key order. The walk stops at the first one
-    /// `take` refuses, which is left out. Returns whether the walk reached the end.
+    /// Walks the records after the key `after` (exclusive), in key order. The walk stops at the
+    /// first record that `take` refuses, and leaves that record out. Returns whether the walk
+    /// reached the end.
     pub(crate) fn changes_after(&mut self, after: Option<&str>, take: &mut dyn FnMut(Change) -> Result<bool>) -> Result<bool> {
         let mut tx = self.store.begin();
         let mut cursor = tx.cursor(after, None);
@@ -237,7 +242,7 @@ impl Db {
     /// `merge_from` does.
     pub fn merge(&mut self, changes: &[Change]) -> Result<Vec<Changed>> {
         let mut tx = self.store.begin();
-        // A set, as `changes` may name one record more than once.
+        // A set, because `changes` may name one record more than once.
         let mut changed = BTreeSet::new();
         for Change { collection, id, record } in changes {
             let key = records::record_key(collection, id)?;
@@ -255,14 +260,14 @@ impl Db {
         Ok(changed.into_iter().collect())
     }
 
-    /// Checks the whole file against its hashes; an error says where it is damaged. Other calls check
-    /// only what they read, the first time they read it.
+    /// Checks the whole file against its hashes. If the file is damaged, the error says where. Other
+    /// calls check only what they read, the first time they read it.
     pub fn verify(&self) -> Result<()> {
         self.store.verify()
     }
 
-    /// A commit's last write is synced only by the next commit or by `close`, so a `Db` dropped
-    /// without `close` can lose its last commit to an OS crash or power loss.
+    /// Closes the database. A commit's last write is synced only by the next commit or by `close`.
+    /// So a `Db` dropped without `close` can lose its last commit to an OS crash or power loss.
     pub fn close(self) -> Result<()> {
         self.store.close()
     }
@@ -302,7 +307,7 @@ pub struct Tx<'d> {
 }
 
 impl Tx<'_> {
-    /// One write as the JavaScript API and the command line take it:
+    /// Applies one write in the form the JavaScript API and the command line take:
     /// `{ op: "insert" | "update", collection, id, values }` or `{ op: "delete", collection, id }`.
     pub fn apply(&mut self, write: &Json) -> Result<()> {
         let text = |name: &str| {
@@ -319,7 +324,7 @@ impl Tx<'_> {
         }
     }
 
-    /// Creates a record from a JSON object. An ID already in use, or deleted, is refused.
+    /// Creates a record from a JSON object. Refuses an ID that is already in use or was deleted.
     pub fn insert(&mut self, collection: &str, id: &str, values: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
         match self.tx.get(&key)? {
@@ -363,7 +368,7 @@ impl Tx<'_> {
         self.tx.put(key, &record)
     }
 
-    /// `None` for a missing or deleted record.
+    /// Returns the record's values, or `None` for a missing or deleted record.
     pub fn get(&mut self, collection: &str, id: &str) -> Result<Option<Values>> {
         Ok(match self.state(collection, id)? {
             State::Live(values) => Some(values),
@@ -379,7 +384,7 @@ impl Tx<'_> {
         })
     }
 
-    /// `None` if the record is missing or deleted.
+    /// Returns the stamp of each field, or `None` if the record is missing or deleted.
     pub fn stamps(&mut self, collection: &str, id: &str) -> Result<Option<BTreeMap<String, Stamp>>> {
         match self.tx.get(&records::record_key(collection, id)?)? {
             Some(text) if !records::is_deleted(&text) => Ok(Some(records::stored_stamps(&text)?)),
@@ -402,8 +407,8 @@ impl Tx<'_> {
         Ok(ids)
     }
 
-    /// Scans the whole collection, parsing only the fields the query names and building only the
-    /// records it returns; without an order, the scan stops at the limit.
+    /// Runs a query over the whole collection. It parses only the fields the query names and builds
+    /// only the records it returns. Without an order, the scan stops at the limit.
     pub fn query(&mut self, collection: &str, query: &Query) -> Result<Vec<Found>> {
         let mut scan = self.scan(collection)?;
         let limit = query.limit.unwrap_or(usize::MAX);
@@ -444,8 +449,8 @@ impl Tx<'_> {
         Ok(found)
     }
 
-    /// Ignores the offset and limit. Like `query`, an order leaves out records without a single value
-    /// in each of its fields.
+    /// Counts the records that match `query`, ignoring its offset and limit. Like `query`, an order
+    /// leaves out records unless they hold a single value in each of its fields.
     pub fn count(&mut self, collection: &str, query: &Query) -> Result<usize> {
         let mut scan = self.scan(collection)?;
         let mut count = 0;
@@ -458,8 +463,9 @@ impl Tx<'_> {
         Ok(count)
     }
 
-    /// How many matching live records hold each value of `field`. Records without a single value in
-    /// it (missing, an array or an object) count under `None`, so the counts sum to the matches.
+    /// Counts how many matching live records hold each value of `field`. Records without a single
+    /// value in it (missing, an array or an object) count under `None`. So the counts add up to the
+    /// number of matches.
     pub fn count_by(&mut self, collection: &str, field: &str, filter: Option<&Filter>) -> Result<BTreeMap<Option<Scalar>, usize>> {
         let mut scan = self.scan(collection)?;
         let mut counts = BTreeMap::new();
@@ -473,8 +479,9 @@ impl Tx<'_> {
         Ok(counts)
     }
 
-    /// The names of the collections anything was ever written to, in order, including ones whose
-    /// records are all deleted. Reads one path of the tree per collection, not the records.
+    /// Lists, in order, the names of all collections that anything was ever written to. This
+    /// includes collections whose records are all deleted. Reads one path of the tree per
+    /// collection, not the records.
     pub fn collections(&mut self) -> Result<Vec<String>> {
         let mut names = Vec::new();
         let mut lower: Option<String> = None;
@@ -483,19 +490,20 @@ impl Tx<'_> {
             let Some((key, _)) = self.tx.next(&mut cursor)? else { break };
             let (collection, _) = split_key(&key)?;
             names.push(collection.to_owned());
-            // "0" is the character after "/", so `<collection>0` is the first key past the collection.
+            // "0" is the character after "/". So `<collection>0` is the first key past the collection.
             lower = Some(format!("{collection}0"));
         }
-        // Keys order "a.b/1" before "a/1", which is not the order of the names.
+        // Keys put "a.b/1" before "a/1", but the names sort "a" before "a.b".
         names.sort();
         Ok(names)
     }
 
     fn scan(&self, collection: &str) -> Result<Scan> {
-        // A placeholder ID gets the collection's name checked; dropping it leaves `<collection>/`.
+        // A placeholder ID lets `record_key` check the collection name. Dropping the ID leaves
+        // `<collection>/`.
         let prefix = records::record_key(collection, "0")?;
         let prefix = &prefix[..prefix.len() - 1];
-        // "0" is the character after "/", so `<collection>0` is the first key past the collection.
+        // "0" is the character after "/". So `<collection>0` is the first key past the collection.
         let end = format!("{collection}0");
         Ok(Scan {
             cursor: self.tx.cursor(Some(prefix), Some(&end)),
@@ -503,12 +511,13 @@ impl Tx<'_> {
         })
     }
 
-    /// Releases the database, keeping the writes for `Db::resume`. Dropping the result discards them.
+    /// Releases the database and keeps the writes for `Db::resume`. Dropping the result discards
+    /// the writes.
     pub fn suspend(self) -> Suspended {
         self.tx.suspend()
     }
 
-    /// Writes nothing if the transaction changed nothing.
+    /// Commits the transaction. Writes nothing if the transaction changed nothing.
     pub fn commit(self) -> Result<()> {
         self.tx.commit()
     }

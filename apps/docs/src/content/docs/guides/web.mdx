@@ -1,0 +1,125 @@
+---
+title: Web apps
+description: Build a web app on StarlingDB with @starlingdb/worker. It runs your databases in a worker, syncs them with your server and tells the page when data changes.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { region } from "../../../snippet";
+import source from "../../../../snippets/web.ts?raw";
+
+For a web app, use `@starlingdb/worker`. It gives you a ready-made worker, so you don't write one
+yourself. It also syncs each database with your server, and tells the page when data changes in
+any tab. The [quickstart](/typescript/quickstart/) shows the core API in a worker that you write.
+
+You write three files: your databases, the worker, and the client that the page uses.
+
+## 1. Install the packages
+
+```bash
+npm install @starlingdb/core @starlingdb/worker
+```
+
+You need a bundler that supports web workers, such as Vite.
+
+## 2. Describe your databases
+
+Write each kind of database as a class. Its type argument is the schema. Each method is one
+transaction. All that it writes is saved together. If it throws an error, nothing is saved.
+
+<Code code={region(source, "db")} lang="ts" title="db.ts" />
+
+Methods run in the worker. This means:
+
+- They can't use the page's variables, and they can't be `async`.
+- What they take and return must be plain data.
+- Write them as methods, `add() {}`, not as arrow functions.
+
+## 3. Serve them from a worker
+
+<Code code={region(source, "worker")} lang="ts" title="db.worker.ts" />
+
+## 4. Make the client
+
+The client starts the worker. It also says how each database is opened: its file name, and how it
+syncs. You can leave out the `sync` option for data that stays on this device.
+
+<Code code={region(source, "client")} lang="ts" title="client.ts" />
+
+- **`sync.url`** is where each request of a sync is sent. Your server answers it, as in
+  [Sync through a server](/guides/server/).
+- **`sync.live`** is a WebSocket. On it, the server says when another device changed the data. The
+  client syncs when it connects and on each message. It reconnects if the connection drops.
+- **`sync.headers`** are sent with each request, such as `Authorization`.
+
+The client gives this browser a random device name and keeps it in `localStorage`.
+
+## 5. Use a database
+
+Call the methods from the page. Each returns a promise.
+
+<Code code={region(source, "use")} lang="ts" title="main.ts" />
+
+A database syncs after each method that writes, so you don't need to call `sync` yourself. To
+sync at once, call `db.sync()`.
+
+The status of each database is one of:
+
+- **`syncing`** and **`synced`**.
+- **`offline`**: the client could not reach the server. It will try again.
+- **`gone`**: the server no longer has the database, so syncing stops.
+
+`client.status` is the worst status across your open databases. Use it to show one status badge
+for the whole app.
+
+## With React
+
+`@starlingdb/react` gives you hooks for the same client. You don't need a provider component:
+
+```ts
+import { createHooks } from "@starlingdb/react";
+
+export const { useDatabase, useQuery, useSyncStatus } = createHooks(client);
+```
+
+```tsx
+function TaskList() {
+  const db = useDatabase("tasks");
+  const tasks = useQuery(db, (db) => db.all()); // loaded again after each change
+  const status = useSyncStatus();
+  if (!db || !tasks) return null;
+  return <List tasks={tasks} status={status} onAdd={(title) => db.add(title)} />;
+}
+```
+
+## Keep the data
+
+A browser can clear a site's storage when the device runs low on space. To ask the browser to keep
+your site's storage, call `persist`:
+
+```ts
+await navigator.storage.persist(); // resolves to true if the browser agreed
+```
+
+If the browser clears the storage anyway, a database that syncs gets every record back from the
+server on its next sync.
+
+## Test without a browser
+
+`createClientInMemory` from `@starlingdb/worker/memory` is the same client without a worker. It
+keeps its databases in memory. It runs in Node, Bun or a test runner:
+
+```ts
+import { createClientInMemory } from "@starlingdb/worker/memory";
+
+const client = createClientInMemory(databases, { open: { tasks: () => ({ file: "tasks" }) } });
+```
+
+## Encrypt what syncs
+
+To encrypt what a database syncs, give it a `secret` of 32 bytes. The database then syncs sealed,
+and the server can't read it. This is optional. [End-to-end encryption](/guides/encryption/)
+explains what it hides.
+
+```ts
+tasks: () => ({ file: "tasks", secret, sync: { url: "/api/sync" } }),
+```

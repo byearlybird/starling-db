@@ -4,7 +4,7 @@ type Env = { RELAYS: DurableObjectNamespace<Relay> };
 
 export class Relay extends SyncedObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-shared-encrypted-relay"); // the name this copy writes under: no device may share it
+    super(ctx, env, "tasks-shared-encrypted-relay"); // The name this copy writes under. No device may use the same name.
   }
 }
 
@@ -14,7 +14,7 @@ const ACCESS_KEY = /^[A-Za-z0-9_-]{22}$/;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    // Sockets cannot send headers from a browser, so the key comes in the query there.
+    // A browser's socket cannot send headers, so for sockets the key comes in the query.
     const key =
       url.searchParams.get("key") ?? request.headers.get("Authorization")?.replace(/^Bearer /, "");
     if (!key || !ACCESS_KEY.test(key)) return new Response("no access key", { status: 401 });

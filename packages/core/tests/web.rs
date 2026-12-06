@@ -1,4 +1,4 @@
-// The JavaScript API on real OPFS files, in a dedicated worker of a headless browser:
+// Tests of the JavaScript API on real OPFS files. They run in a dedicated worker of a headless browser:
 //
 //   wasm-pack test --headless --chrome packages/core --test web
 //
@@ -28,15 +28,15 @@ extern "C" {
 
 type Test = Result<(), JsValue>;
 
-/// A database in memory that starts as `bytes`, using Rust's own file in memory. JavaScript makes
+/// A database in memory that starts as `bytes`. It uses Rust's own in-memory file. JavaScript makes
 /// one with the npm package's `memoryFile`, which that package's own tests cover.
 fn in_memory(device: &str, bytes: Vec<u8>) -> Result<WasmDb, JsValue> {
     let db = starlingdb::Db::from_bytes(bytes, device).map_err(|error| JsValue::from_str(&error.to_string()))?;
     Ok(WasmDb::from_db(db))
 }
 
-/// Opens the database in the OPFS file `name`, emptied first when `fresh`. Tests share one origin,
-/// so each names files of its own.
+/// Opens the database in the OPFS file `name`, and empties the file first when `fresh`. Tests share
+/// one origin, so each test uses file names of its own.
 async fn open(name: &str, device: &str, fresh: bool) -> Result<WasmDb, JsValue> {
     let handle: FileSystemSyncAccessHandle = open_handle(name, fresh).await?.unchecked_into();
     Ok(WasmDb::new(handle, device)?)
@@ -200,7 +200,7 @@ async fn merges_report_the_records_they_changed() -> Test {
     assert_eq!(json(&phone.merge_from(&laptop)?), r#"[{"collection":"todos","id":"t1"}]"#);
     assert_eq!(json(&phone.merge_from(&laptop)?), "[]");
 
-    // The same through a sync, whose requests and answers are plain JSON to send between devices.
+    // The same, through a sync. Its requests and answers are plain JSON to send between devices.
     phone.update("todos", "t1", js(r#"{"done":true}"#))?;
     let mut session = laptop.ask_sync()?;
     let mut finished = json(&JsValue::NULL);
@@ -214,7 +214,7 @@ async fn merges_report_the_records_they_changed() -> Test {
     assert_eq!(finished, r#"{"changed":[{"collection":"todos","id":"t1"}],"next":"same"}"#);
     assert_eq!(laptop.root(), phone.root());
 
-    // Changes merge in as they are, too: a record in its text encoding.
+    // Changes also merge in as they are. Each change is a record in its text encoding.
     let changes = js(r#"[{"collection":"todos","id":"t2","record":"1.tablet\ntitle \"Ship\""}]"#);
     assert_eq!(json(&laptop.merge(changes)?), r#"[{"collection":"todos","id":"t2"}]"#);
     laptop.close()?;

@@ -1,5 +1,5 @@
-// The databases are in memory rather than in OPFS files, so a change to the alpha's file format
-// cannot leave a visitor with files that no longer open.
+// The databases are in memory, not in OPFS files. So if the file format changes during the alpha,
+// a visitor is not left with files that no longer open.
 import { openInMemory, type SharedDb } from "@starlingdb/core";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
@@ -86,7 +86,8 @@ async function handle(request: DemoRequest): Promise<DemoReply> {
   };
 }
 
-// One request at a time, so each reply shows the two devices as that request left them.
+// The worker handles one request at a time, so each reply shows the two devices as that request
+// left them.
 let last: Promise<void> = Promise.resolve();
 onmessage = (event: MessageEvent<DemoRequest>) => {
   last = last

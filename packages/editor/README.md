@@ -1,15 +1,20 @@
 # @starlingdb/editor
 
-An editor for a starlingdb database, or a file opened from disk: collections, and one
-collection's records as documents, filtered and sorted with the API's `where` and `orderBy`, and
-edited, added and deleted in place, with another copy merged in. Styled with
-Starling Mono, whose tokens and stylesheet the page must load.
+An in-page editor for a StarlingDB database, or for a database file opened from disk. With it you
+can:
+
+- browse the collections, and see one collection's records as documents
+- filter and sort records with the API's `where` and `orderBy`
+- edit, add and delete records in place
+- merge in another copy of the database
+
+It is styled with Starling Mono, so the page must load Starling Mono's tokens and stylesheet.
 
 ```sh
 pnpm --filter @starlingdb/editor build
 pnpm --filter @starlingdb/editor test
 ```
 
-`src/index.ts` is `mount(element, db, name)`, `src/render.ts` builds its DOM, and `src/query.ts`
-and `src/edit.ts` hold the pure parts. The docs site's
-`/editor` page mounts it on a demo database.
+`src/index.ts` holds the entry point, `mount(element, db, name)`. `src/render.ts` builds its DOM.
+`src/query.ts` and `src/edit.ts` hold the pure parts. The docs site's `/editor` page mounts the
+editor on a demo database.

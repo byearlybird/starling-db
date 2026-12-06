@@ -1,22 +1,24 @@
-// A page that no row holds reads as zeros.
+// Stores the file as pages, one page per row. A page that no row holds reads as zeros.
 //
-// Durable Objects commit what one request wrote together, before its response leaves, so `flush`
-// has nothing to do. The object must be SQLite-backed (`new_sqlite_classes` in its migration):
-// only those have the synchronous `sql` this reads and writes through.
+// Durable Objects commit everything one request wrote together, before its response leaves. So
+// `flush` has nothing to do.
+// The object must be SQLite-backed (`new_sqlite_classes` in its migration). Only SQLite-backed
+// objects have the synchronous `sql` API that this file reads and writes through.
 import type { SyncFile } from "@starlingdb/core";
 
-/** What this needs of a Durable Object's `ctx.storage.sql`. */
+/** The part of a Durable Object's `ctx.storage.sql` that `durableFile` uses. */
 export type SqlStorage = {
   exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[] };
 };
 
 /**
- * How many bytes a row holds in a file made now. A file keeps the size it was made with, which is
- * stored beside it, so this can change without any file having to be rewritten.
+ * How many bytes a row holds in a newly made file.
+ * A file keeps the page size it was made with, stored beside it. So this value can change without
+ * rewriting any existing file.
  */
 const PAGE_BYTES = 16 * 1024;
 
-/** The database's file in a Durable Object's storage, created empty if it is not there. */
+/** Opens the database's file in a Durable Object's storage, and creates it empty if it is not there. */
 export function durableFile(storage: { sql: SqlStorage }): SyncFile {
   const { sql } = storage;
   sql.exec(
@@ -33,7 +35,7 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
     .exec("SELECT size_bytes, page_bytes FROM starling_file WHERE id = 0")
     .toArray();
   const pageBytes = Number(stored.page_bytes);
-  // Only this object writes the file, so its size is read once.
+  // Only this object writes the file, so its size is read once and then kept in memory.
   let sizeBytes = Number(stored.size_bytes);
 
   function setSize(bytes: number) {
@@ -73,7 +75,7 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
     },
 
     write(bytes, { at }) {
-      if (bytes.length === 0) return 0; // writing nothing past the end does not lengthen a file
+      if (bytes.length === 0) return 0; // Writing nothing past the end does not lengthen a file.
       const end = at + bytes.length;
       for (let page = Math.floor(at / pageBytes); page * pageBytes < end; page++) {
         const start = page * pageBytes;
@@ -81,10 +83,11 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
         const to = Math.min(end, start + pageBytes);
         const part = bytes.subarray(from - at, to - at);
         if (part.length === pageBytes) {
-          store(page, part.slice()); // a copy: `bytes` is the caller's memory, which the row must not share
+          store(page, part.slice()); // Store a copy. `bytes` is the caller's memory, and the row must not share it.
           continue;
         }
-        // Written in part, so the rest stays as it was: zeros, if the page is past the end or has no row.
+        // Only part of the page is written, so the rest keeps its old bytes. Those are zeros if the
+        // page is past the end or has no row.
         const held = start < sizeBytes ? load(page, page).get(page) : undefined;
         const next = held ?? new Uint8Array(pageBytes);
         next.set(part, from - start);
@@ -98,7 +101,7 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
       if (lengthBytes < sizeBytes) {
         const last = Math.ceil(lengthBytes / pageBytes) - 1;
         sql.exec("DELETE FROM starling_pages WHERE page > ?", last);
-        // What the last page held past the new end must read as zeros if the file grows again.
+        // Zero the last page past the new end, so those bytes read as zeros if the file grows again.
         const kept = lengthBytes - last * pageBytes;
         const page = kept < pageBytes ? load(last, last).get(last) : undefined;
         if (page) {

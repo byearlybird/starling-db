@@ -1,10 +1,10 @@
 use sha2::{Digest, Sha256};
 
-/// The first 128 bits of a SHA-256 digest; spelled as 32 lowercase hex characters in text.
+/// The first 128 bits of a SHA-256 digest. In text, it is written as 32 lowercase hex characters.
 pub type Hash = [u8; 16];
 
-/// `parts` are run together with nothing between them: callers hashing different kinds of thing
-/// start with a tag (`"N "`, `"B "`, `"F "`) so no two kinds can share a hash.
+/// Hashes `parts` joined with nothing between them. Callers that hash different kinds of thing
+/// start with a tag (`"N "`, `"B "`, `"F "`), so no two kinds can share a hash.
 pub fn hash_of(parts: &[&[u8]]) -> Hash {
     let mut hasher = Sha256::new();
     for part in parts {
@@ -30,7 +30,7 @@ pub fn hex(hash: &Hash) -> String {
     String::from_utf8(out).expect("hex digits are ASCII")
 }
 
-/// Lowercase only, as `write_hex` spells it, so each hash has one spelling.
+/// Accepts lowercase only, as `write_hex` writes it, so each hash has one spelling.
 pub fn parse_hex(text: &[u8]) -> Option<Hash> {
     if text.len() != 32 {
         return None;
@@ -47,11 +47,11 @@ pub fn parse_hex(text: &[u8]) -> Option<Hash> {
     Some(hash)
 }
 
-/// Each level holds 1/32 of the keys of the level below. Changing this changes every tree's shape,
-/// and so every root hash.
+/// Each level holds 1/32 of the keys of the level below. Changing this changes the shape of every
+/// tree, and so every root hash.
 const BITS_PER_LEVEL: u32 = 5;
 
-/// A key's height in the tree, from its hash alone.
+/// A key's height in the tree. It depends only on the key's hash.
 pub fn key_level(key: &str) -> u32 {
     let digest = Sha256::digest(key.as_bytes());
     let mut leading_zero_bits = 0;

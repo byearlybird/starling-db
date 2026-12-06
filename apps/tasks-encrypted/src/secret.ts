@@ -3,7 +3,7 @@ import { generateSecret } from "@starlingdb/core";
 export function loadSecret(): Uint8Array {
   const saved = localStorage.getItem("secret");
   const linked = new URLSearchParams(location.hash.slice(1)).get("secret");
-  history.replaceState(null, "", location.pathname); // keep the secret out of the address bar
+  history.replaceState(null, "", location.pathname); // Keep the secret out of the address bar.
 
   if (linked && linked !== saved) {
     if (!saved || confirm("Switch this browser to the tasks in the link?")) {

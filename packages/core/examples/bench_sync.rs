@@ -1,8 +1,9 @@
-// What a sync costs between a server's copy and a device, as JSON on stdout, one line a case:
+// Measures what a sync costs between a server's copy and a device. Prints JSON on stdout, one line
+// per case:
 //   cargo run --release --example bench_sync <records> <dir>
 //
-// For each case: how many requests, the bytes of JSON each way, the largest request or answer,
-// and the time taken. The copies are files in <dir>. The device starts as a copy of the server's
+// Each line gives the number of requests, the bytes of JSON each way, the largest request or
+// answer, and the time taken. The copies are files in <dir>. The device starts as a copy of the server's
 // file, so the two share every record until a case changes some.
 use std::time::Instant;
 

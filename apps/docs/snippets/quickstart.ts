@@ -1,4 +1,4 @@
-// The TypeScript quickstart shows the regions. Type-checked by `pnpm --filter docs check`.
+// The TypeScript quickstart shows the regions of this file. `pnpm --filter docs check` checks their types.
 // #region open
 import { open } from "@starlingdb/core";
 
@@ -28,7 +28,7 @@ const phone = await openInMemory<{ todos: Todo }>("phone");
 // The phone asks, and this copy answers each request.
 await phone.sync((request) => db.answerSync(request));
 
-console.log((await phone.root()) === (await db.root())); // true: both hold the same records
+console.log((await phone.root()) === (await db.root())); // true, because both copies hold the same records
 // #endregion
 
 export { todo };

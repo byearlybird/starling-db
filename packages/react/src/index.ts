@@ -8,24 +8,26 @@ import type {
   SyncStatus,
 } from "@starlingdb/worker";
 
-/** Anything that says when it changed: a database's handle, or the client for every database. */
+/** Anything that reports when it changed: a database's handle, or the client for every database. */
 export type Changing = { onChange(listener: () => void): () => void };
 
-/** Closes waiting a moment, so that React's development double mount doesn't close what it opens again. */
+/** Delays a close for a moment, so that React's double mount in development doesn't close what it opens again. */
 const later = (close: () => unknown) => setTimeout(close, 0);
 
 /**
- * The hooks for `client`, made once, beside it. A component names a database as the client does,
- * by its opener's argument: `useDatabase("project", id)`.
+ * Makes the hooks for `client`. Call it once, next to where the client is made.
+ * A component names a database as the client does, by its opener's argument:
+ * `useDatabase("project", id)`.
  */
 export function createHooks<
   Databases extends Record<string, DatabaseClass>,
   Open extends Openers<Databases>,
 >(client: Client<Databases, Open>) {
   /**
-   * Opens a database while the component is mounted, and closes it after: `arg` is its opener's,
-   * if it takes one. Components that open the same file share one handle. `undefined` until it's
-   * open.
+   * Opens a database while the component is mounted, and closes it after.
+   * `arg` is the opener's argument, if the opener takes one.
+   * Components that open the same file share one handle.
+   * Returns `undefined` until the database is open.
    */
   function useDatabase<K extends keyof Databases & string>(
     database: K,
@@ -35,9 +37,11 @@ export function createHooks<
   }
 
   /**
-   * `useDatabase` for a list: one database for each item, such as one per project, in the same
-   * order. An item is the opener's argument. Each is `undefined` until it's open; one that stays
-   * in the list when it changes stays open, and keeps its handle. One that leaves the list is closed.
+   * `useDatabase` for a list. Returns one database for each item, such as one per project, in the
+   * same order. Each item is the opener's argument.
+   * Each database is `undefined` until it's open.
+   * When the list changes, a database that stays in the list stays open and keeps its handle.
+   * A database that leaves the list is closed.
    */
   function useDatabases<K extends keyof Databases & string>(
     database: K,
@@ -61,7 +65,7 @@ export function createHooks<
       dbs: Map<string, Handle<Databases[K]>>;
     }>();
     useEffect(() => {
-      // Each is opened again before the last list's are closed, so one in both stays open.
+      // Open the new list before closing the old one, so a database in both lists stays open.
       const dbs = new Map(args.map((arg, i) => [files[i], client.open(database, ...(arg as Arg))]));
       setOpened({ database, dbs });
       return () => void later(() => dbs.forEach((db) => db.close()));
@@ -71,8 +75,10 @@ export function createHooks<
   }
 
   /**
-   * The status to show: of every database together, the worst of theirs; or, given a database,
-   * its own, `undefined` until it's open or if it doesn't sync.
+   * The sync status to show.
+   * With no argument, it is the worst status of all databases together.
+   * Given a database, it is that database's own status. That is `undefined` until the database is
+   * open, or if it doesn't sync.
    */
   function useSyncStatus(): OverallStatus;
   function useSyncStatus(db: Handle<DatabaseClass> | undefined): SyncStatus | undefined;
@@ -93,11 +99,13 @@ export function createHooks<
 }
 
 /**
- * Runs `load` now, and again after each change `source` tells of: a database, or the client for
- * a change to any. `undefined` until the first load resolves, or while `source` is. A load that
- * resolves after a newer one started is dropped. One that rejects is thrown from the component,
- * for the nearest error boundary: a failed query never looks like one still loading. `load` is
- * given `source`, so a database that may not be open yet needs no check.
+ * Runs `load` now, and again after each change that `source` reports.
+ * `source` is a database, or the client to hear of a change to any database.
+ * Returns `undefined` until the first load resolves, and while `source` is `undefined`.
+ * A load that resolves after a newer one started is dropped.
+ * A load that rejects is thrown from the component, for the nearest error boundary. So a failed
+ * query never looks like one still loading.
+ * `load` is given `source`, so a database that may not be open yet needs no check.
  */
 export function useQuery<S extends Changing, T>(
   source: S | null | undefined,
@@ -107,7 +115,7 @@ export function useQuery<S extends Changing, T>(
   const [value, setValue] = useState<T>();
   const [failed, setFailed] = useState<{ error: unknown }>();
   if (failed) throw failed.error;
-  // `load` is not a dependency, as it is usually a new closure each render: what it reads goes in `deps`.
+  // `load` is not a dependency, because it is usually a new closure each render. Put what it reads in `deps`.
   useEffect(() => {
     if (!source) {
       setValue(undefined);
@@ -118,7 +126,7 @@ export function useQuery<S extends Changing, T>(
     const run = () => {
       const attempt = ++latest;
       load(source).then(
-        // Wrapped, so that a `T` that is itself a function is stored, not called as an updater.
+        // Wrapped, so that a `T` that is itself a function is stored and not called as an updater.
         (loaded) => mounted && attempt === latest && setValue(() => loaded),
         (error) => mounted && attempt === latest && setFailed({ error }),
       );

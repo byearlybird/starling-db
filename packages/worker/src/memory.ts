@@ -5,8 +5,9 @@ import { host } from "./host";
 import type { Port } from "./protocol";
 
 /**
- * `createClient` without a worker, on databases in memory. A file keeps what it held when it's
- * closed and opened again, as on disk; nothing lasts past the page.
+ * `createClient` without a worker, on databases in memory.
+ * A file keeps what it held when it's closed and opened again, as on disk. Nothing lasts past the
+ * page.
  */
 export function createClientInMemory<
   Databases extends Record<string, DatabaseClass>,

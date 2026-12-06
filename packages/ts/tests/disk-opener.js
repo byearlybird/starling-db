@@ -1,5 +1,6 @@
-// What tests/node.js runs many of at once: opens the file named, keeps it a moment, and says
-// whether it got it. As a thread it reports to the thread that started it, as a process it prints.
+// A helper that tests/node.js runs many copies of at once. It opens the named file, keeps it open
+// a moment, and reports whether it got the file.
+// As a thread, it reports to the thread that started it. As a process, it prints the result.
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { diskFile } from "@starlingdb/core/node";
 

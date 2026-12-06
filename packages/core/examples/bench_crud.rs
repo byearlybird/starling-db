@@ -1,7 +1,8 @@
 // Times the database's everyday operations on small JSON records, as JSON on stdout:
 //   cargo run --release --example bench_crud <records> <dir>
 //
-// Use it to compare two builds. Both must be from the build that syncs by walking the tree, or later.
+// Use it to compare two builds. Both must be from the first build that syncs by walking the tree,
+// or a later one.
 use std::time::Instant;
 
 use serde_json::json;
@@ -92,7 +93,7 @@ fn main() -> Result<()> {
     let sorted_ms = time(&mut || db.begin().query("todos", &sorted).map(drop))?;
     let count_ms = time(&mut || db.begin().count("todos", &filter).map(drop))?;
 
-    // A merge and a sync, each bringing a copy 1,000 changed records, then a sync with nothing new.
+    // A merge and a sync, each bringing a copy 1,000 changed records. Then a sync with nothing new.
     let mut by_file = open(dir, "crud-by-file", "phone")?;
     let mut by_sync = open(dir, "crud-by-sync", "tablet")?;
     by_file.merge_from(&mut db)?;

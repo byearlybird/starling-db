@@ -1,4 +1,4 @@
-// The Parallel agents page shows the regions. Type-checked by `pnpm --filter docs check`.
+// The Parallel agents page shows the regions of this file. `pnpm --filter docs check` checks their types.
 import { open, openInMemory } from "@starlingdb/core";
 import type { SharedDb } from "@starlingdb/core";
 

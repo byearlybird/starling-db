@@ -35,17 +35,17 @@ export function App() {
   const home = useDatabase("home");
   const name = useQuery(home, (home) => home.name().then((name) => name ?? ""));
   const [selected, setProject] = useState<string>();
-  // Open while the app is, so each stays in step, and the list shows every change at once.
+  // Projects stay open while the app is open. So each stays in step, and the list shows every change at once.
   const projects = useProjects(home);
-  const project = selected && !projects?.left.includes(selected) ? selected : undefined; // left it: back to the list
+  const project = selected && !projects?.left.includes(selected) ? selected : undefined; // Left the project, so go back to the list.
   const [error, setError] = useState<string>();
 
-  // Joining the project in the link, once there's a name to join as.
+  // Join the project in the link, once there's a name to join as.
   useEffect(() => {
     if (!home || !name || !invite) return;
     server
       .join(invite.project, invite.code, name)
-      .then(() => home.sync()) // the server added it to the home database: bring that here
+      .then(() => home.sync()) // The server added it to the home database, so bring that change here.
       .then(
         () => setProject(invite.project),
         (error: Error) =>
@@ -96,7 +96,7 @@ function ProjectList({
 }) {
   const status = useSyncStatus();
   const ready = projects.filter((project) => project.db);
-  // Each project's name, again after a change to any of them: the client tells of every database's.
+  // Each project's name, loaded again after a change to any project. The client reports changes to every database.
   const named = useQuery(
     client,
     async () =>
@@ -111,7 +111,7 @@ function ProjectList({
   async function create(project: string) {
     try {
       const id = await server.createProject(project, name);
-      await home.sync(); // the server added it to the home database: bring that here
+      await home.sync(); // The server added it to the home database, so bring that change here.
       open(id);
     } catch {
       setCreateError("Making a project needs a connection. Try again when you're online.");

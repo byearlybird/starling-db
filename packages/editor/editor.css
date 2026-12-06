@@ -205,7 +205,7 @@ button.sde-item[aria-current] > :last-child {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* With one hue, kept for errors, types differ by weight and tone, not colour. */
+/* The one hue is kept for errors. So types differ by weight and tone, not colour. */
 .sde-number,
 .sde-boolean {
   font-weight: 500;
@@ -262,7 +262,7 @@ button.sde-item[aria-current] > :last-child {
 .sde-top .st-sync {
   margin: 0;
 }
-/* The label is the button: its file input is hidden from sight, not from focus. */
+/* The label acts as the button. Its file input is hidden from sight, but not from focus. */
 .sde-open input {
   position: absolute;
   width: 1px;
