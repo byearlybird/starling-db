@@ -1,5 +1,5 @@
-# Checks every pull request and every push to main. It checks formatting, lint and types, then
-# runs the builds and the TypeScript tests.
+# Checks every pull request and every push to main. It runs the crate's tests, checks formatting,
+# lint and types, then runs the builds and the TypeScript tests.
 #
 # The packages are the Rust crate compiled to WebAssembly, so the job needs the Rust toolchain.
 name: CI
@@ -39,6 +39,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: true
+
+      # The crate's own tests, with the simulation over its default 100 seeds. The tests in
+      # tests/web.rs need a browser, so they do not run here.
+      - run: cargo test --release --workspace
 
       # The builds come first, because the type checks read each package's built declarations.
       - run: vp run -r build

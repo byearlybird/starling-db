@@ -4,7 +4,7 @@
 // its own calls, and takes it back the next time it is called.
 // A Web Lock records which tab has the file, and frees it if that tab goes away.
 // A BroadcastChannel carries "want" from a waiting tab to the tab that has the file.
-import init, { Db } from "./starlingdb.js";
+import { Db } from "./starlingdb.js";
 import type {
   Change,
   Changed,
@@ -20,6 +20,7 @@ import type {
   Where,
   Write,
 } from "./starlingdb.js";
+import { load } from "./load";
 import { memoryFile } from "./memory-file";
 import { askSync } from "./sync";
 import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
@@ -152,7 +153,7 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
   device: string,
 ): Promise<SharedDb<Schema>> {
-  await init();
+  await load();
   const directory = await navigator.storage.getDirectory();
   const lockName = `starlingdb:${name}`;
   const channel = new BroadcastChannel(lockName);
@@ -240,7 +241,7 @@ export async function openInMemory<Schema extends Collections<Schema> = Untyped>
   device: string,
   bytes?: Uint8Array,
 ): Promise<SharedDb<Schema>> {
-  await init();
+  await load();
   let db: Db<Schema> | undefined = new Db<Schema>(memoryFile(bytes), device);
   async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
     if (!db) throw new Error("the database in memory is closed");
