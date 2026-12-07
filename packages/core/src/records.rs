@@ -25,12 +25,15 @@ use serde_json::{Value as Json, json};
 
 use crate::{Error, Result};
 
+/// A record's fields: each field name with its JSON value.
 pub type Values = serde_json::Map<String, Json>;
 
 /// Field order matters. The derived `Ord` is the merge order: counter first, then device to settle ties.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Stamp {
+    /// The count. A later write has a higher count.
     pub counter: u64,
+    /// The device that wrote. It settles a tie between equal counts.
     pub device: String,
 }
 
@@ -47,16 +50,21 @@ impl std::fmt::Display for Stamp {
     }
 }
 
+/// One field of a record: its value and the stamp of the write that set it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
+    /// The stamp of the write that set the field.
     pub stamp: Stamp,
+    /// The field's value.
     pub value: Json,
 }
 
 /// A record decoded from its text, for code that builds or inspects one. The store keeps only the text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
+    /// The record is here, with these fields.
     Live(BTreeMap<String, Field>),
+    /// The record was deleted. A deleted record stays deleted.
     Deleted,
 }
 
@@ -69,6 +77,7 @@ pub fn record_key(collection: &str, id: &str) -> Result<String> {
     Ok(format!("{collection}{KEY_SEPARATOR}{id}"))
 }
 
+/// Splits a stored key into its collection and ID. Gives `None` for a key that is not a record's.
 pub fn parse_record_key(key: &str) -> Option<(&str, &str)> {
     let (collection, id) = key.split_once(KEY_SEPARATOR)?;
     let valid = !collection.is_empty() && !id.is_empty() && !id.contains(KEY_SEPARATOR);
@@ -84,6 +93,26 @@ fn check_name(name: &str, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// Fails if serde_json was built with a feature that changes how it writes a value. Each record
+/// must have one encoding, or two copies that hold the same records would have different root
+/// hashes. Cargo turns a feature on for the whole program if any crate in it asks for it, so a
+/// program can do this without knowing.
+// The check is on the text serde_json writes, so it must write the text.
+#[allow(clippy::cmp_owned)]
+pub(crate) fn check_json_build() -> Result<()> {
+    let sorted = serde_json::from_str::<Json>(r#"{"b":1,"a":2}"#).is_ok_and(|json| json.to_string() == r#"{"a":2,"b":1}"#);
+    let plain_numbers = serde_json::from_str::<Json>("1.50").is_ok_and(|json| json.to_string() == "1.5");
+    match (sorted, plain_numbers) {
+        (true, true) => Ok(()),
+        (false, _) => Err(Error::Invalid(
+            "starlingdb cannot run with serde_json's \"preserve_order\" feature, which some crate in this program turns on".into(),
+        )),
+        (_, false) => Err(Error::Invalid(
+            "starlingdb cannot run with serde_json's \"arbitrary_precision\" feature, which some crate in this program turns on".into(),
+        )),
+    }
+}
+
 /// Whitespace separates the parts of a field line, so field names and devices must not contain any.
 pub fn check_token(token: &str, what: &str) -> Result<()> {
     if token.is_empty() || token.contains(char::is_whitespace) {
@@ -96,11 +125,13 @@ fn damaged(text: &str, problem: &str) -> Error {
     Error::Damaged(format!("not a record ({problem}): {:?}", text.chars().take(60).collect::<String>()))
 }
 
+/// The text of a deleted record.
 pub const DELETED: &str = "deleted";
 
 /// A live record with no fields: what an insert or a merge starts from where there is no record.
 pub const LIVE: &str = "live";
 
+/// Says whether a record's text is that of a deleted record.
 pub fn is_deleted(text: &str) -> bool {
     text == DELETED
 }
@@ -284,6 +315,7 @@ pub struct Trade {
     pub want: Option<Vec<String>>,
 }
 
+/// Works out what two copies of a record must send each other, from our text and their outline.
 pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
     if is_deleted(their_outline) {
         // Want it even if ours is deleted too, so that every record asked about gets an answer.
@@ -399,6 +431,7 @@ fn written(values: &Values, device: &str) -> String {
     String::from_utf8(text).expect("serde_json writes UTF-8")
 }
 
+/// Writes a record as text.
 pub fn encode(record: &Record) -> String {
     let Record::Live(fields) = record else {
         return DELETED.into();
@@ -445,6 +478,7 @@ pub fn stored_field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
         .find_map(|row| Some(json_of(row.strip_prefix(name)?.strip_prefix(' ')?)))
 }
 
+/// Reads the stamp of each field from a record's text.
 pub fn stored_stamps(text: &str) -> Result<BTreeMap<String, Stamp>> {
     let stamps = lines(text)?.into_iter().map(|line| (line.name.to_owned(), stamp_from(line.stamp)));
     Ok(stamps.collect())
@@ -488,16 +522,17 @@ pub fn check(text: &str) -> Result<()> {
 
 /// How one record differs between two versions of it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Comparison {
+pub struct RecordChange {
     /// Each version's state: `"live"`, `"deleted"`, or `"absent"` if there is no such version.
     pub before: &'static str,
+    /// The record's text after the change.
     pub after: &'static str,
     /// Each field whose value differs, with its value before and after. A side is `None` where
     /// that version lacks the field. A deleted or absent version has no fields.
     pub fields: BTreeMap<String, (Option<Json>, Option<Json>)>,
 }
 
-impl Comparison {
+impl RecordChange {
     /// `{ before, after, fields: { <name>: { before, after } } }`, leaving out a side that lacks
     /// the field.
     pub fn to_json(&self) -> Json {
@@ -517,7 +552,7 @@ impl Comparison {
 
 /// Compares two versions of a record, each in its text encoding, or `None` for a version that does
 /// not exist. It compares values and not stamps. So `fields` is empty when only stamps differ.
-pub fn compare(before: Option<&str>, after: Option<&str>) -> Result<Comparison> {
+pub fn compare(before: Option<&str>, after: Option<&str>) -> Result<RecordChange> {
     let read = |text: Option<&str>| -> Result<(&'static str, BTreeMap<String, Field>)> {
         Ok(match text.map(decode).transpose()? {
             None => ("absent", BTreeMap::new()),
@@ -534,7 +569,7 @@ pub fn compare(before: Option<&str>, after: Option<&str>) -> Result<Comparison> 
         }
     }
     fields.extend(is.into_iter().map(|(name, to)| (name, (None, Some(to.value)))));
-    Ok(Comparison { before, after, fields })
+    Ok(RecordChange { before, after, fields })
 }
 
 /// Reads a record from its text, which is checked as `check` does.

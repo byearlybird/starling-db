@@ -15,6 +15,7 @@ pub trait MaybeSend: Send {}
 #[cfg(not(target_arch = "wasm32"))]
 impl<T: Send> MaybeSend for T {}
 
+/// `Send` where a program has threads. A browser has one thread, so here this asks nothing.
 #[cfg(target_arch = "wasm32")]
 pub trait MaybeSend {}
 #[cfg(target_arch = "wasm32")]
@@ -22,16 +23,20 @@ impl<T> MaybeSend for T {}
 
 /// The bytes a `File` lives in. Implement it to keep a database somewhere of your own.
 pub trait Storage: MaybeSend {
+    /// Gives the file's length in bytes.
     fn len_bytes(&self) -> Result<u64>;
     /// Reads into `buffer`, starting at `offset_bytes`. It reads fewer bytes than `buffer` holds
     /// only at the end of the file.
     fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> Result<usize>;
+    /// Writes all of `bytes` at `offset_bytes`, growing the file when they reach past its end.
     fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> Result<()>;
+    /// Cuts or grows the file to `length_bytes`.
     fn set_len(&self, length_bytes: u64) -> Result<()>;
     /// Returns once everything written so far would survive a crash.
     fn sync(&self) -> Result<()>;
 }
 
+/// A database file. It is a file on disk, bytes in memory, or a host's [`Storage`].
 pub struct File {
     storage: Box<dyn Storage>,
     name: String,
@@ -46,34 +51,42 @@ impl File {
         }
     }
 
+    /// Makes an empty file held in memory.
     pub fn in_memory() -> File {
         File::from_bytes(Vec::new())
     }
 
+    /// Makes a file held in memory that starts with `bytes`.
     pub fn from_bytes(bytes: Vec<u8>) -> File {
         File::from_storage(Box::new(Memory(RefCell::new(bytes))), "the file in memory")
     }
 
+    /// Gives the file's name, for error messages.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Gives the file's length in bytes.
     pub fn len_bytes(&self) -> Result<u64> {
         self.storage.len_bytes()
     }
 
+    /// Reads into `buffer` from `offset_bytes`, and gives the number of bytes read.
     pub fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> Result<usize> {
         self.storage.read_at(buffer, offset_bytes)
     }
 
+    /// Writes all of `bytes` at `offset_bytes`.
     pub fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> Result<()> {
         self.storage.write_all_at(bytes, offset_bytes)
     }
 
+    /// Cuts or grows the file to `length_bytes`.
     pub fn set_len(&self, length_bytes: u64) -> Result<()> {
         self.storage.set_len(length_bytes)
     }
 
+    /// Makes every write so far durable.
     pub fn sync(&self) -> Result<()> {
         self.storage.sync()
     }

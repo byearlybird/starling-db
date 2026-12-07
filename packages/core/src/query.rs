@@ -11,9 +11,13 @@ use crate::{Error, Result};
 /// this order: null, false, true, numbers, strings (as UTF-8 bytes, not by locale).
 #[derive(Clone, Debug)]
 pub enum Scalar {
+    /// JSON `null`. A missing field compares as null too.
     Null,
+    /// `true` or `false`.
     Bool(bool),
+    /// A number.
     Number(f64),
+    /// A string.
     Text(String),
 }
 
@@ -73,41 +77,61 @@ impl PartialEq for Scalar {
 
 impl Eq for Scalar {}
 
+/// How a filter compares a field with a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
+    /// The field equals the value.
     Eq,
     /// The field holds a single value other than this one. A record without the field does not match.
     Ne,
     /// This op and the next two match only strings. They compare bytes, so they are case-sensitive.
     StartsWith,
+    /// The field is a string that ends with the value.
     EndsWith,
+    /// The field is a string that contains the value.
     Includes,
+    /// The field is less than the value.
     Lt,
+    /// The field is less than or equal to the value.
     Lte,
+    /// The field is greater than the value.
     Gt,
+    /// The field is greater than or equal to the value.
     Gte,
 }
 
+/// Which records a query keeps.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Filter {
+    /// Every filter inside matches. An empty list matches every record.
     All(Vec<Filter>),
+    /// At least one filter inside matches.
     Any(Vec<Filter>),
+    /// A field compares with a value as `op` says.
     Compare {
+        /// The field to compare.
         field: String,
+        /// How to compare.
         op: Op,
+        /// The value to compare with.
         value: Scalar,
     },
     /// The field holds an array with `value` among its elements. A field that holds the value itself
     /// does not match. Nor does an array that holds it deeper down.
     Contains {
+        /// The list field to look in.
         field: String,
+        /// The value to look for.
         value: Scalar,
     },
 }
 
+/// Which way a sort runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
+    /// Smallest first.
     Asc,
+    /// Largest first.
     Desc,
 }
 
@@ -116,17 +140,22 @@ pub enum Direction {
 /// fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OrderBy {
+    /// The field to sort by.
     pub field: String,
+    /// Which way to sort.
     pub direction: Direction,
 }
 
+/// What to read from a collection: which records, in what order, and how many.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Query {
     /// The records to read. `None` reads every live record of the collection.
     pub filter: Option<Filter>,
     /// When empty, records come in record-ID order.
     pub order_by: Vec<OrderBy>,
+    /// How many matching records to skip.
     pub offset: usize,
+    /// The most records to give. `None` gives them all.
     pub limit: Option<usize>,
 }
 
@@ -135,6 +164,9 @@ fn invalid<T>(message: String) -> Result<T> {
 }
 
 impl Filter {
+    /// Reads a filter from its JSON form.
+    ///
+    /// Fails with [`Error::Invalid`] when the JSON is not a filter.
     pub fn parse(json: &Json) -> Result<Filter> {
         parse_conditions(json)
     }
@@ -275,6 +307,9 @@ fn parse_conditions(json: &Json) -> Result<Filter> {
 }
 
 impl Query {
+    /// Reads a query from its JSON form: `where`, `orderBy`, `offset` and `limit`.
+    ///
+    /// Fails with [`Error::Invalid`] when the JSON is not a query.
     pub fn parse(json: &Json) -> Result<Query> {
         let Json::Object(options) = json else {
             return invalid("query options must be an object".into());
@@ -315,6 +350,7 @@ pub fn sort_values<'a>(orders: &[OrderBy], json: &dyn Fn(&str) -> Option<&'a str
     orders.iter().map(|order| json(&order.field).and_then(Scalar::parse)).collect()
 }
 
+/// Compares two records by their sort values, one value for each order.
 pub fn compare_sort_values(orders: &[OrderBy], a: &[Scalar], b: &[Scalar]) -> Ordering {
     let pairs = orders.iter().zip(a.iter().zip(b));
     pairs.fold(Ordering::Equal, |so_far, (order, (a, b))| {
@@ -323,6 +359,7 @@ pub fn compare_sort_values(orders: &[OrderBy], a: &[Scalar], b: &[Scalar]) -> Or
 }
 
 impl Direction {
+    /// Turns an ascending comparison into this direction.
     pub fn apply(self, order: Ordering) -> Ordering {
         match self {
             Direction::Asc => order,

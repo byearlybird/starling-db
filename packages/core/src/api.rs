@@ -18,7 +18,7 @@ use std::thread::ThreadId;
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Change, ChangeDiff, Changed, Conflict, Db, State, Tx};
+use crate::db::{Change, Changed, Conflict, Db, RecordDiff, State, Tx};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
 use crate::records::{self, Field, Record, Stamp};
@@ -106,17 +106,20 @@ pub trait Operations {
     #[doc(hidden)]
     fn reading<T>(&self, run: impl FnOnce(&mut Tx) -> Result<T>) -> Result<T>;
 
-    /// Creates a record from a JSON object. Fails if the ID is already in use or deleted.
+    /// Creates a record from a JSON object. Fails with the code "exists" if a live record has the
+    /// ID, and "deleted" if a deleted one has it.
     fn insert(&self, collection: &str, id: &str, values: &Json) -> Result<()> {
         self.writing(|tx| tx.insert(collection, id, values.clone()))
     }
 
-    /// Sets some fields of a live record, and leaves the others alone.
+    /// Sets some fields of a live record, and leaves the others alone. Fails with the code
+    /// "not-found" if no record has ever had the ID, and "deleted" if the record is deleted.
     fn update(&self, collection: &str, id: &str, values: &Json) -> Result<()> {
         self.writing(|tx| tx.update(collection, id, values.clone()))
     }
 
-    /// Deletes a record and retires its ID.
+    /// Deletes a record and retires its ID. Deleting a deleted record does nothing. Fails with the
+    /// code "not-found" if no record has ever had the ID.
     fn delete(&self, collection: &str, id: &str) -> Result<()> {
         self.writing(|tx| tx.delete(collection, id))
     }
@@ -378,7 +381,7 @@ impl Database {
             ours.merge_from(theirs)
         })?;
         // A database holds nothing that differs from itself.
-        Ok(merged.unwrap_or_default().iter().map(ChangeDiff::to_json).collect())
+        Ok(merged.unwrap_or_default().iter().map(RecordDiff::to_json).collect())
     }
 
     /// Lists every record that this database and `other` hold differently, in key order, as
@@ -390,9 +393,9 @@ impl Database {
             let [ours, theirs] = dbs else {
                 unreachable!("two databases were named")
             };
-            ours.diff_changes(theirs)
+            ours.diff(theirs)
         })?;
-        Ok(differences.unwrap_or_default().iter().map(ChangeDiff::to_json).collect())
+        Ok(differences.unwrap_or_default().iter().map(RecordDiff::to_json).collect())
     }
 
     /// Lists the edits that merging `other` into this database would drop, judged against `base`,

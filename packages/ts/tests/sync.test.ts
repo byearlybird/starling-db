@@ -52,8 +52,8 @@ test("two devices sync through a server's copy", async () => {
   expect(await laptop.sync(exchange)).toEqual({ changed: [], same: true });
   // The laptop sent its root, learned that the server holds nothing, and sent its record.
   expect(requests).toEqual([
-    { root: (await laptop.root())! },
-    { changes: [expect.objectContaining({ id: "a" })] },
+    { v: 1, root: (await laptop.root())! },
+    { v: 1, changes: [expect.objectContaining({ id: "a" })] },
   ]);
   expect(await phone.sync(exchange)).toEqual({
     changed: [{ collection: "todos", id: "a" }],
@@ -76,7 +76,7 @@ test("two devices sync through a server's copy", async () => {
 
   requests.length = replies.length = 0;
   await phone.sync(exchange);
-  expect(requests).toEqual([{ root: db.root()! }]);
+  expect(requests).toEqual([{ v: 1, root: db.root()! }]);
   expect(replies).toEqual([{ root: db.root()! }]);
 });
 
@@ -187,10 +187,14 @@ test("a copy in a page answers, and its steps can be taken one at a time", async
   // which records differ. It asks for one and sends the other.
   const session = await laptop.askSync();
   const first = session.request();
-  expect(first).toEqual({ root: (await laptop.root())! });
+  expect(first).toEqual({ v: 1, root: (await laptop.root())! });
   const { changed, next } = await laptop.finishSync(session, await phone.answerSync(first));
   expect(changed).toEqual([]);
-  expect(next).toEqual({ keys: ["todos/b"], changes: [expect.objectContaining({ id: "a" })] });
+  expect(next).toEqual({
+    v: 1,
+    keys: ["todos/b"],
+    changes: [expect.objectContaining({ id: "a" })],
+  });
   const last = await laptop.finishSync(session, await phone.answerSync(next as SyncRequest));
   expect(last).toEqual({ changed: [{ collection: "todos", id: "b" }], next: "same" });
   session.free();
@@ -216,7 +220,7 @@ test("an error says what kind it is in its code", async () => {
   const { db } = server();
   db.insert("todos", "a", { title: "Buy milk", done: false });
   expect(() => db.insert("todos", "a", { title: "Again", done: false })).toThrow(
-    expect.objectContaining({ code: "invalid", message: "todos/a already exists" }),
+    expect.objectContaining({ code: "exists", message: "todos/a already exists" }),
   );
   expect(() => new Db(memoryFile(new TextEncoder().encode("not a database")), "server")).toThrow(
     expect.objectContaining({ code: "damaged" }),
@@ -226,14 +230,41 @@ test("an error says what kind it is in its code", async () => {
   expect(() =>
     db.transaction((tx) => {
       expect(() => tx.update("todos", "none", {})).toThrow(
-        expect.objectContaining({ code: "invalid" }),
+        expect.objectContaining({ code: "not-found" }),
       );
       throw mine;
     }),
   ).toThrow(mine);
   // The database behind `openInMemory` rejects with them too.
   const phone = await openInMemory<Schema>("phone");
-  await expect(phone.update("todos", "none", {})).rejects.toMatchObject({ code: "invalid" });
+  await expect(phone.update("todos", "none", {})).rejects.toMatchObject({ code: "not-found" });
+  await expect(phone.query("todos", { limit: 0 })).rejects.toMatchObject({ code: "invalid" });
+});
+
+test("a delete fails for an ID that was never used, and does nothing for a deleted one", async () => {
+  const { db } = server();
+  expect(() => db.delete("todos", "typo")).toThrow(expect.objectContaining({ code: "not-found" }));
+  expect(db.state("todos", "typo")).toEqual({ kind: "absent" });
+  db.insert("todos", "a", { title: "Buy milk", done: false });
+  db.delete("todos", "a");
+  db.delete("todos", "a");
+  expect(db.state("todos", "a")).toEqual({ kind: "deleted" });
+  expect(() => db.insert("todos", "a", { title: "Again", done: false })).toThrow(
+    expect.objectContaining({ code: "deleted" }),
+  );
+  expect(() => db.update("todos", "a", { done: true })).toThrow(
+    expect.objectContaining({ code: "deleted" }),
+  );
+});
+
+test("a request says which protocol it speaks, and a newer one is refused", async () => {
+  const { db, requests, exchange } = server();
+  const laptop = await openInMemory<Schema>("laptop");
+  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
+  await laptop.sync(exchange);
+  expect(requests.every((request) => request.v === 1)).toBe(true);
+  expect(() => db.answerSync({ v: 2 })).toThrow(expect.objectContaining({ code: "version" }));
+  expect(db.answerSync({ v: 1 })).toEqual({ root: db.root() });
 });
 
 test("an answer that is not one is refused, not taken for a copy with no records", async () => {

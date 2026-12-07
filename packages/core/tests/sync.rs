@@ -191,7 +191,7 @@ fn a_record_both_copies_changed_sends_only_the_fields_each_copy_wins() {
 
     let (mut sent, mut received) = (Vec::new(), Vec::new());
     let synced = laptop
-        .sync_with(|request| {
+        .sync(|request| {
             let reply = server.answer_sync(request)?;
             sent.extend(request.changes.iter().map(|change| change.record.clone()));
             received.extend(reply.changes.iter().map(|change| change.record.clone()));
@@ -349,7 +349,7 @@ fn an_answer_that_never_arrives_costs_nothing_to_make_up_for() {
     insert(&mut phone, "c", "Water plants");
     // Each of the phone's requests is answered, but the last answer is lost on its way.
     let mut answers = 0;
-    let lost = phone.sync_with(|request| {
+    let lost = phone.sync(|request| {
         let reply = server.answer_sync(request)?;
         answers += 1;
         if request.changes.is_empty() {
@@ -445,10 +445,10 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
         "a session that is over stays over"
     );
 
-    // `sync_with` asks again when that happens, so one call still ends with the same records.
+    // `sync` asks again when that happens, so one call still ends with the same records.
     let mut requests = 0;
     let synced = laptop
-        .sync_with(|request| {
+        .sync(|request| {
             requests += 1;
             if requests == 2 {
                 insert(&mut server, "c", "Water plants");
@@ -463,7 +463,7 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
     // never ends the same, and the sync reports this.
     let mut requests = 0;
     let synced = laptop
-        .sync_with(|request| {
+        .sync(|request| {
             requests += 1;
             insert(&mut server, &format!("late{requests}"), "Written meanwhile");
             server.answer_sync(request)
@@ -471,7 +471,7 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
         .unwrap();
     assert!(!synced.same, "{synced:?}");
     assert_ne!(laptop.root(), server.root());
-    assert!(laptop.sync_with(|request| server.answer_sync(request)).unwrap().same);
+    assert!(laptop.sync(|request| server.answer_sync(request)).unwrap().same);
 }
 
 #[test]
@@ -489,11 +489,11 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
         Ok(reply)
     };
     let no_nodes: fn(&mut SyncReply) = |reply| reply.nodes.clear();
-    let refused = laptop.sync_with(|request| empty(&mut server, request, no_nodes)).unwrap_err();
+    let refused = laptop.sync(|request| empty(&mut server, request, no_nodes)).unwrap_err();
     assert!(refused.to_string().contains("none of the nodes"), "{refused}");
 
     let no_records: fn(&mut SyncReply) = |reply| reply.changes.clear();
-    let refused = laptop.sync_with(|request| empty(&mut server, request, no_records)).unwrap_err();
+    let refused = laptop.sync(|request| empty(&mut server, request, no_records)).unwrap_err();
     assert!(refused.to_string().contains("none of the records"), "{refused}");
 
     // A copy with no records asks for every record after a key. It is told to ask after the same
@@ -502,11 +502,11 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
         reply.changes.clear();
         reply.after = Some(String::new());
     };
-    let refused = db("phone").sync_with(|request| empty(&mut server, request, no_page)).unwrap_err();
+    let refused = db("phone").sync(|request| empty(&mut server, request, no_page)).unwrap_err();
     assert!(refused.to_string().contains("no records after"), "{refused}");
 
     // Unhindered, the same sync ends.
-    assert!(laptop.sync_with(|request| server.answer_sync(request)).unwrap().same);
+    assert!(laptop.sync(|request| server.answer_sync(request)).unwrap().same);
 }
 
 #[test]
@@ -615,7 +615,7 @@ fn requests_and_replies_travel_as_json() {
     let request = session.request().clone();
     let sent = request.to_json();
     let laptop_root = starlingdb::hash::hex(&laptop.root().unwrap());
-    assert_eq!(sent, json!({ "root": laptop_root }));
+    assert_eq!(sent, json!({ "v": 1, "root": laptop_root }));
     assert_eq!(
         SyncRequest::from_json(&serde_json::from_str(&sent.to_string()).unwrap()).unwrap(),
         request
@@ -639,6 +639,7 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(
         sent,
         json!({
+            "v": 1,
             "keys": ["todos/b"],
             "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ndone false\ntitle \"Buy milk\"" }],
         })
@@ -655,7 +656,17 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(laptop.finish_sync(&mut session, &reply).unwrap(), (changed(&["b"]), SyncStep::Same));
 
     // An empty copy asks for everything from the start. An empty copy's answer says it has no root.
-    assert_eq!(db("empty").ask_sync().unwrap().request().to_json(), json!({ "after": "" }));
+    assert_eq!(db("empty").ask_sync().unwrap().request().to_json(), json!({ "v": 1, "after": "" }));
+
+    // A request from a newer protocol is refused, and the error says which side to update.
+    // A request with no version is from a copy that predates versions, and is version 1.
+    let newer = SyncRequest::from_json(&json!({ "v": 2, "root": laptop_root })).unwrap_err();
+    assert!(matches!(newer, Error::Version(_)), "{newer}");
+    assert_eq!(newer.code(), "version");
+    assert_eq!(
+        SyncRequest::from_json(&json!({ "root": laptop_root })).unwrap(),
+        SyncRequest::from_json(&json!({ "v": 1, "root": laptop_root })).unwrap()
+    );
     let nothing = db("empty").answer_sync(&SyncRequest::default()).unwrap();
     assert_eq!(nothing.to_json(), json!({ "root": null }));
     assert_eq!(SyncReply::from_json(&nothing.to_json()).unwrap(), nothing);

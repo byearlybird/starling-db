@@ -14,23 +14,45 @@ use crate::records::{self, Record, Stamp, Values};
 use crate::slots::{SlotStore, Suspended, Transaction};
 use crate::{Error, Result};
 
+/// A database: collections of records in one file, or in memory. One `Db` has a file open at a
+/// time. Read and write through `begin`, and bring in another copy's records with `merge_from`,
+/// `merge` or `sync`.
+///
+/// ```
+/// use serde_json::json;
+/// use starlingdb::Db;
+///
+/// let mut db = Db::in_memory("laptop")?;
+/// let mut tx = db.begin();
+/// tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false }))?;
+/// tx.update("todos", "t1", json!({ "done": true }))?;
+/// tx.commit()?;
+/// assert_eq!(db.begin().get("todos", "t1")?.unwrap()["done"], true);
+/// db.close()?;
+/// # Ok::<(), starlingdb::Error>(())
+/// ```
 pub struct Db {
     store: SlotStore,
     device: String,
 }
 
+/// One record a query found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
+    /// The record's ID.
     pub id: String,
+    /// The record's fields.
     pub values: Values,
 }
 
 /// What this store knows of an ID.
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
+    /// The record is here, with these fields.
     Live(Values),
     /// A deleted ID can never be inserted again.
     Deleted,
+    /// No record with this ID was ever here.
     Absent,
 }
 
@@ -38,40 +60,53 @@ pub enum State {
 /// send only some of the record's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
+    /// The collection the record is in.
     pub collection: String,
+    /// The record's ID.
     pub id: String,
+    /// The record as text: each field with its stamp, or `deleted`.
     pub record: String,
 }
 
 /// A record a merge changed in this store.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Changed {
+    /// The collection the record is in.
     pub collection: String,
+    /// The record's ID.
     pub id: String,
 }
 
 /// A record that differs between two sets of records. `before` or `after` is `None` where that set
 /// lacks the record.
 #[derive(Clone, Debug, PartialEq)]
-pub struct RecordDiff {
+pub struct DecodedDiff {
+    /// The collection the record is in.
     pub collection: String,
+    /// The record's ID.
     pub id: String,
+    /// The record as this copy holds it. `None` when this copy does not hold it.
     pub before: Option<Record>,
+    /// The record as the other copy holds it. `None` when the other copy does not hold it.
     pub after: Option<Record>,
 }
 
-/// A `RecordDiff` with each record in its text encoding, as a `Change` holds it. A merge returns
+/// A `DecodedDiff` with each record in its text encoding, as a `Change` holds it. A merge returns
 /// these too. There, `before` is the record before the merge and `after` is the record after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ChangeDiff {
+pub struct RecordDiff {
+    /// The collection the record is in.
     pub collection: String,
+    /// The record's ID.
     pub id: String,
+    /// The record's text in this copy. `None` when this copy does not hold it.
     pub before: Option<String>,
+    /// The record's text in the other copy. `None` when the other copy does not hold it.
     pub after: Option<String>,
 }
 
-impl From<ChangeDiff> for Changed {
-    fn from(diff: ChangeDiff) -> Changed {
+impl From<RecordDiff> for Changed {
+    fn from(diff: RecordDiff) -> Changed {
         Changed {
             collection: diff.collection,
             id: diff.id,
@@ -79,7 +114,7 @@ impl From<ChangeDiff> for Changed {
     }
 }
 
-impl ChangeDiff {
+impl RecordDiff {
     /// `{ collection, id, before, after }`, leaving out a record that its store never held.
     pub fn to_json(&self) -> Json {
         let mut json = json!({ "collection": self.collection, "id": self.id });
@@ -97,7 +132,9 @@ impl ChangeDiff {
 /// store merged from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
+    /// This copy.
     Ours,
+    /// The other copy.
     Theirs,
 }
 
@@ -118,20 +155,31 @@ pub enum Conflict {
     /// value the merge keeps. `base` is the field's value at the base, or `None` if the base lacks
     /// it.
     Field {
+        /// The collection the record is in.
         collection: String,
+        /// The record's ID.
         id: String,
+        /// The field both copies set.
         field: String,
+        /// The field's value in the base. `None` when the base has no such field.
         base: Option<Json>,
+        /// The value this copy set.
         ours: Json,
+        /// The value the other copy set.
         theirs: Json,
+        /// The side whose value a merge keeps.
         kept: Side,
     },
     /// `deleted_by` deleted the record, and the other side edited the fields in `dropped`. A
     /// deletion wins, so the merge drops those edits.
     Deleted {
+        /// The collection the record is in.
         collection: String,
+        /// The record's ID.
         id: String,
+        /// The side that deleted the record.
         deleted_by: Side,
+        /// The fields the other side changed, which the deletion drops.
         dropped: BTreeMap<String, Json>,
     },
 }
@@ -217,6 +265,7 @@ impl Db {
     /// file has written under. Otherwise two different writes could carry the same stamp. Keep the
     /// name the same across opens where you can, but changing it is safe.
     pub fn open_file(file: File, device: &str) -> Result<Db> {
+        records::check_json_build()?;
         records::check_token(device, "device")?;
         Ok(Db {
             store: SlotStore::open_file(file)?,
@@ -224,18 +273,24 @@ impl Db {
         })
     }
 
+    /// Opens a database held in memory from the bytes of a database file.
+    ///
+    /// Fails with [`Error::Damaged`] when the bytes are not a database.
     pub fn from_bytes(bytes: Vec<u8>, device: &str) -> Result<Db> {
         Db::open_file(File::from_bytes(bytes), device)
     }
 
+    /// Gives the whole database as the bytes of a database file.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.store.to_bytes()
     }
 
+    /// Gives the size of the database file in bytes.
     pub fn size_bytes(&self) -> Result<u64> {
         self.store.size_bytes()
     }
 
+    /// Gives the device name this copy stamps its writes with.
     pub fn device(&self) -> &str {
         &self.device
     }
@@ -255,6 +310,8 @@ impl Db {
     }
 
     /// Resumes a transaction where `Tx::suspend` left it. Fails if anything was committed since then.
+    /// For `api`, which keeps a transaction between a binding's calls.
+    #[doc(hidden)]
     pub fn resume(&mut self, suspended: Suspended) -> Result<Tx<'_>> {
         Ok(Tx {
             tx: self.store.resume(suspended)?,
@@ -266,7 +323,7 @@ impl Db {
     /// only the parts of the trees that differ, and leaves `other` unchanged. Returns the records
     /// changed here, in key order, each as it was before the merge and as it is after. A record is
     /// listed when anything stored for it changed, even if its values did not.
-    pub fn merge_from(&mut self, other: &mut Db) -> Result<Vec<ChangeDiff>> {
+    pub fn merge_from(&mut self, other: &mut Db) -> Result<Vec<RecordDiff>> {
         let differences = self.store.diff_to(&mut other.store)?;
         let mut tx = self.store.begin();
         let mut changed = Vec::new();
@@ -278,7 +335,7 @@ impl Db {
                 continue;
             };
             tx.put(&difference.key, &record)?;
-            changed.push(ChangeDiff {
+            changed.push(RecordDiff {
                 collection: collection.into(),
                 id: id.into(),
                 before: difference.before.as_deref().map(str::to_owned),
@@ -292,13 +349,13 @@ impl Db {
     /// Lists every record that this store and `other` hold differently, in key order. `before` is
     /// this store's version and `after` is `other`'s. Like `merge_from`, it reads only the parts of
     /// the two trees that differ. It changes neither store.
-    pub fn diff(&mut self, other: &mut Db) -> Result<Vec<RecordDiff>> {
+    pub fn diff_decoded(&mut self, other: &mut Db) -> Result<Vec<DecodedDiff>> {
         self.store
             .diff_to(&mut other.store)?
             .into_iter()
             .map(|difference| {
                 let (collection, id) = split_key(&difference.key)?;
-                Ok(RecordDiff {
+                Ok(DecodedDiff {
                     collection: collection.into(),
                     id: id.into(),
                     before: difference.before.map(|text| records::decode(&text)).transpose()?,
@@ -309,13 +366,13 @@ impl Db {
     }
 
     /// `diff`, with each record left in its text encoding.
-    pub fn diff_changes(&mut self, other: &mut Db) -> Result<Vec<ChangeDiff>> {
+    pub fn diff(&mut self, other: &mut Db) -> Result<Vec<RecordDiff>> {
         self.store
             .diff_to(&mut other.store)?
             .into_iter()
             .map(|difference| {
                 let (collection, id) = split_key(&difference.key)?;
-                Ok(ChangeDiff {
+                Ok(RecordDiff {
                     collection: collection.into(),
                     id: id.into(),
                     before: difference.before.map(|text| text.to_string()),
@@ -484,8 +541,9 @@ impl Db {
         self.store.verify()
     }
 
-    /// Closes the database. A commit's last write is synced only by the next commit or by `close`.
-    /// So a `Db` dropped without `close` can lose its last commit to an OS crash or power loss.
+    /// Closes the database. A commit's last write is synced only by the next commit, or when the
+    /// database is closed or dropped. Dropping a `Db` syncs too, but cannot say that the sync
+    /// failed. So call `close` where you can act on the error.
     pub fn close(self) -> Result<()> {
         self.store.close()
     }
@@ -519,6 +577,9 @@ fn change_from(key: &str, text: &str) -> Result<Change> {
     })
 }
 
+/// A transaction on a `Db`, from `Db::begin`. Its reads see its own writes. Nothing reaches the
+/// file until `commit`, and dropping it discards what it wrote.
+#[must_use = "a transaction's writes are dropped unless it is committed"]
 pub struct Tx<'d> {
     tx: Transaction<'d>,
     device: &'d str,
@@ -542,34 +603,43 @@ impl Tx<'_> {
         }
     }
 
-    /// Creates a record from a JSON object. Refuses an ID that is already in use or was deleted.
+    /// Creates a record from a JSON object. Fails with `Error::Exists` for an ID that is in use,
+    /// and with `Error::Deleted` for one that was deleted.
     pub fn insert(&mut self, collection: &str, id: &str, values: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
         match self.tx.get(&key)? {
             Some(text) if records::is_deleted(&text) => {
-                return Err(Error::Invalid(format!("{key} was deleted; a deleted ID is never used again")));
+                return Err(Error::Deleted(format!("{key} was deleted; a deleted ID is never used again")));
             }
-            Some(_) => return Err(Error::Invalid(format!("{key} already exists"))),
+            Some(_) => return Err(Error::Exists(format!("{key} already exists"))),
             None => {}
         }
         self.write(&key, records::LIVE, values)
     }
 
-    /// Sets the fields of a JSON object on a live record, leaving its other fields alone.
+    /// Sets the fields of a JSON object on a live record, leaving its other fields alone. Fails
+    /// with `Error::NotFound` for a record that this store has never held, and with
+    /// `Error::Deleted` for one that was deleted.
     pub fn update(&mut self, collection: &str, id: &str, patch: Json) -> Result<()> {
         let key = records::record_key(collection, id)?;
         let text = match self.tx.get(&key)? {
-            Some(text) if records::is_deleted(&text) => return Err(Error::Invalid(format!("{key} was deleted"))),
+            Some(text) if records::is_deleted(&text) => return Err(Error::Deleted(format!("{key} was deleted"))),
             Some(text) => text,
-            None => return Err(Error::Invalid(format!("{key} does not exist"))),
+            None => return Err(Error::NotFound(format!("{key} does not exist"))),
         };
         self.write(&key, &text, patch)
     }
 
-    /// Deletes the record and retires its ID, whether or not this store holds the record yet.
+    /// Deletes a live record and retires its ID. Deleting a deleted record changes nothing, so a
+    /// delete is safe to repeat. Fails with `Error::NotFound` for a record that this store has
+    /// never held, so that a mistyped ID does not retire an ID by accident.
     pub fn delete(&mut self, collection: &str, id: &str) -> Result<()> {
         let key = records::record_key(collection, id)?;
-        self.tx.put(&key, records::DELETED)
+        match self.tx.get(&key)? {
+            Some(text) if records::is_deleted(&text) => Ok(()),
+            Some(_) => self.tx.put(&key, records::DELETED),
+            None => Err(Error::NotFound(format!("{key} does not exist"))),
+        }
     }
 
     fn write(&mut self, key: &str, text: &str, patch: Json) -> Result<()> {
@@ -594,6 +664,7 @@ impl Tx<'_> {
         })
     }
 
+    /// Says whether a record is live, deleted, or was never here.
     pub fn state(&mut self, collection: &str, id: &str) -> Result<State> {
         Ok(match self.tx.get(&records::record_key(collection, id)?)? {
             None => State::Absent,
@@ -740,7 +811,8 @@ impl Tx<'_> {
     }
 
     /// Releases the database and keeps the writes for `Db::resume`. Dropping the result discards
-    /// the writes.
+    /// the writes. For `api`, which keeps a transaction between a binding's calls.
+    #[doc(hidden)]
     pub fn suspend(self) -> Suspended {
         self.tx.suspend()
     }

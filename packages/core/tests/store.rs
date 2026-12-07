@@ -1,7 +1,7 @@
 // Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
-use starlingdb::SlotStore;
+use starlingdb::slots::SlotStore;
 use starlingdb::slots::{Difference, slot_size_for};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
@@ -265,4 +265,24 @@ fn verify_finds_damage_to_slots_the_store_has_already_read() {
 
     let error = store.verify().unwrap_err();
     assert!(matches!(error, starlingdb::Error::Damaged(_)), "{error}");
+}
+
+#[test]
+fn dropping_a_store_writes_what_it_committed() {
+    // `close` is the way to learn whether the last write reached the disk. A store that is dropped
+    // instead still tries, so forgetting to close does not lose the commit.
+    let dir = std::env::temp_dir().join(format!("starling-drop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drop.starling");
+    {
+        let mut db = starlingdb::Db::open(&path, "a").unwrap();
+        let mut tx = db.begin();
+        tx.insert("todos", "t1", serde_json::json!({ "title": "Buy milk" })).unwrap();
+        tx.commit().unwrap();
+    }
+    let mut db = starlingdb::Db::open(&path, "a").unwrap();
+    assert!(db.begin().get("todos", "t1").unwrap().is_some());
+    drop(db);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

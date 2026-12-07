@@ -360,6 +360,10 @@ fn check_damage_is_noticed(world: &mut World) {
         let mut last = before.clone();
         last.records.insert(("lists".into(), "last".into()), Record::Deleted);
         let mut tx = world.replicas[r].db().begin();
+        // A record this copy has never held cannot be deleted, so make it first.
+        if !before.records.contains_key(&("lists".into(), "last".into())) {
+            tx.insert("lists", "last", json!({})).unwrap();
+        }
         tx.delete("lists", "last").unwrap();
         let result = tx.commit();
         settle(world, r, result, last.clone());
@@ -503,7 +507,8 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
         ..
     } = world;
     let replica = &mut replicas[r];
-    replica.db = None;
+    // A crash runs no destructor. Dropping the database would sync it first, and lose nothing.
+    std::mem::forget(replica.db.take());
     replica.forget_superseded();
     let mut db = loop {
         let mut disk = replica.disk.lock().unwrap();
@@ -602,7 +607,7 @@ fn transact(world: &mut World, r: usize) {
                 let result = tx.update(collection, id, Json::Object(values.clone()));
                 let Some(Record::Live(mut fields)) = existing else {
                     assert!(
-                        matches!(result, Err(Error::Invalid(_))),
+                        matches!(result, Err(Error::NotFound(_) | Error::Deleted(_))),
                         "{device} updated {key:?}, which is not live"
                     );
                     continue;
@@ -613,13 +618,16 @@ fn transact(world: &mut World, r: usize) {
                 (result, true)
             }
             _ => {
-                next.records.insert(key.clone(), Record::Deleted);
-                (tx.delete(collection, id), true)
+                // A record this copy has never held cannot be deleted. Deleting twice is fine.
+                if existing.is_some() {
+                    next.records.insert(key.clone(), Record::Deleted);
+                }
+                (tx.delete(collection, id), existing.is_some())
             }
         };
         match result {
-            Ok(()) => assert!(allowed, "{device} inserted {key:?} over a record"),
-            Err(Error::Invalid(_)) if !allowed => {}
+            Ok(()) => assert!(allowed, "{device} wrote to {key:?}, which the model refuses"),
+            Err(Error::Exists(_) | Error::Deleted(_) | Error::NotFound(_)) if !allowed => {}
             Err(error) => panic!("{device} refused a write to {key:?} that the model allows: {error}"),
         }
         // A transaction reads its own writes.
@@ -782,7 +790,7 @@ fn sync(world: &mut World, r: usize, other: usize) {
     let next_other = with_changes(world.replicas[other].model(), &changes_of(&world.replicas[r].model().records));
     assert!(next == next_other, "the model's merge is not the same both ways");
     let mut answering = world.replicas[other].db.take().expect("open");
-    let result = world.replicas[r].db().sync_with(|request| answering.answer_sync(request));
+    let result = world.replicas[r].db().sync(|request| answering.answer_sync(request));
     let result = result.map(|synced| {
         assert!(synced.same, "replicas {r} and {other} synced with no write between, and differ");
         synced.changed

@@ -2,7 +2,8 @@
 //   cargo run --release --example bench_store <records> <dir>
 use std::time::Instant;
 
-use starlingdb::{Result, SlotStore};
+use starlingdb::Result;
+use starlingdb::slots::SlotStore;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();

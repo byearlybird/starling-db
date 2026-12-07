@@ -56,8 +56,17 @@ fn reads_and_writes_cross_as_json() {
 fn every_error_has_a_code() {
     let db = open("a");
     db.insert("todos", "t1", &json!({ "title": "Buy milk" })).unwrap();
-    assert_eq!(code(db.insert("todos", "t1", &json!({}))), "invalid");
-    assert_eq!(code(db.update("todos", "none", &json!({}))), "invalid");
+    assert_eq!(code(db.insert("todos", "t1", &json!({}))), "exists");
+    assert_eq!(code(db.update("todos", "none", &json!({}))), "not-found");
+    assert_eq!(code(db.delete("todos", "none")), "not-found");
+    db.delete("todos", "t1").unwrap();
+    db.delete("todos", "t1").unwrap(); // deleting again changes nothing
+    assert_eq!(code(db.insert("todos", "t1", &json!({}))), "deleted");
+    assert_eq!(code(db.update("todos", "t1", &json!({}))), "deleted");
+    assert_eq!(code(db.answer_sync(&json!({ "v": 2 }))), "version");
+    assert_eq!(code(db.answer_sync(&json!({ "v": "1" }))), "invalid");
+    db.answer_sync(&json!({ "v": 1 })).unwrap();
+    db.answer_sync(&json!({})).unwrap(); // a copy that predates versions
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
     assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
@@ -100,7 +109,7 @@ fn a_transaction_commits_all_or_nothing() {
 
     // A write that is refused leaves the transaction open.
     db.transaction(|tx| {
-        assert_eq!(code(tx.insert("todos", "t1", &json!({}))), "invalid");
+        assert_eq!(code(tx.insert("todos", "t1", &json!({}))), "exists");
         tx.insert("todos", "t3", &json!({ "n": 3 }))
     })
     .unwrap();

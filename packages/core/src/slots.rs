@@ -289,6 +289,18 @@ pub struct SlotStore {
     /// Why a commit failed. After a failure, the free list and `end_bytes` no longer match the
     /// file. So every later commit is refused until the file is reopened.
     failure: Option<String>,
+    /// Set once `close` has run, so that dropping the store does not sync a second time.
+    closed: bool,
+}
+
+impl Drop for SlotStore {
+    /// Syncs, as `close` does, so that a store dropped without `close` does not leave its last
+    /// commit open to power loss. A failure cannot be reported from here, and is ignored.
+    fn drop(&mut self) {
+        if !self.closed && self.failure.is_none() {
+            let _ = self.file.sync();
+        }
+    }
 }
 
 impl SlotStore {
@@ -342,6 +354,7 @@ impl SlotStore {
             },
             checked: HashSet::new(),
             failure: None,
+            closed: false,
         })
     }
 
@@ -482,7 +495,8 @@ impl SlotStore {
         }
     }
 
-    pub fn close(self) -> Result<()> {
+    pub fn close(mut self) -> Result<()> {
+        self.closed = true;
         if self.failure.is_none() {
             self.file.sync()?; // so the last commit survives power loss too
         }

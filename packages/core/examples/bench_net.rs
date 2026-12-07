@@ -100,7 +100,7 @@ fn sync_over(device: &mut Db, stream: &mut TcpStream, (_, round_trip_ms, up, dow
     };
     let mut waited = Duration::ZERO;
     let start = Instant::now();
-    let synced = device.sync_with(|request| {
+    let synced = device.sync(|request| {
         let text = request.to_json().to_string();
         let wait = Duration::from_millis(round_trip_ms) / 2 + carry(text.len(), up);
         std::thread::sleep(wait);

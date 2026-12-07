@@ -13,7 +13,7 @@
 //       if step != SyncStep::Send { break }                 // `Same`, or `Differ` (ask again)
 //   }
 //
-// `Db::sync_with` does all of it for a caller whose way to the other copy is a function.
+// `Db::sync` does all of it for a caller whose way to the other copy is a function.
 //
 // An answer must bring some of what its request asked for, or say that it is `gone`. An answer that
 // brings none is refused, so no answer can keep a sync asking forever.
@@ -28,8 +28,12 @@ use crate::mst::{self, Node};
 use crate::records;
 use crate::{Error, Result};
 
-/// How many times `sync_with` compares the two copies before it leaves the rest to the next sync.
+/// How many times `sync` compares the two copies before it leaves the rest to the next sync.
 pub(crate) const ROUNDS: usize = 4;
+
+/// The version of the sync messages that this copy writes, and the latest that it reads. A request
+/// says its version in `v`. A request without one is version 1.
+pub const SYNC_VERSION: u64 = 1;
 
 /// The most bytes of JSON that any one request or answer of a sync takes. A record too large to
 /// fit travels alone, in a message as large as the record.
@@ -101,7 +105,7 @@ pub enum SyncStep {
     Differ,
 }
 
-/// What `Db::sync_with` did.
+/// What `Db::sync` did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Synced {
     /// The records the answers changed here, in key order.
@@ -331,6 +335,9 @@ impl Change {
         json!({ "collection": self.collection, "id": self.id, "record": self.record })
     }
 
+    /// Reads a change from its JSON form.
+    ///
+    /// Fails with [`Error::Invalid`] when the JSON is not a change.
     pub fn from_json(json: &Json) -> Result<Change> {
         let text = |name: &str| {
             json[name]
@@ -359,11 +366,11 @@ impl Change {
 }
 
 impl SyncRequest {
-    /// `{ root, nodes, keys, have, changes, after }`, leaving out each part that is empty. The root
-    /// is 32 hex characters. `nodes` is one string, with 32 hex characters per hash. `have` is an
-    /// array of `[key, outline]`.
+    /// `{ v, root, nodes, keys, have, changes, after }`, leaving out each part but `v` that is
+    /// empty. `v` is `SYNC_VERSION`. The root is 32 hex characters. `nodes` is one string, with 32
+    /// hex characters per hash. `have` is an array of `[key, outline]`.
     pub fn to_json(&self) -> Json {
-        let mut json = json!({});
+        let mut json = json!({ "v": SYNC_VERSION });
         if let Some(root) = &self.root {
             json["root"] = hex(root).into();
         }
@@ -385,10 +392,24 @@ impl SyncRequest {
         json
     }
 
+    /// Reads a request from its JSON. Fails with `Error::Version` for a request of a later version
+    /// than `SYNC_VERSION`, and with `Error::Invalid` for anything else that is not a request.
     pub fn from_json(json: &Json) -> Result<SyncRequest> {
         const OF: &str = "a sync request";
         if !json.is_object() {
             return invalid("a sync request must be an object");
+        }
+        match &json["v"] {
+            Json::Null => {} // from a copy that predates versions, which is version 1
+            version => match version.as_u64() {
+                Some(1..=SYNC_VERSION) => {}
+                Some(version) if version > SYNC_VERSION => {
+                    return Err(Error::Version(format!(
+                        "this sync request is version {version}, and this copy reads up to version {SYNC_VERSION}: update the copy that answers"
+                    )));
+                }
+                _ => return invalid("a sync request's `v` must be a whole number, 1 or more"),
+            },
         }
         Ok(SyncRequest {
             root: optional_hash(json, "root", OF)?,
@@ -426,6 +447,9 @@ impl SyncReply {
         json
     }
 
+    /// Reads a reply from its JSON form.
+    ///
+    /// Fails with [`Error::Invalid`] when the JSON is not a reply.
     pub fn from_json(json: &Json) -> Result<SyncReply> {
         const OF: &str = "a sync reply";
         if !json.is_object() {
@@ -836,11 +860,11 @@ impl Db {
     ///
     /// They end the same unless either copy is written to while they sync, for example by another
     /// device syncing with the same server. Those records go with the next sync.
-    pub fn sync_with(&mut self, exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>) -> Result<Synced> {
+    pub fn sync(&mut self, exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>) -> Result<Synced> {
         self.sync_within(SYNC_BUDGET_BYTES, exchange)
     }
 
-    /// Like `sync_with`, with requests of at most `budget_bytes`, for tests. `exchange` must answer
+    /// Like `sync`, with requests of at most `budget_bytes`, for tests. `exchange` must answer
     /// with `answer_sync_within` and the same budget.
     #[doc(hidden)]
     pub fn sync_within(&mut self, budget_bytes: usize, mut exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>) -> Result<Synced> {

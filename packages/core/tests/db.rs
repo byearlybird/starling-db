@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
 use starlingdb::records::{compare, decode, encode};
-use starlingdb::{Change, ChangeDiff, Changed, Conflict, Db, Error, Field, Filter, Query, Record, Scalar, Side, Stamp, State};
+use starlingdb::{Change, Changed, Conflict, Db, Error, Field, Filter, Query, Record, RecordDiff, Scalar, Side, Stamp, State};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
@@ -292,9 +292,12 @@ fn writes_keep_ids_unique_and_deletions_final() {
     let mut db = open("writes", "laptop");
     let mut tx = db.begin();
     assert_eq!(tx.state("todos", "t1").unwrap(), State::Absent);
-    assert!(matches!(tx.update("todos", "t1", json!({ "done": true })), Err(Error::Invalid(_))));
+    assert!(matches!(tx.update("todos", "t1", json!({ "done": true })), Err(Error::NotFound(_))));
+    // A record that was never here cannot be deleted, so a mistyped ID retires nothing.
+    assert!(matches!(tx.delete("todos", "t1"), Err(Error::NotFound(_))));
+    assert_eq!(tx.state("todos", "t1").unwrap(), State::Absent);
     tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
-    assert!(matches!(tx.insert("todos", "t1", json!({})), Err(Error::Invalid(_))));
+    assert!(matches!(tx.insert("todos", "t1", json!({})), Err(Error::Exists(_))));
     assert!(matches!(tx.insert("todos", "t2", json!("not an object")), Err(Error::Invalid(_))));
     assert!(matches!(tx.insert("todos", "a/b", json!({})), Err(Error::Invalid(_))));
     tx.update("todos", "t1", json!({ "done": true })).unwrap();
@@ -309,8 +312,10 @@ fn writes_keep_ids_unique_and_deletions_final() {
     tx.delete("todos", "t1").unwrap();
     assert_eq!(tx.state("todos", "t1").unwrap(), State::Deleted);
     assert_eq!(tx.get("todos", "t1").unwrap(), None);
-    assert!(matches!(tx.insert("todos", "t1", json!({})), Err(Error::Invalid(_))));
-    assert!(matches!(tx.update("todos", "t1", json!({})), Err(Error::Invalid(_))));
+    assert!(matches!(tx.insert("todos", "t1", json!({})), Err(Error::Deleted(_))));
+    assert!(matches!(tx.update("todos", "t1", json!({})), Err(Error::Deleted(_))));
+    tx.delete("todos", "t1").unwrap(); // deleting again changes nothing
+    assert_eq!(tx.state("todos", "t1").unwrap(), State::Deleted);
 }
 
 #[test]
@@ -507,7 +512,7 @@ fn a_merge_reports_the_records_it_changed() {
     assert_ne!(before, after);
     assert_eq!(
         merged,
-        [ChangeDiff {
+        [RecordDiff {
             collection: "notes".into(),
             id: "n1".into(),
             before,
@@ -824,7 +829,7 @@ fn a_diff_gives_each_differing_record_as_both_sides_hold_it() {
     tx.commit().unwrap();
     let mut phone = Db::in_memory("phone").unwrap();
     phone.merge_from(&mut laptop).unwrap();
-    assert_eq!(laptop.diff(&mut phone).unwrap(), []);
+    assert_eq!(laptop.diff_decoded(&mut phone).unwrap(), []);
 
     let mut tx = laptop.begin();
     tx.update("items", "a", json!({ "n": 2 })).unwrap();
@@ -847,14 +852,14 @@ fn a_diff_gives_each_differing_record_as_both_sides_hold_it() {
             },
         )])))
     };
-    let diff = |id: &str, before, after| starlingdb::RecordDiff {
+    let diff = |id: &str, before, after| starlingdb::DecodedDiff {
         collection: "items".into(),
         id: id.into(),
         before,
         after,
     };
     assert_eq!(
-        laptop.diff(&mut phone).unwrap(),
+        laptop.diff_decoded(&mut phone).unwrap(),
         [
             diff("a", live(2, 2), live(1, 1)),
             diff("b", live(1, 1), Some(Record::Deleted)),

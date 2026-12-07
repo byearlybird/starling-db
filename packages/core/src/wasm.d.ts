@@ -13,6 +13,7 @@
 /** A value that a query can compare and sort by. It is anything except an array or an object. */
 export type Scalar = null | boolean | number | string;
 
+/** Any JSON value. A record's field can hold any of these. */
 export type Json = Scalar | Json[] | { [key: string]: Json };
 
 /** A database whose collections are not described. It can hold any collection, with any fields. */
@@ -84,6 +85,12 @@ export type Order<T> = {
   };
 }[ScalarField<T>];
 
+/**
+ * What to read from a collection: which records, in what order, and how many.
+ *
+ * @example
+ * db.query("todos", { where: { done: false }, orderBy: { due: "asc" }, limit: 20 });
+ */
 export type Query<T> = {
   /** When left out, every live record of the collection matches. */
   where?: Where<T>;
@@ -100,11 +107,13 @@ export type Query<T> = {
   limit?: number;
 };
 
+/** One record that a query found. */
 export type Found<T> = { id: string; values: T };
 
 /** When a field was written. In a merge, the later counter wins. The device settles ties. */
 export type Stamp = { counter: number; device: string };
 
+/** What a database holds under an ID: a live record, a deleted one, or nothing ever. */
 export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kind: "absent" };
 
 /** One write in a `Db.write` call. */
@@ -156,6 +165,12 @@ export function recordText(fields: RecordField[]): string;
  * The exception is a record larger than that, which travels alone. A request is plain JSON.
  */
 export type SyncRequest = {
+  /**
+   * The version of the sync protocol that the asking copy speaks. It is 1 today. A request without
+   * it is version 1. A copy refuses a request of a later version than it knows, with the error code
+   * "version".
+   */
+  v?: number;
   /**
    * The asking copy's root. Only the first request holds it. If the answering copy's root differs,
    * its answer starts with the summary of its root.
@@ -279,7 +294,7 @@ export type Conflict =
 /**
  * What `Db` needs from the file that it lives in. These are the six methods that it calls on an
  * OPFS file's `FileSystemSyncAccessHandle`. That handle is a `SyncFile`. Anything else with these
- * methods also works, such as `memoryFile` from `starlingdb`. `read` and `write` return how many
+ * methods also works, such as `memoryFile` from `@starlingdb/core`. `read` and `write` return how many
  * bytes they moved. `read` returns fewer bytes than the buffer holds only at the end of the file.
  */
 export type SyncFile = {
@@ -294,15 +309,37 @@ export type SyncFile = {
 /**
  * What kind of failure an error is. Every error that comes from the database itself has one, as
  * its `code`. A code never changes its meaning, but more codes may be added.
- * - "invalid": the call asked for something the database cannot do, such as an ID already in use
+ * - "invalid": the call asked for something the database cannot do, such as a query it cannot read
+ * - "exists": `insert` was given an ID that a live record already has
+ * - "not-found": `update` or `delete` was given an ID that no record has ever had
+ * - "deleted": `insert` or `update` was given the ID of a deleted record, which stays retired
+ * - "version": the other copy speaks a newer sync protocol, so update this one
  * - "damaged": the file, or a record from another copy, does not hold what it should
  * - "busy": the file is open elsewhere
  * - "unusable": a write failed earlier, so open the database again
  * - "io": the file could not be read or written
  */
-export type ErrorCode = "invalid" | "damaged" | "busy" | "unusable" | "io";
+export type ErrorCode =
+  | "invalid"
+  | "exists"
+  | "not-found"
+  | "deleted"
+  | "version"
+  | "damaged"
+  | "busy"
+  | "unusable"
+  | "io";
 
-/** An error that a database throws. To tell errors apart, check its `code` and not its message. */
+/**
+ * An error that a database throws. To tell errors apart, check its `code` and not its message.
+ *
+ * @example
+ * try {
+ *   db.insert("todos", id, todo);
+ * } catch (error) {
+ *   if ((error as DbError).code !== "exists") throw error;
+ * }
+ */
 export type DbError = Error & { code: ErrorCode };
 
 /** What a schema must be. It maps each collection's name to the type of its records. */
@@ -310,20 +347,45 @@ export type Collections<Schema> = { [C in keyof Schema]: object };
 
 /** What both `Db` and a transaction's `tx` can do. On `Db`, each write is a commit of its own. */
 interface Operations<Schema> {
-  /** Creates a record. Throws if the ID is already in use or deleted. */
+  /**
+   * Creates a record.
+   *
+   * @throws {DbError} "exists" if a live record has the ID, and "deleted" if a deleted one has it.
+   * @example
+   * db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
+   */
   insert<C extends keyof Schema & string>(collection: C, id: string, values: Schema[C]): void;
-  /** Sets some fields of a live record. It leaves the other fields alone. */
+  /**
+   * Sets some fields of a live record. It leaves the other fields alone.
+   *
+   * @throws {DbError} "not-found" if no record has ever had the ID, and "deleted" if the record is
+   * deleted.
+   * @example
+   * db.update("todos", id, { done: true });
+   */
   update<C extends keyof Schema & string>(
     collection: C,
     id: string,
     values: Partial<Schema[C]>,
   ): void;
-  /** Deletes a record and retires its ID. */
+  /**
+   * Deletes a record and retires its ID, so that no record can use the ID again. Deleting a record
+   * that is already deleted does nothing.
+   *
+   * @throws {DbError} "not-found" if no record has ever had the ID.
+   */
   delete(collection: keyof Schema & string, id: string): void;
   /** Returns the record's values, or `undefined` if the record is missing or deleted. */
   get<C extends keyof Schema & string>(collection: C, id: string): Schema[C] | undefined;
+  /** Says whether a record is live, deleted, or was never here. Only this tells the last two apart. */
   state<C extends keyof Schema & string>(collection: C, id: string): State<Schema[C]>;
-  /** Returns the matching live records. Without `options`, it returns every record in ID order. */
+  /**
+   * Returns the matching live records. Without `options`, it returns every record in ID order.
+   *
+   * @throws {DbError} "invalid" if `options` is not a query.
+   * @example
+   * const open = db.query("todos", { where: { done: false }, orderBy: { title: "asc" } });
+   */
   query<C extends keyof Schema & string>(
     collection: C,
     options?: Query<Schema[C]>,
@@ -365,12 +427,26 @@ interface Operations<Schema> {
   deletedCount(collection: keyof Schema & string): number;
 }
 
+/**
+ * One open database, in one file. Every call is synchronous. This is the class that a server or a
+ * worker uses directly. In a browser tab, `open` from `@starlingdb/core` gives a `SharedDb`, which
+ * has the same calls and shares the file between tabs.
+ *
+ * @example
+ * type Todo = { title: string; done: boolean };
+ * const db = new Db<{ todos: Todo }>(memoryFile(), "laptop");
+ * db.insert("todos", "t1", { title: "Buy milk", done: false });
+ * db.query("todos", { where: { done: false } });
+ */
 export class Db<Schema extends Collections<Schema> = Untyped> {
   /**
    * Opens the database in a file, and takes ownership of the file's handle. The handle is an OPFS
    * file's `FileSystemSyncAccessHandle`, or any other `SyncFile`. An empty file becomes an empty
    * database. `device` names this copy in its writes. It must be unique to this copy. Keep it the
    * same on every open where you can. A change is still safe.
+   *
+   * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is empty or
+   * holds whitespace.
    */
   constructor(handle: SyncFile, device: string);
   /**
@@ -382,10 +458,18 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * Calls `run` with a `tx` to read and write through. Then it commits everything `run` wrote as
    * one commit, and returns what `run` returned. If `run` throws, nothing is written. `run` must
    * not be async.
+   *
+   * @example
+   * db.transaction((tx) => {
+   *   const todo = tx.get("todos", id);
+   *   if (todo && !todo.done) tx.update("todos", id, { done: true });
+   * });
    */
   transaction<R>(run: (tx: Tx<Schema>) => R): R;
   /**
    * Makes many writes in one commit. Either all of them happen or none do. Use it to load in bulk.
+   *
+   * @throws {DbError} What `insert`, `update` and `delete` throw. Then none of the writes happen.
    */
   write(writes: Write<Schema>[]): void;
   /**
@@ -435,6 +519,9 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * request brings. Then it answers with the nodes and records that the request asks for, as much
    * as fits in 512 KB. It keeps nothing about who asked. So any copy may ask at any time, and a
    * lost request or answer needs no repair.
+   *
+   * @throws {DbError} "version" if the request is of a newer protocol than this copy knows, and
+   * "invalid" if it is not a request.
    */
   answerSync(request: SyncRequest): SyncReply;
   /**

@@ -28,7 +28,7 @@ fn open(dir: &str, name: &str, device: &str) -> Result<Db> {
 fn measure(case: &str, device: &mut Db, server: &mut Db) -> Result<()> {
     let (mut requests, mut sent_bytes, mut received_bytes, mut largest_bytes) = (0, 0, 0, 0);
     let start = Instant::now();
-    let synced = device.sync_with(|request| {
+    let synced = device.sync(|request| {
         let reply = server.answer_sync(request)?;
         let (request_bytes, reply_bytes) = (request.to_json().to_string().len(), reply.to_json().to_string().len());
         requests += 1;
