@@ -8,13 +8,13 @@ type Crm = { contacts: Contact; notes: Note };
 declare function runAgent(name: string, copy: SharedDb<Crm>): Promise<void>;
 declare function looksRight(copy: SharedDb<Crm>): Promise<boolean>;
 
-const main = await open<Crm>("crm.starling", "main");
+const main = await open<Crm>("crm.starling", { device: "main" });
 
 // #region fork
 const bytes = await main.toBytes();
 
 const names = ["deduper", "enricher", "formatter", "importer"];
-const copies = await Promise.all(names.map((name) => openInMemory<Crm>(name, bytes)));
+const copies = await Promise.all(names.map((name) => openInMemory<Crm>({ device: name, bytes })));
 // #endregion
 
 // #region work

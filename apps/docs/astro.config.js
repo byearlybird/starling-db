@@ -29,6 +29,7 @@ export default defineConfig({
         },
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
         { label: "Tools", items: ["cli", "editor"] },
+        { label: "Reference", items: ["reference"] },
       ],
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starlingdb" },

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { answerSync, type SyncReply, type SyncRequest } from "@starlingdb/core";
+import type { SyncReply, SyncRequest } from "@starlingdb/core";
 import { CHANGED, GONE_CLOSE_CODE, handleSync } from "@starlingdb/core/http";
 import { Db } from "@starlingdb/core/wasm";
 import { durableFile } from "./durable-file";
@@ -12,6 +12,17 @@ type State = ConstructorParameters<typeof DurableObject>[0];
  * Extend it, and add your server's own work as methods that read and write `this.db`.
  *
  * The object must be SQLite-backed (`new_sqlite_classes` in its migration).
+ *
+ * It keeps the database in two SQL tables, `starling_file` and `starling_pages`, and one key,
+ * `starling_destroyed`, in the object's storage. Leave those names to it.
+ *
+ * @example
+ * export class Tasks extends SyncedObject<Env> {
+ *   addTask(id: string, title: string) {
+ *     this.db.insert("tasks", id, { title, done: false });
+ *     this.changed();
+ *   }
+ * }
  */
 export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   /** The server's copy of the database. Your own methods read and write it. */
@@ -28,32 +39,36 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
     this.db = new Db(durableFile(this.ctx.storage), device);
   }
 
-  /** Whether `close` was called. A closed object holds nothing and syncs nothing. */
-  get closed(): boolean {
-    return this.ctx.storage.kv.get<boolean>("starling_closed") ?? false;
+  /** Whether `destroy` was called. A destroyed object holds nothing and syncs nothing. */
+  get destroyed(): boolean {
+    return this.ctx.storage.kv.get<boolean>(DESTROYED_KEY) ?? false;
   }
 
   /**
-   * Answers one request of a device's sync. Returns `undefined` once the object is closed.
+   * Answers one request of a device's sync. Returns `undefined` once the object is destroyed.
    * If the request changed the copy here, tells every open socket.
+   *
+   * @throws {DbError} What `Db.answerSync` throws, such as "version" for a request of a newer
+   * protocol.
    */
   sync(request: SyncRequest): SyncReply | undefined {
-    if (this.closed) return undefined;
+    if (this.destroyed) return undefined;
     const before = this.db.root();
-    const reply = answerSync(this.db, request);
+    const reply = this.db.answerSync(request);
     if (this.db.root() !== before) this.changed();
     return reply;
   }
 
   /**
    * Handles both kinds of request from a device.
-   * A POST is one request of a sync. It is answered as JSON, or with 410 once the object is closed.
+   * A POST is one request of a sync. It is answered as JSON, with 410 once the object is destroyed,
+   * or with 400 and the reason if it is not a sync request this copy can read.
    * A WebSocket upgrade opens the socket on which the device hears of changes.
    */
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") === "websocket") return this.accept();
-    // Once closed, the storage under `db` is gone. Answer 410 without reading the storage.
-    if (this.closed) return handleSync(request, undefined);
+    // Once destroyed, the storage under `db` is gone. Answer 410 without reading the storage.
+    if (this.destroyed) return handleSync(request, undefined);
     const before = this.db.root();
     const response = await handleSync(request, this.db);
     if (this.db.root() !== before) this.changed();
@@ -72,12 +87,12 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
    * Accepts a device's socket and answers the upgrade.
    * The socket hibernates, so the object can sleep while sockets stay open.
    * `tags` label the socket, for example with whose it is, for `ctx.getWebSockets(tag)`.
-   * If the object is closed, the socket is told so and then closed.
+   * If the object is destroyed, the socket is told so and then closed.
    */
   protected accept(...tags: string[]): Response {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, tags);
-    if (this.closed) server.close(GONE_CLOSE_CODE, "closed");
+    if (this.destroyed) server.close(GONE_CLOSE_CODE, "destroyed");
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
@@ -94,15 +109,19 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   }
 
   /**
-   * Deletes everything held here, for good.
-   * Every sync is refused from now on, and each device shows the database as gone.
+   * Deletes everything held here, for good. It cannot be undone.
+   * Every sync is refused from now on, and each device shows the database as gone. Each device
+   * keeps its own copy.
    */
-  async close(): Promise<void> {
+  async destroy(): Promise<void> {
     await this.ctx.storage.deleteAll();
-    this.ctx.storage.kv.put("starling_closed", true);
-    for (const socket of this.ctx.getWebSockets()) socket.close(GONE_CLOSE_CODE, "closed");
+    this.ctx.storage.kv.put(DESTROYED_KEY, true);
+    for (const socket of this.ctx.getWebSockets()) socket.close(GONE_CLOSE_CODE, "destroyed");
   }
 }
+
+/** The key in the object's storage that records that `destroy` was called. */
+const DESTROYED_KEY = "starling_destroyed";
 
 declare const WebSocketPair: new () => Record<
   string,

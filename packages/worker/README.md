@@ -49,6 +49,7 @@ import { databases } from "./db";
 
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
+  device, // a name for this browser's copy: see below
   open: {
     tasks: () => ({ file: "tasks" }), // how each database is opened, stated once
   },
@@ -112,10 +113,10 @@ are:
 | Option         |                                                                                                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `file`         | The file's name in this origin's OPFS, without an extension.                                                                                |
-| `secret`       | 32 bytes. Seals (encrypts) every record before it syncs, as `sealed` does. Keeps a second file, `<file>.sealed`.                            |
-| `sync.url`     | Each request of a sync is POSTed here. The server answers with `answerSync`.                                                                |
+| `secret`       | 32 bytes. Seals (encrypts) every record before it syncs, as core's `secret` option does. Keeps a second file, `<file>.starling.sealed`.     |
+| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                             |
 | `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops. |
-| `sync.headers` | Sent with every sync request, for example `Authorization`.                                                                                  |
+| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                        |
 
 On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`. It
 answers at `url`, and it is the socket at `live`.
@@ -128,8 +129,23 @@ answers at `url`, and it is the socket at `live`.
   is open in this tab, it closes it first.
 - **`client.file`** gives the name of the file that holds a database.
 
-`device` (an option of `createClient`) names this browser in the records it writes. By default it's
-a random ID kept in `localStorage`.
+`device` (an option of `createClient`) names this browser's copy in the records it writes. It is
+required. Your app makes it once and stores it, and passes the same name every time:
+
+```ts
+let device = localStorage.getItem("device");
+if (!device) {
+  device = crypto.randomUUID();
+  localStorage.setItem("device", device);
+}
+```
+
+Earlier versions made this name for you, under the `localStorage` key `starlingdb-device`. To keep
+the name that a browser already has, read that key.
+
+A call rejects with the error its query or mutator threw in the worker. An error from the database
+keeps its `code`, such as `"exists"` or `"not-found"`. A sync that the server refused keeps its HTTP
+`status`.
 
 ## Status
 
@@ -165,7 +181,7 @@ import { createClientInMemory } from "@starlingdb/worker/memory";
 
 const client = createClientInMemory(
   { tasks: Tasks },
-  { open: { tasks: () => ({ file: "tasks" }) } },
+  { device: "test", open: { tasks: () => ({ file: "tasks" }) } },
 );
 const db = client.open("tasks");
 await db.mutate.add("Buy milk");

@@ -9,7 +9,10 @@ export type SyncOptions = {
   url: string;
   /** A WebSocket on which the server says "changed" when another device synced something new. */
   live?: string;
-  /** Headers sent with every request to `url`, such as `Authorization`. */
+  /**
+   * Headers sent with every request to `url`, such as `Authorization`. They are an object and not
+   * a function, because they cross to the worker as a message.
+   */
   headers?: Record<string, string>;
 };
 
@@ -17,8 +20,9 @@ export type OpenOptions = {
   /** The database's file in this origin's OPFS, without an extension. For example, `tasks` means `tasks.starling`. */
   file: string;
   /**
-   * A 32-byte secret. If given, the database is sealed, as `sealed` does.
-   * A second file, `<file>.sealed`, holds the sealed mirror.
+   * A 32-byte secret. If given, the database is sealed, as the `secret` option of
+   * `@starlingdb/core`'s `open` does. A second file, `<file>.starling.sealed`, holds the sealed
+   * mirror.
    */
   secret?: Uint8Array;
   sync?: SyncOptions;
@@ -41,7 +45,8 @@ export type ToWorker =
 
 export type ToPage =
   | { type: "result"; id: number; value: unknown }
-  | { type: "error"; id: number; message: string }
+  /** `code` is a database error's code, and `status` is the HTTP status of a sync that failed. */
+  | { type: "error"; id: number; message: string; code?: string; status?: number }
   | { type: "changed"; handle: number }
   | { type: "status"; handle: number; status: SyncStatus };
 

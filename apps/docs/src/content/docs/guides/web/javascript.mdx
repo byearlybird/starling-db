@@ -54,7 +54,9 @@ syncs. You can leave out the `sync` option for data that stays on this device.
   client syncs when it connects and on each message. It reconnects if the connection drops.
 - **`sync.headers`** are sent with each request, such as `Authorization`.
 
-The client gives this browser a random device name and keeps it in `localStorage`.
+- **`device`** names this browser's copy of the data in its writes. Your app makes the name once
+  and keeps it, as the code above does with `localStorage`. StarlingDB does not choose one for you.
+  [Choose a device name](/merging/#choose-a-device-name) explains why.
 
 ## 5. Use a database
 
@@ -94,7 +96,10 @@ keeps its databases in memory. It runs in Node, Bun or a test runner:
 ```ts
 import { createClientInMemory } from "@starlingdb/worker/memory";
 
-const client = createClientInMemory(databases, { open: { tasks: () => ({ file: "tasks" }) } });
+const client = createClientInMemory(databases, {
+  device: "test",
+  open: { tasks: () => ({ file: "tasks" }) },
+});
 ```
 
 ## Encrypt what syncs

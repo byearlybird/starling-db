@@ -4,7 +4,7 @@ import { open } from "../dist/index.js";
 let db;
 
 const actions = {
-  open: async ({ name }) => void (db = await open(name, "browser")),
+  open: async ({ name }) => void (db = await open(name, { device: "browser" })),
   insert: ({ id, values }) => db.insert("counters", id, values),
   get: ({ id }) => db.get("counters", id),
   // Read, then write what was read plus one. A write is lost if another tab's write could come between.

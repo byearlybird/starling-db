@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { openInMemory, type SharedDb, type Tx } from "@starlingdb/core";
+import { openInMemory, type SealedDb, type SharedDb, type Tx } from "@starlingdb/core";
 import { createClient } from "../src/client";
 import { defineDatabase } from "../src/database";
 import { host } from "../src/host";
@@ -47,13 +47,13 @@ const databases = { tasks: Tasks };
 
 /** A page and a worker. Each file is created in memory the first time it's opened. */
 function setup() {
-  const files = new Map<string, Promise<SharedDb>>();
+  const files = new Map<string, Promise<SharedDb | SealedDb>>();
   /** What each file held when it was closed, as a file on disk would keep it. */
   const closed = new Map<string, Uint8Array>();
   const channel = new MessageChannel();
   host(channel.port1 as any, databases, {
-    open(file, device) {
-      const db = openInMemory(device, closed.get(file)).then((db) => ({
+    open(file, options) {
+      const db = openInMemory({ ...options, bytes: closed.get(file) }).then((db) => ({
         ...db,
         async close() {
           closed.set(file, await db.toBytes());
@@ -157,7 +157,10 @@ test("a query that writes is refused, and writes nothing", async () => {
 });
 
 test("the client in memory needs no worker", async () => {
-  const starling = createClientInMemory(databases, { open: { tasks: () => ({ file: "memory" }) } });
+  const starling = createClientInMemory(databases, {
+    device: "laptop",
+    open: { tasks: () => ({ file: "memory" }) },
+  });
   const db = starling.open("tasks");
   expect(starling.file("tasks")).toBe("memory");
   await db.mutate.add("a", "One");
@@ -197,20 +200,45 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   await starling.remove("tasks", { file: "never-there" }); // Nothing to delete is not an error.
 });
 
-test("a sealed database keeps a second file, the sealed mirror", async () => {
-  const { starling, files } = setup();
+test("a database opened with a secret syncs sealed, so the server cannot read it", async () => {
+  const server = await openInMemory({ device: "server" });
+  globalThis.fetch = (async (_url: string, init: RequestInit) =>
+    Response.json(await server.answerSync(JSON.parse(init.body as string)))) as typeof fetch;
+  const { starling } = setup();
   const db = starling.open("tasks", {
     file: "secret",
     secret: crypto.getRandomValues(new Uint8Array(32)),
+    sync: { url: "/api/sync" },
   });
   await db.mutate.add("a", "Hidden");
-  expect([...files.keys()].sort()).toEqual(["secret.sealed", "secret.starling"]);
-  const mirror = await files.get("secret.sealed")!;
-  expect(JSON.stringify(await mirror.changes())).not.toContain("Hidden");
+  await db.sync();
+  expect(await server.collections()).toEqual(["sealed"]);
+  expect(JSON.stringify(await server.changes())).not.toContain("Hidden");
+  expect(await db.query.all()).toEqual([{ id: "a", title: "Hidden", done: false }]);
+});
+
+test("an error keeps its code, and a refused sync its status, across the worker", async () => {
+  const { starling } = setup();
+  globalThis.fetch = (async () =>
+    new Response("sign in again", { status: 401 })) as unknown as typeof fetch;
+  const db = starling.open("tasks", { file: "errors", sync: { url: "/api/sync" } });
+  await db.mutate.add("a", "One");
+  // `add` inserts, so a second one with the same ID fails in the database.
+  expect(await db.mutate.add("a", "Again").catch((error) => error)).toMatchObject({
+    code: "exists",
+    message: "tasks/a already exists",
+  });
+  expect(await db.sync().catch((error) => error)).toMatchObject({
+    status: 401,
+    message: "sync failed: 401 sign in again",
+  });
+  // An error the app's own code threw has neither.
+  const plain = await db.mutate.toggle("none").catch((error) => error);
+  expect("code" in plain || "status" in plain).toBe(false);
 });
 
 test("it syncs with the server after each action, and reports its status", async () => {
-  const server = await openInMemory("server");
+  const server = await openInMemory({ device: "server" });
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer key");
     return Response.json(await server.answerSync(JSON.parse(init.body as string)));
@@ -305,9 +333,12 @@ async function typesOnly() {
   // @ts-expect-error: the opener takes an argument
   starling.open("tasks");
   // @ts-expect-error: every database needs an opener
-  createClient(databases, { worker: () => null as never, open: {} });
+  createClient(databases, { worker: () => null as never, device: "laptop", open: {} });
+  // @ts-expect-error: the app gives the device name
+  createClient(databases, { worker: () => null as never, open: { tasks: () => ({ file: "x" }) } });
   createClient(databases, {
     worker: () => null as never,
+    device: "laptop",
     // @ts-expect-error: an opener takes one argument at most
     open: { tasks: (file: string, secret: Uint8Array) => ({ file, secret }) },
   });

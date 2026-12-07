@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { openInMemory } from "@starlingdb/core";
-import { Db, answerSync, diskFile } from "@starlingdb/core/node";
+import { Db, diskFile } from "@starlingdb/core/node";
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), "starling-")), "user.starling");
 const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));
@@ -15,10 +15,10 @@ const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));
 // A device syncs with a copy on disk, and the copy is still there when opened again.
 const path = newPath();
 const server = new Db(diskFile(path), "server");
-const laptop = await openInMemory("laptop");
+const laptop = await openInMemory({ device: "laptop" });
 await laptop.insert("todos", "a", { title: "Buy milk", done: false });
 server.insert("todos", "b", { title: "Call home", done: true });
-await laptop.sync(async (request) => answerSync(server, request));
+await laptop.sync(async (request) => server.answerSync(request));
 assert.equal(await laptop.root(), server.root());
 assert.equal(await laptop.count("todos"), 2);
 

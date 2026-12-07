@@ -19,8 +19,8 @@ export type DemoReply =
 type Db = SharedDb<{ todos: Todo }>;
 
 const opened: Promise<Record<DeviceName, Db>> = Promise.all([
-  openInMemory<{ todos: Todo }>("laptop"),
-  openInMemory<{ todos: Todo }>("phone"),
+  openInMemory<{ todos: Todo }>({ device: "laptop" }),
+  openInMemory<{ todos: Todo }>({ device: "phone" }),
 ]).then(([laptop, phone]) => ({ laptop, phone }));
 
 let online = true;

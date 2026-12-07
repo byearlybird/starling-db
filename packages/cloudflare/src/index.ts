@@ -6,9 +6,9 @@ import { initSync } from "@starlingdb/core/wasm";
 
 initSync({ module });
 
-export { Db } from "@starlingdb/core/wasm";
+export { Db, recordDiff, recordFields, recordText } from "@starlingdb/core/wasm";
 export type * from "@starlingdb/core/wasm";
-export { answerSync, memoryFile } from "@starlingdb/core";
+export { memoryFile } from "@starlingdb/core";
 export type { SyncReply, SyncRequest } from "@starlingdb/core";
 export { durableFile } from "./durable-file";
 export type { SqlStorage } from "./durable-file";

@@ -55,7 +55,7 @@
 
   const element = document.querySelector<HTMLElement>("[data-editor-demo]");
   if (!element) throw new Error("the page has no editor demo");
-  const db = await openInMemory("editor");
+  const db = await openInMemory({ device: "editor" });
   await seed(db);
   mount(element, db, "Demo database");
 </script>

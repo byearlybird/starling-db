@@ -365,6 +365,23 @@ impl Change {
     }
 }
 
+/// Fails with `Error::Invalid` if a record or an outline that the request brings is not one. This
+/// is checked before anything is merged, so the copy that answers can tell a bad request, which is
+/// the asking copy's fault, from damage in its own file, which fails with `Error::Damaged`.
+fn check_records(request: &SyncRequest) -> Result<()> {
+    let bad = |key: &str, problem: Error| match problem {
+        Error::Damaged(problem) => Error::Invalid(format!("a sync request brought {key} as {problem}")),
+        other => other,
+    };
+    for change in &request.changes {
+        records::check(&change.record).map_err(|problem| bad(&format!("{}/{}", change.collection, change.id), problem))?;
+    }
+    for (key, outline) in &request.have {
+        records::outline(outline).map_err(|problem| bad(key, problem))?;
+    }
+    Ok(())
+}
+
 impl SyncRequest {
     /// `{ v, root, nodes, keys, have, changes, after }`, leaving out each part but `v` that is
     /// empty. `v` is `SYNC_VERSION`. The root is 32 hex characters. `nodes` is one string, with 32
@@ -521,6 +538,7 @@ impl Db {
     #[doc(hidden)]
     pub fn answer_sync_within(&mut self, request: &SyncRequest, budget_bytes: usize) -> Result<SyncReply> {
         check_budget(budget_bytes)?;
+        check_records(request)?;
         self.merge(&request.changes)?;
         let root = self.root();
         let mut reply = SyncReply {

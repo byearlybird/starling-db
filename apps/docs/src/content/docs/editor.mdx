@@ -30,6 +30,6 @@ import { mount } from "@starlingdb/editor";
 import "@starlingdb/editor/editor.css";
 
 // Use the same device name that your app uses.
-const db = await open("app.starling", "laptop");
+const db = await open("app.starling", { device: "laptop" });
 mount(document.querySelector("#editor"), db, "app.starling");
 ```

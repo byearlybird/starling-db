@@ -17,8 +17,22 @@ function syncAt(path: string): OpenOptions["sync"] {
   };
 }
 
+/**
+ * The name of this browser's copy of the data, which stamps its writes. It is made once and kept,
+ * so the copy has the same name every time.
+ */
+function deviceName(): string {
+  let device = localStorage.getItem("starlingdb-device");
+  if (!device) {
+    device = crypto.randomUUID();
+    localStorage.setItem("starlingdb-device", device);
+  }
+  return device;
+}
+
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
+  device: deviceName(),
   // Files are named by person, so each person who uses this browser has their own set.
   open: {
     home: () => ({ file: `${person}-home`, sync: syncAt("/api/home") }),

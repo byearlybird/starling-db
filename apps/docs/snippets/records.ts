@@ -5,7 +5,7 @@ import { open } from "@starlingdb/core";
 type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };
 type List = { name: string };
 
-const db = await open<{ todos: Todo; lists: List }>("app.starling", "laptop");
+const db = await open<{ todos: Todo; lists: List }>("app.starling", { device: "laptop" });
 // #endregion
 
 // #region ids
@@ -18,6 +18,17 @@ const id = crypto.randomUUID();
 await db.insert("todos", id, { title: "Buy milk", done: false, priority: 2, tags: ["home"] });
 await db.update("todos", id, { done: true, due: "2026-12-01" });
 await db.delete("todos", id);
+// #endregion
+
+// #region errors
+import type { DbError } from "@starlingdb/core";
+
+try {
+  await db.insert("lists", "home", { name: "Home" });
+} catch (error) {
+  // "exists": a live record has this ID. That is fine here, so carry on.
+  if ((error as DbError).code !== "exists") throw error;
+}
 // #endregion
 
 // #region state

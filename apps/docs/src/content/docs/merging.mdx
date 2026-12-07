@@ -69,6 +69,20 @@ You give each copy a device name when you open it. Follow these rules:
 - Use the same name every time you open that copy.
 - In a browser, use one name for all tabs of your app. They share one copy.
 
+StarlingDB does not make or store the name. A worker cannot read `localStorage`, so a web app
+usually makes the name on the page and passes it to its worker:
+
+```ts
+// On the page. Send `device` to the worker, which passes it to `open`.
+let device = localStorage.getItem("device");
+if (!device) {
+  device = crypto.randomUUID();
+  localStorage.setItem("device", device);
+}
+```
+
+A name must not be empty or hold whitespace.
+
 If two copies use the same name, they still end up with the same records after a merge. But if
 their stamps for a field are equal, you cannot predict which change wins.
 
@@ -119,6 +133,10 @@ Two cases skip the comparison:
 
 - A copy with no records takes every record from the other copy, 512 KB at a time.
 - A copy that finds the other copy has no records sends all of its own records the same way.
+
+Each request says which version of the protocol it speaks, as `v`. It is 1 today. A copy refuses a
+request of a later version than it knows, with the error code `"version"`, so that an old server
+never misreads a new device. Update the copy that refused.
 
 The copy that answers keeps nothing between requests. So a sync that fails partway does no harm:
 just sync again. A new copy, or a copy restored from a backup, syncs in the same way as any other.

@@ -22,7 +22,7 @@ export default {
 
     if (url.pathname === "/api/sync" || url.pathname === "/api/live") return relay.fetch(request);
     if (url.pathname === "/api/close" && request.method === "POST") {
-      await relay.close();
+      await relay.destroy();
       return new Response(null, { status: 204 });
     }
     return new Response("not found", { status: 404 });

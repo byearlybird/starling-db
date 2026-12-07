@@ -42,7 +42,7 @@ link. To put all your projects on your phone, tap **Add a device** on the list o
 | Home, one per person     | the person's secret  | `projects`: each project's secret. `profile`: their name. |
 | Project, one per project | the project's secret | `info`: its name. `tasks`. `members`: who joined.         |
 
-Each database is opened with `sealed(app, mirror, secret)`. It syncs with a relay named by an
+Each database is opened with its `secret`, so it syncs sealed. It syncs with a relay named by an
 _access key_, which HKDF derives from the database's secret (`src/client.ts`). The server has only
 one kind of relay (`server/index.ts`), so it can't tell a home from a project.
 

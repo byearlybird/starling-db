@@ -116,7 +116,10 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     }
     let opened: SharedDb;
     try {
-      opened = await openInMemory(FILE_DEVICE, new Uint8Array(await file.arrayBuffer()));
+      opened = await openInMemory({
+        device: FILE_DEVICE,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      });
     } catch (failure) {
       return showError(`${file.name} could not be opened: ${messageOf(failure)}`);
     }
@@ -130,7 +133,10 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   async function mergeCopy(file: File): Promise<void> {
     let copy: SharedDb;
     try {
-      copy = await openInMemory(FILE_DEVICE, new Uint8Array(await file.arrayBuffer()));
+      copy = await openInMemory({
+        device: FILE_DEVICE,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      });
     } catch (failure) {
       return showError(`${file.name} could not be opened: ${messageOf(failure)}`);
     }

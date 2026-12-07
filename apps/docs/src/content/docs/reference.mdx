@@ -1,0 +1,148 @@
+---
+title: API reference
+description: Every entry point, function, option, default and error code of the StarlingDB TypeScript packages, on one page.
+---
+
+This page lists the whole TypeScript API. Each name also has a comment in the package's types, with
+an example, which your editor shows as you type.
+
+:::note
+StarlingDB is in alpha. The API can still change between versions.
+[The changelog](https://github.com/byearlybird/starlingdb/blob/main/CHANGELOG.md) lists each change
+that needs your code to change.
+:::
+
+## Entry points
+
+| Import                                | Use it for                                                          |
+| ------------------------------------- | ------------------------------------------------------------------- |
+| `@starlingdb/core`                    | A database in a browser or in memory: `open`, `openInMemory`.       |
+| `@starlingdb/core/http`               | Both halves of sync over HTTP: `httpExchange`, `handleSync`.        |
+| `@starlingdb/core/node`               | A database in a file on disk, under Node or Bun: `Db`, `diskFile`.  |
+| `@starlingdb/core/testing`            | `checkFile`, which tests a file type that you write yourself.       |
+| `@starlingdb/cloudflare`              | A database in a Cloudflare Durable Object: `SyncedObject`.          |
+| `@starlingdb/core/wasm`               | Internal. The other entries set it up for you. Import them instead. |
+| `@starlingdb/core/starlingdb_bg.wasm` | Internal. The compiled engine, for a runtime that must import it.   |
+
+## Open a database
+
+```ts
+open<Schema>(name, { device, secret? })           // a file in the browser, in a dedicated worker
+openInMemory<Schema>({ device, bytes?, secret? }) // in memory, anywhere
+new Db<Schema>(file, device)                      // on a server: a file from diskFile or durableFile
+```
+
+| Option   | Required | What it is                                                                                                                             |
+| -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `device` | Yes      | The name of this copy in its writes. Your app makes it once and stores it. See [Choose a device name](/merging/#choose-a-device-name). |
+| `secret` | No       | 32 bytes from `generateSecret`. Seals what the database syncs. See [End-to-end encryption](/guides/encryption/).                       |
+| `bytes`  | No       | For `openInMemory`: a database's file, or what `toBytes` gave, to start from.                                                          |
+
+`open` and `openInMemory` resolve to a `SharedDb`. It has the calls of `Db` below, and each returns
+a promise. With a `secret`, they resolve to a `SealedDb`, which leaves out `answerSync`, `askSync`
+and `finishSync`.
+
+## Calls on a database
+
+`Db` runs each call at once. `SharedDb` has the same calls and returns a promise from each. A
+transaction's `tx` has the calls in the first two tables.
+
+### Write
+
+| Call                             | What it does                                                                                                                   | Fails with                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| `insert(collection, id, values)` | Creates a record.                                                                                                              | `"exists"`, `"deleted"`    |
+| `update(collection, id, values)` | Sets the fields you give. Keeps the others.                                                                                    | `"not-found"`, `"deleted"` |
+| `delete(collection, id)`         | Deletes a record and retires its ID. Does nothing if it is already deleted.                                                    | `"not-found"`              |
+| `write(writes)`                  | Makes many writes in one commit: all of them or none.                                                                          | As the three above         |
+| `transaction((tx) => ...)`       | Runs your function, and commits what it wrote as one commit. The function must not be async. If it throws, nothing is written. | What the function throws   |
+
+### Read
+
+| Call                                   | What it returns                                                            |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `get(collection, id)`                  | The record's values, or `undefined` if it is missing or deleted.           |
+| `state(collection, id)`                | `{ kind: "live", values }`, `{ kind: "deleted" }` or `{ kind: "absent" }`. |
+| `query(collection, options?)`          | The matching live records, as `{ id, values }`.                            |
+| `count(collection, options?)`          | How many records `query` would give, without `offset` and `limit`.         |
+| `countBy(collection, field, options?)` | A `Map` from each value of the field to how many records hold it.          |
+| `collections()`                        | The names of the collections ever written to.                              |
+| `stamps(collection, id)`               | The stamp each field was last written at.                                  |
+| `deletedIds(collection, limit?)`       | The IDs of the collection's deleted records.                               |
+| `deletedCount(collection)`             | How many of the collection's records are deleted.                          |
+
+`query` and `count` take `{ where?, orderBy?, offset?, limit? }`.
+[Records and queries](/typescript/records/) shows each part.
+
+### Merge and sync
+
+| Call                                  | What it does                                                                        |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `sync(exchange)`                      | Syncs with another copy. `SharedDb` only. Returns `{ changed, same }`.              |
+| `answerSync(request)`                 | Answers one request of another copy's sync.                                         |
+| `askSync()`, `finishSync()`           | The steps that `sync` is made of, for a copy that drives its own sync.              |
+| `merge(changes)`                      | Merges records that `change` or `changes` gave on another copy.                     |
+| `change(collection, id)`, `changes()` | One record, or every record, in the form that `merge` takes.                        |
+| `root()`                              | The root hash. Two copies have equal roots exactly when they hold the same records. |
+| `mergeFrom(other)`                    | `Db` only. Merges in another open database.                                         |
+| `diff(other)`                         | `Db` only. Lists the records that two open databases hold differently.              |
+| `conflicts(other, base)`              | `Db` only. Lists the edits that a merge would drop.                                 |
+
+`recordDiff(before, after)` compares two versions of a record that `diff` or `mergeFrom` gave.
+`recordFields(record)` and `recordText(fields)` take a record's text apart and put it together.
+In the main entry, these three work once a database has been opened.
+
+### The file
+
+| Call          | What it does                                                                    |
+| ------------- | ------------------------------------------------------------------------------- |
+| `toBytes()`   | The whole database file, to save elsewhere or to open with `openInMemory`.      |
+| `sizeBytes()` | How large the file is.                                                          |
+| `verify()`    | Reads the whole file and checks it. Fails with `"damaged"` where it is damaged. |
+| `close()`     | Releases the file. Calls made afterwards fail.                                  |
+
+## Sync over HTTP
+
+From `@starlingdb/core/http`:
+
+| Name                          | What it is                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `httpExchange(url, headers?)` | The `exchange` for `db.sync`. `headers` is an object, or a function that gives one before each request. |
+| `handleSync(request, db)`     | The server's half. Answers a `Request` with a `Response`.                                               |
+| `SyncHttpError`               | Thrown when the server does not answer with a success. Has the `status`.                                |
+| `SyncGoneError`               | A `SyncHttpError` with status 410: the server no longer has the database.                               |
+| `CHANGED`                     | `"changed"`: what a server sends on a live socket when its copy changed.                                |
+| `GONE_CLOSE_CODE`             | `4410`: the code a server closes a live socket with when the database is gone.                          |
+
+`handleSync` answers:
+
+| Status | When                                                                              |
+| ------ | --------------------------------------------------------------------------------- |
+| 200    | With the reply, as JSON.                                                          |
+| 400    | The request is not a sync request, or speaks a newer protocol. The body says why. |
+| 405    | The request is not a POST.                                                        |
+| 410    | You passed `undefined` for the database.                                          |
+
+## Error codes
+
+Every error from the database has a `code`. The type is `DbError`.
+[Handle an error](/typescript/records/#handle-an-error) lists what each code means.
+
+`"invalid"` · `"exists"` · `"not-found"` · `"deleted"` · `"version"` · `"damaged"` · `"busy"` ·
+`"unusable"` · `"io"`
+
+## Fixed values
+
+These are set in the library. You cannot change them today.
+
+| Value                                                   | Is                                                                                                                                     |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| The size of a sync request or answer                    | At most 512 KB. A larger record travels alone.                                                                                         |
+| The sync protocol version                               | 1, sent as `v` in each request.                                                                                                        |
+| How often one `sync` compares the copies                | Up to 4 times. It compares again only if a copy was written to while it ran. Then `same` is `false`, and the next sync sends the rest. |
+| How long `open` waits for the file of a tab that closed | 2 seconds.                                                                                                                             |
+| The lock that `open` holds between tabs                 | A Web Lock and a `BroadcastChannel`, both named `starlingdb:<name>`.                                                                   |
+| The mirror of a sealed database                         | The file `<name>.sealed`, beside the database.                                                                                         |
+| The lock beside a file on disk                          | `<file>.lock`, and `<file>.lock.break` while a left-over lock is removed.                                                              |
+| The names `SyncedObject` stores under                   | The SQL tables `starling_file` and `starling_pages`, and the key `starling_destroyed`.                                                 |
+| The secret                                              | 32 bytes.                                                                                                                              |

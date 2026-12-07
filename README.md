@@ -121,12 +121,13 @@ pnpm --filter docs dev               # the documentation site, which needs the p
 pnpm exec vp check                    # formatting, lint and types, across the repository
 ```
 
-The entry point is `open(name, device)` in `packages/ts/src/index.ts`. It returns a database that
+The entry point is `open(name, { device })` in `packages/ts/src/index.ts`. It returns a database that
 every tab of an app shares, and each of its calls returns a promise. The tabs pass the file between
 them. They must, because only one synchronous file handle can be open on a file at a time, and
 browsers give one out only in a dedicated worker.
 
-The class underneath is exported as `@starlingdb/core/wasm`. Its TypeScript types are in
+The class underneath is `Db`. `@starlingdb/core/node` and `@starlingdb/cloudflare` export it ready to
+use. `@starlingdb/core/wasm` exports it for those entries, and is not meant for apps. Its TypeScript types are in
 `packages/core/src/wasm.d.ts`, and `packages/ts/tests/types.ts` shows what they accept and refuse.
 
 `packages/core/tests/web.rs` tests that class on real OPFS files, in a headless browser:
@@ -147,7 +148,9 @@ wasm-pack test --headless --chrome packages/core --test web
 `db.sync(exchange)` syncs a device with another copy, such as a server's copy. Neither copy
 remembers the other between syncs, and the answering copy keeps nothing between requests.
 
-Each request goes through `exchange`, which resolves to the other copy's `answerSync(db, request)`.
+Each request goes through `exchange`, which resolves to the other copy's `db.answerSync(request)`.
+A request says which version of the protocol it speaks, as `v`. A copy refuses a later version than
+it knows, with the error code `"version"`.
 Requests and answers are plain JSON. `db.sync` resolves to `{ changed, same }`:
 
 - `changed`: the records the sync changed on the device
@@ -188,18 +191,18 @@ pages of 16 KiB, one row each, so a commit writes only the pages it touched.
 
 ```js
 import { DurableObject } from "cloudflare:workers";
-import { Db, answerSync, durableFile } from "@starlingdb/cloudflare";
+import { Db, durableFile } from "@starlingdb/cloudflare";
 
 export class UserDb extends DurableObject {
   db = new Db(durableFile(this.ctx.storage), "server");
   sync(request) {
-    return answerSync(this.db, request);
+    return this.db.answerSync(request);
   }
 }
 ```
 
 `SyncedObject` is that object, already written for you. It adds what a real app needs: a WebSocket
-that tells each device when another device changed the copy, and a way to close a database for good.
+that tells each device when another device changed the copy, and a way to destroy a database for good.
 Extend it, and send it each device's requests:
 
 ```js
@@ -214,11 +217,12 @@ return userDb.fetch(request); // a POST is one request of a sync; a WebSocket up
 |                   |                                                                                         |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | `db`              | The copy, for your own methods to read and write.                                       |
-| `fetch(request)`  | Answers a device's sync (410 once closed), or accepts its socket.                       |
-| `sync(request)`   | One request of a sync, as a method. Returns `undefined` once closed.                    |
+| `fetch(request)`  | Answers a device's sync (410 once destroyed), or accepts its socket.                    |
+| `sync(request)`   | One request of a sync, as a method. Returns `undefined` once destroyed.                 |
 | `changed()`       | Tells every open socket to sync. Call it after one of your methods writes to `db`.      |
 | `accept(...tags)` | Accepts a socket with tags. Use it in your own `fetch` that first checks who is asking. |
-| `close()`         | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
+| `destroy()`       | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
+| `destroyed`       | Whether `destroy` was called.                                                           |
 
 The server's copy writes under the device name "server", so no device may use that name. To use
 another name, call `super(ctx, env, "tasks-server")` in your constructor.
@@ -233,10 +237,10 @@ Bun. `diskFile(path)` is the file. While it is open, a `<path>.lock` file sits b
 second process on the machine can open it. `Db` is ready on import.
 
 ```js
-import { Db, answerSync, diskFile } from "@starlingdb/core/node";
+import { Db, diskFile } from "@starlingdb/core/node";
 
 const db = new Db(diskFile(`/data/${user}.db`), "server"); // once for each user, then kept
-const reply = answerSync(db, request); // for each request a device's `db.sync` sends
+const reply = db.answerSync(request); // for each request a device's `db.sync` sends
 ```
 
 ### Over HTTP
@@ -245,10 +249,14 @@ const reply = answerSync(db, request); // for each request a device's `db.sync` 
 `@starlingdb/worker` speak:
 
 - `handleSync(request, db)` answers a device's POST with a `Response`. It works in any runtime with
-  `Request` and `Response`.
-- `httpExchange(url, headers)` is the device's side, for `db.sync`.
+  `Request` and `Response`. It answers 400, with the reason, for a request that is not a sync
+  request or that speaks a newer protocol.
+- `httpExchange(url, headers)` is the device's side, for `db.sync`. `headers` is an object, or a
+  function that gives one before each request, for a token that is renewed.
 
-A 410 status means the server no longer has the database. A server with a live WebSocket sends
+When the server does not answer with a success, `httpExchange` throws a `SyncHttpError` that holds
+the `status`. A 410 status means the server no longer has the database, and throws a
+`SyncGoneError`. A server with a live WebSocket sends
 `CHANGED` on it, and closes it with `GONE_CLOSE_CODE`.
 
 ### Files and tests
@@ -269,28 +277,24 @@ Where the tests and examples are:
 
 ## Syncing end-to-end encrypted
 
-`sealed(app, mirror, secret)` from `@starlingdb/core` lets a device sync through a server that holds
-its records sealed (encrypted). Whoever runs the server cannot read them. The server uses the same
-`answerSync` and needs no key, because a merge compares only each field's stamp.
+The `secret` option of `open` lets a device sync through a server that holds its records sealed
+(encrypted). Whoever runs the server cannot read them. The server uses the same `answerSync` and
+needs no key, because a merge compares only each field's stamp.
 
 The device keeps two databases:
 
-- `app` holds the records in plain text, for queries.
-- `mirror` holds the records with each field's value sealed with AES-GCM. This is the copy that
-  syncs.
+- The app's database holds the records in plain text, for queries.
+- The mirror holds the records with each field's value sealed with AES-GCM. This is the copy that
+  syncs. Its file has the database's name with `.sealed` added.
 
 So sealed records still merge field by field. Collection names, IDs and field names are hidden
 behind a keyed hash.
 
 ```js
-import { generateSecret, open, sealed } from "@starlingdb/core";
+import { generateSecret, open } from "@starlingdb/core";
 
 const secret = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
-const db = await sealed(
-  await open("app.starling", device),
-  await open("app.sealed", device),
-  secret,
-);
+const db = await open("app.starling", { device, secret });
 await db.insert("todos", "t1", { title: "Buy milk", done: false });
 await db.sync(exchange);
 ```
@@ -335,7 +339,7 @@ laptop and phone.
 | App                           | Shows                                                                              |
 | ----------------------------- | ---------------------------------------------------------------------------------- |
 | `apps/tasks`                  | One person's tasks, synced between their devices                                   |
-| `apps/tasks-encrypted`        | The same, end-to-end encrypted with `sealed`: the server can't read them           |
+| `apps/tasks-encrypted`        | The same, end-to-end encrypted with a `secret`: the server can't read them         |
 | `apps/tasks-shared`           | Projects shared between people, with the server deciding who's in each             |
 | `apps/tasks-shared-encrypted` | Shared projects, end-to-end encrypted: each project has a secret its members share |
 
@@ -360,5 +364,5 @@ The apps are built from these packages:
   to it.
 - Schemas, reactive reads and indexes.
 - Data larger than memory, end to end. The file is paged, but every query reads its whole
-  collection, and opening a `sealed` pair reads both files whole. So neither scales past what a
+  collection, and opening a sealed database reads both of its files whole. So neither scales past what a
   device can read in one go. Until a benchmark shows otherwise, the site makes no claim about it.

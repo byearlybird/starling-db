@@ -63,7 +63,7 @@ async function handle(request: DemoRequest): Promise<DemoState> {
   switch (request.kind) {
     case "start":
       await closeAll();
-      main = await openInMemory<Crm>("main");
+      main = await openInMemory<Crm>({ device: "main" });
       await main.write(
         SEED.map(({ id, values }) => ({ op: "insert", collection: "contacts", id, values })),
       );
@@ -71,7 +71,9 @@ async function handle(request: DemoRequest): Promise<DemoState> {
     case "run": {
       if (!main) throw new Error("the demo has not started");
       const bytes = await main.toBytes();
-      copies = await Promise.all(AGENTS.map((agent) => openInMemory<Crm>(agent.device, bytes)));
+      copies = await Promise.all(
+        AGENTS.map((agent) => openInMemory<Crm>({ device: agent.device, bytes })),
+      );
       for (const [index, agent] of AGENTS.entries()) {
         for (const write of agent.writes) {
           if (write.kind === "update")

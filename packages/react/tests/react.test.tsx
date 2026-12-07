@@ -32,6 +32,7 @@ const databases = { notes: Notes, settings: Settings };
 /** Sets up a separate client for each test, its hooks, and a record by file of each `open` the worker side was asked for. */
 function setup() {
   const client = createClientInMemory(databases, {
+    device: "test",
     open: { notes: (file: string) => ({ file }), settings: () => ({ file: "settings" }) },
   });
   const opens: string[] = [];

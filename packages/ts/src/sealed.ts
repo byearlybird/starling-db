@@ -23,6 +23,8 @@
 // Writes through the returned database are sealed into the mirror once they commit. A write can
 // commit without being sealed, for example when a tab closes between the two steps. Such a write
 // is sealed the next time the pair is opened, when `sealed` compares every record of the two.
+//
+// An app reaches this through the `secret` option of `open` and `openInMemory`.
 import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index";
 import { recordFields, recordText } from "./starlingdb.js";
 import type { Change, Changed, Collections, RecordField, Tx, Untyped } from "./starlingdb.js";
@@ -33,7 +35,11 @@ const DELETED = "deleted";
 const NAME = "record";
 const NAME_STAMP = "0.sealed";
 
-/** `SharedDb`, with `sync` syncing the sealed mirror. The separate sync steps are left out, because they would skip the sealing. */
+/**
+ * What `open` and `openInMemory` give when they are passed a `secret`. It is `SharedDb`, with `sync`
+ * syncing the sealed mirror. The separate sync steps are left out, because they would skip the
+ * sealing.
+ */
 export type SealedDb<Schema extends Collections<Schema> = Untyped> = Omit<
   SharedDb<Schema>,
   "answerSync" | "askSync" | "finishSync"
@@ -42,7 +48,15 @@ export type SealedDb<Schema extends Collections<Schema> = Untyped> = Omit<
   sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
 };
 
-/** Makes a new secret for `sealed`: 32 random bytes. Share it between a user's devices, and keep it from the server. */
+/**
+ * Makes a new secret for the `secret` option of `open`: 32 random bytes. Share it between a user's
+ * devices, and keep it from the server. Whoever has it can read the data, and without it the
+ * server's copy cannot be read.
+ *
+ * @example
+ * const secret = generateSecret();
+ * const db = await open("app.starling", { device, secret });
+ */
 export function generateSecret(): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(32));
 }

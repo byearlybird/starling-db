@@ -748,3 +748,39 @@ fn laptop_root_summary(db: &mut Db) -> String {
     };
     db.answer_sync(&request).unwrap().nodes.remove(0)
 }
+
+#[test]
+fn a_request_that_brings_what_is_not_a_record_is_at_fault_and_changes_nothing() {
+    let mut server = db("server");
+    insert(&mut server, "a", "Buy milk");
+    let root = server.root();
+    // A record that is not one, after a good one. Neither is merged.
+    let good = db_with("laptop", "b").changes().unwrap().remove(0);
+    let request = SyncRequest {
+        changes: vec![
+            good,
+            Change {
+                collection: "todos".into(),
+                id: "c".into(),
+                record: "nonsense".into(),
+            },
+        ],
+        ..SyncRequest::default()
+    };
+    let refused = server.answer_sync(&request).unwrap_err();
+    assert!(matches!(refused, Error::Invalid(_)), "{refused}");
+    assert!(refused.to_string().contains("todos/c"), "{refused}");
+    // An outline that is not one.
+    let request = SyncRequest {
+        have: vec![("todos/a".into(), "junk".into())],
+        ..SyncRequest::default()
+    };
+    assert!(matches!(server.answer_sync(&request), Err(Error::Invalid(_))));
+    assert_eq!(server.root(), root);
+}
+
+fn db_with(device: &str, id: &str) -> Db {
+    let mut db = db(device);
+    insert(&mut db, id, "Call home");
+    db
+}

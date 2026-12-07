@@ -59,8 +59,8 @@ try {
   console.log("a durable file reads back what a file would: passed");
 
   const exchange = (request) => call("user-1", "sync", request);
-  const laptop = await openInMemory("laptop");
-  const phone = await openInMemory("phone");
+  const laptop = await openInMemory({ device: "laptop" });
+  const phone = await openInMemory({ device: "phone" });
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
   await laptop.sync(exchange);
@@ -117,7 +117,7 @@ try {
   await new Promise((resolve) => webSocket.addEventListener("open", resolve));
   const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
-  const tablet = await openInMemory("tablet");
+  const tablet = await openInMemory({ device: "tablet" });
   await tablet.sync(post); // Nothing new yet. The copy doesn't change, so no one is told.
   await settle();
   assert.deepEqual(heard, []);
@@ -129,16 +129,17 @@ try {
   await tablet.sync(post);
   assert.deepEqual(await tablet.get("todos", "s"), { title: "From the server" });
 
-  // After close, what the object held is deleted and a sync is answered 410. Sockets are closed
+  // After destroy, what the object held is deleted and a sync is answered 410. Sockets are closed
   // with 4410: both the one that was open and one opened afterwards. Node's socket waits some
   // seconds for the connection to drop before it reports the close.
   const closeCode = (socket) =>
     new Promise((resolve) => socket.addEventListener("close", (event) => resolve(event.code)));
   const hungUp = closeCode(webSocket);
-  await call("shared", "close");
+  await call("shared", "destroy");
+  assert.equal(await call("shared", "isDestroyed"), true);
   assert.equal(await tablet.sync(post).catch((error) => error.status), 410);
   assert.deepEqual(await Promise.all([hungUp, closeCode(new WebSocket(live))]), [4410, 4410]);
-  console.log("a SyncedObject syncs, tells its sockets, and closes: passed");
+  console.log("a SyncedObject syncs, tells its sockets, and is destroyed: passed");
 
   // Stop and start the runtime. The object opens the file that its storage kept.
   await worker.dispose();

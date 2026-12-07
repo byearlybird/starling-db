@@ -45,7 +45,10 @@ You choose the ID of each record. The kind of ID to use depends on the record:
 | -------- | ------------------------------------------------------------------------- |
 | `insert` | Creates a record. It fails if the ID is in use or was deleted.            |
 | `update` | Changes the fields you give and keeps the others. It can add a new field. |
-| `delete` | Deletes the record.                                                       |
+| `delete` | Deletes the record. Deleting a deleted record does nothing.               |
+
+`update` and `delete` fail if no record has ever had the ID. So a mistyped ID is an error, and
+does not retire an ID that you never used.
 
 :::caution
 You cannot reuse the ID of a deleted record, on this copy or on any other copy.
@@ -57,6 +60,25 @@ Names have these limits:
 
 - A field name must not be empty and must not contain spaces or other whitespace.
 - A collection name and an ID must not be empty and must not contain `/`.
+
+## Handle an error
+
+Every error from the database has a `code`. Check the code, not the message. A code never changes
+its meaning, but later versions may add codes.
+
+<Code code={region(source, "errors")} lang="ts" />
+
+| Code          | What happened                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `"exists"`    | `insert` was given an ID that a live record has.                                          |
+| `"not-found"` | `update` or `delete` was given an ID that no record has ever had.                         |
+| `"deleted"`   | `insert` or `update` was given the ID of a deleted record.                                |
+| `"invalid"`   | The call asked for something else the database cannot do, such as a query it cannot read. |
+| `"version"`   | The other copy speaks a newer sync protocol. Update this copy.                            |
+| `"damaged"`   | The file, or a record from another copy, does not hold what it should.                    |
+| `"busy"`      | The file is open elsewhere.                                                               |
+| `"unusable"`  | A write failed earlier. Open the database again.                                          |
+| `"io"`        | The file could not be read or written.                                                    |
 
 ## Check whether a record exists
 

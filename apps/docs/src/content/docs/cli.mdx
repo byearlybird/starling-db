@@ -38,7 +38,8 @@ Each command prints one JSON value. The `query` above prints:
 
 `write` creates the file if it is missing. It takes one write or an array of them, as an argument or
 on stdin, and writes all of them or none. An update sets only the fields it names. An insert fails
-if its ID is in use. A deleted ID can never be used again.
+if its ID is in use. A deleted ID can never be used again. An update or a delete fails if no record
+has ever had the ID.
 
 ```sh
 starlingdb write todos.starling '[

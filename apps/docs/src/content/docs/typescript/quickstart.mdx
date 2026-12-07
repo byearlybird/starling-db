@@ -41,9 +41,11 @@ Put the rest of the code on this page in the worker.
 
 - **The file name.** The browser keeps the file in storage that is private to your site. All tabs
   of your app that open the same file name share one database.
-- **The device name.** It identifies this copy of the data when copies merge. Use a different name
-  on each device, such as a random ID that you create once and store. Use the same name every time
-  you open this copy. [Merging](/merging/#choose-a-device-name) explains why.
+- **The device name,** as `device` in the options. It identifies this copy of the data when copies
+  merge. Your app makes it and keeps it: StarlingDB does not choose one for you. Use a different
+  name on each device, such as a random ID that you create once and store. Use the same name every
+  time you open this copy. [Merging](/merging/#choose-a-device-name) explains why and shows one
+  way to store it.
 
 The type in angle brackets is your schema. It lists each collection and the type of its records.
 TypeScript uses it to check your collection names, records and queries.

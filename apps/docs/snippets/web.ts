@@ -2,6 +2,11 @@
 import { createClient, defineDatabase } from "@starlingdb/worker";
 import { serve } from "@starlingdb/worker/serve";
 
+// These snippets are checked as worker code. The page's storage is declared here for the one that runs in the page.
+declare const localStorage: {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
 declare function render(): void;
 declare function showBadge(status: string): void;
 
@@ -29,8 +34,16 @@ serve(databases);
 
 // #region client
 // client.ts. This file runs in the page.
+// The name of this browser's copy of the data. Make it once and keep it.
+let device = localStorage.getItem("device");
+if (!device) {
+  device = crypto.randomUUID();
+  localStorage.setItem("device", device);
+}
+
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
+  device,
   open: {
     tasks: () => ({
       file: "tasks",

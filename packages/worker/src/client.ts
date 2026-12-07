@@ -18,7 +18,10 @@ export type Controls = {
    */
   onChange(listener: () => void): () => void;
   onStatus(listener: (status: SyncStatus) => void): () => void;
-  /** Syncs now, and resolves once in step. Rejects if the server can't be reached. */
+  /**
+   * Syncs now, and resolves once in step. Rejects if the server can't be reached. If the server
+   * answered with a status that is not a success, the error has that `status`.
+   */
   sync(): Promise<void>;
   /**
    * Closes the database in this tab, once every `open` of it has closed. This matters because
@@ -30,7 +33,11 @@ export type Controls = {
   destroy(): Promise<void>;
 };
 
-/** The page's handle to a database of the definition `D`, such as `Handle<typeof Tasks>`. */
+/**
+ * The page's handle to a database of the definition `D`, such as `Handle<typeof Tasks>`.
+ * A call rejects with the error that its query or mutator threw in the worker. An error from the
+ * database keeps its `code`, such as "exists" or "not-found".
+ */
 export type Handle<D extends DatabaseDefinition> = {
   /** The database's queries. Each reads, and tells no one. */
   readonly query: RemoteAll<D["queries"]>;
@@ -91,17 +98,23 @@ export type Client<
  * same `databases`.
  * `open` says once, for each database, how it's opened: its file, and how it syncs.
  * Nothing starts until a database is opened.
- * `device` names this browser's copy of the data in its writes. By default it's a random ID kept
- * in localStorage.
+ * `device` names this browser's copy of the data in its writes. The app makes it once, such as with
+ * `crypto.randomUUID()`, stores it, and passes the same name every time. It must not be empty or
+ * hold whitespace.
  */
 export function createClient<
   Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases>,
 >(
   databases: Databases,
-  options: { worker: () => Port; device?: string; open: Open },
+  options: { worker: () => Port; device: string; open: Open },
 ): Client<Databases, Open> {
-  const device = options.device ?? deviceId();
+  const { device } = options;
+  if (typeof device !== "string" || device === "") {
+    throw new TypeError(
+      "createClient needs a `device`: a name for this browser's copy, which the app stores",
+    );
+  }
   let worker: Port | undefined;
   let nextId = 0;
   const waiting = new Map<
@@ -136,7 +149,15 @@ export function createClient<
       const call = waiting.get(message.id);
       waiting.delete(message.id);
       if (message.type === "result") call?.resolve(message.value);
-      else call?.reject(new Error(message.message));
+      else {
+        const { code, status } = message;
+        call?.reject(
+          Object.assign(new Error(message.message), {
+            ...(code !== undefined && { code }),
+            ...(status !== undefined && { status }),
+          }),
+        );
+      }
       return;
     }
     const handle = handles.get(message.handle);
@@ -277,12 +298,3 @@ type HandleState = {
   /** Closes the handle, however many opens it has. */
   shut: () => Promise<void>;
 };
-
-function deviceId(): string {
-  let device = localStorage.getItem("starlingdb-device");
-  if (!device) {
-    device = crypto.randomUUID();
-    localStorage.setItem("starlingdb-device", device);
-  }
-  return device;
-}

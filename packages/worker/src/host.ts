@@ -1,15 +1,16 @@
-import { sealed, type SealedDb, type SharedDb } from "@starlingdb/core";
-import { GONE_CLOSE_CODE, httpExchange, SyncGone } from "@starlingdb/core/http";
+import type { SealedDb, SharedDb } from "@starlingdb/core";
+import { GONE_CLOSE_CODE, httpExchange, SyncGoneError } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
+type Db = SharedDb | SealedDb;
+
 /** Where databases are stored: OPFS in a browser, memory in tests. */
 export type Storage = {
-  open(file: string, device: string): Promise<SharedDb>;
+  /** Opens the database in `file`. With a `secret`, it is sealed, and keeps its mirror in `<file>.sealed`. */
+  open(file: string, options: { device: string; secret?: Uint8Array }): Promise<Db>;
   remove(file: string): Promise<void>;
 };
-
-type Db = SharedDb | SealedDb;
 
 function noting<T extends object>(tx: T, wrote: () => void): T {
   return new Proxy(tx, {
@@ -45,8 +46,8 @@ export function host(port: Port, databases: Record<string, DatabaseDefinition>, 
     }
     try {
       if (data.type === "remove") {
-        // Remove both files a database may have, whichever exist. Deleting needs no secret.
-        for (const file of filesOf(data.file, true)) await storage.remove(file);
+        // Remove every file a database may have, whichever exist. Deleting needs no secret.
+        for (const file of filesOf(data.file)) await storage.remove(file);
         post({ type: "result", id: data.id, value: undefined });
         return;
       }
@@ -55,22 +56,27 @@ export function host(port: Port, databases: Record<string, DatabaseDefinition>, 
       post({ type: "result", id: data.id, value: await database.handle(data) });
       if (data.type === "close") opened.delete(data.handle);
     } catch (error) {
+      // An error is rebuilt on the page. Its `code` (a database's) and `status` (a sync's) go
+      // with it, so the page can tell errors apart the way the worker could.
+      const { code, status } = (error ?? {}) as { code?: unknown; status?: unknown };
       post({
         type: "error",
         id: data.id,
         message: error instanceof Error ? error.message : String(error),
+        ...(typeof code === "string" && { code }),
+        ...(typeof status === "number" && { status }),
       });
     }
   };
 }
 
-function filesOf(file: string, sealed: boolean): string[] {
-  return sealed ? [`${file}.starling`, `${file}.sealed`] : [`${file}.starling`];
+/** Every file a database named `file` may have: the database and its sealed mirror. */
+function filesOf(file: string): string[] {
+  return [`${file}.starling`, `${file}.starling.sealed`];
 }
 
 class Opened {
   private readonly db: Promise<Db>;
-  private readonly files: string[];
   /** The channel to other tabs that have the same file open. Each side hears of the other's writes through it. */
   private readonly tabs: BroadcastChannel;
   private closed = false;
@@ -87,11 +93,9 @@ class Opened {
     private readonly post: (message: ToPage) => void,
   ) {
     const { file, secret, device } = options;
-    const files = (this.files = filesOf(file, !!secret));
     this.db = (async () => {
       if (!kind) throw new Error(`no database is named "${options.database}": add it to serve()`);
-      const app = await storage.open(files[0], device);
-      return secret ? sealed(app, await storage.open(files[1], device), secret) : app;
+      return storage.open(`${file}.starling`, { device, secret });
     })();
     this.db.catch(() => {}); // Not lost: the first call on it reports why it didn't open.
     this.tabs = new BroadcastChannel(`@starlingdb/worker:${file}`);
@@ -166,7 +170,7 @@ class Opened {
       } while (this.again && !this.closed);
       this.status("synced");
     } catch (error) {
-      if (error instanceof SyncGone) this.stop();
+      if (error instanceof SyncGoneError) this.stop();
       // Offline, or the server is down. What was written waits here and goes with the next sync.
       else this.status("offline");
       throw error;
@@ -205,6 +209,6 @@ class Opened {
     this.socket?.close();
     this.tabs.close();
     await (await this.db.catch(() => undefined))?.close();
-    if (destroy) for (const file of this.files) await this.storage.remove(file);
+    if (destroy) for (const file of filesOf(this.options.file)) await this.storage.remove(file);
   }
 }

@@ -17,6 +17,7 @@ import { databases } from "./db";
 
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
+  device, // a name for this browser's copy, which your app makes once and stores
   open: {
     tasks: () => ({ file: "tasks", sync: { url: "/api/sync" } }),
     project: (id: string) => ({ file: `project-${id}`, sync: { url: `/api/projects/${id}/sync` } }),
@@ -223,7 +224,10 @@ Outside a component's lifetime, use the client itself. `client.open("project", i
 memory. Pass it to `createHooks` in place of the real client:
 
 ```ts
-const client = createClientInMemory(databases, { open: { tasks: () => ({ file: "tasks" }) } });
+const client = createClientInMemory(databases, {
+  device: "test",
+  open: { tasks: () => ({ file: "tasks" }) },
+});
 const { useDatabase, useQuery } = createHooks(client);
 ```
 

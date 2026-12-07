@@ -4,11 +4,10 @@ import type { Changed, Db, SyncReply, SyncRequest, SyncSession } from "./starlin
 
 export type { SyncReply, SyncRequest, SyncSession } from "./starlingdb.js";
 
-export function answerSync(db: Db<any>, request: SyncRequest): SyncReply {
-  return db.answerSync(request);
-}
-
-/** How many times one sync compares the two copies before it leaves the rest to the next sync. */
+/**
+ * How many times one sync compares the two copies before it leaves the rest to the next sync. A
+ * sync compares again only when a copy was written to while it ran.
+ */
 const SYNC_ROUNDS = 4;
 
 /** What `db.sync` did. `changed` lists the records the answers changed here. `same` says whether the two copies ended with the same records. */

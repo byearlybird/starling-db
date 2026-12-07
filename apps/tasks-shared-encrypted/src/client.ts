@@ -29,8 +29,22 @@ function sealedAt(key: string, secret: Uint8Array): OpenOptions {
   };
 }
 
+/**
+ * The name of this browser's copy of the data, which stamps its writes. It is made once and kept,
+ * so the copy has the same name every time.
+ */
+function deviceName(): string {
+  let device = localStorage.getItem("starlingdb-device");
+  if (!device) {
+    device = crypto.randomUUID();
+    localStorage.setItem("starlingdb-device", device);
+  }
+  return device;
+}
+
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
+  device: deviceName(),
   open: {
     home: () => sealedAt(homeKey, mySecret),
     project: ({ id, secret }: { id: string; secret: string }) => sealedAt(id, unbase64url(secret)),

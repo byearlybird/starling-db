@@ -4,8 +4,9 @@ import { open } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean; due?: string };
 
-// "app.starling" is the file name. "laptop" is the device name of this copy.
-const db = await open<{ todos: Todo }>("app.starling", "laptop");
+// "app.starling" is the file name. "laptop" names this copy of the data in its writes.
+// A real app makes a name once for each device, stores it, and passes it on every open.
+const db = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
 // #endregion
 
 // #region write
@@ -24,7 +25,7 @@ for (const { id, values } of notDone) console.log(id, values.title);
 // #region merge
 import { openInMemory } from "@starlingdb/core";
 
-const phone = await openInMemory<{ todos: Todo }>("phone");
+const phone = await openInMemory<{ todos: Todo }>({ device: "phone" });
 // The phone asks, and this copy answers each request.
 await phone.sync((request) => db.answerSync(request));
 

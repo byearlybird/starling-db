@@ -22,31 +22,48 @@ import type {
 } from "./starlingdb.js";
 import { load } from "./load";
 import { memoryFile } from "./memory-file";
+import { sealed } from "./sealed";
+import type { SealedDb } from "./sealed";
 import { askSync } from "./sync";
 import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
 
 export { memoryFile } from "./memory-file";
-export { answerSync } from "./sync";
-export { generateSecret, sealed } from "./sealed";
+// These three read a record's text. They work once a database has been opened.
+export { recordDiff, recordFields, recordText } from "./starlingdb.js";
+export { generateSecret } from "./sealed";
 export type { SealedDb } from "./sealed";
 export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
 export type {
   Change,
   Changed,
   Collections,
+  Conflict,
   DbError,
   ErrorCode,
   Found,
+  Json,
+  Merged,
+  Order,
   Query,
+  RecordChange,
+  RecordDiff,
+  RecordField,
+  Scalar,
+  ScalarField,
   Stamp,
   State,
   SyncFile,
   Tx,
+  Untyped,
   Where,
   Write,
 } from "./starlingdb.js";
 
-/** `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does. */
+/**
+ * `Db`, with every call waiting for this tab's turn with the file. See `Db` for what each does and
+ * throws. It has every call of `Db` except `mergeFrom`, `diff` and `conflicts`, which take a second
+ * open database. A call rejects where the same call on `Db` throws.
+ */
 export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   insert<C extends keyof Schema & string>(
     collection: C,
@@ -83,11 +100,13 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   ): Promise<Record<string, Stamp> | undefined>;
   /** The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves these records out. */
   deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): Promise<string[]>;
+  /** How many of the collection's records are deleted. */
+  deletedCount(collection: keyof Schema & string): Promise<number>;
   root(): Promise<string | undefined>;
   /** Runs `run` with the file held for all of its reads and writes, so no other tab's calls come between them. `run` must not be async. */
   transaction<R>(run: (tx: Tx<Schema>) => R): Promise<R>;
   write(writes: Write<Schema>[]): Promise<void>;
-  /** The database's whole file. Use it to save the database elsewhere, or to open it with `openInMemory(device, bytes)`. */
+  /** The database's whole file. Use it to save the database elsewhere, or to open it with `openInMemory({ device, bytes })`. */
   toBytes(): Promise<Uint8Array<ArrayBuffer>>;
   sizeBytes(): Promise<number>;
   merge(changes: Change[]): Promise<Changed[]>;
@@ -146,12 +165,86 @@ type Hold<Schema extends Collections<Schema>> =
   | { kind: "held"; db: Db<Schema>; release: () => void }
   | { kind: "closed" };
 
+/** What `open` and `openInMemory` both take. */
+export type DeviceOptions = {
+  /**
+   * The name of this copy of the data, which stamps its writes. It must be unique to this copy, and
+   * the same on every open: make it once, such as with `crypto.randomUUID()`, and store it. Every
+   * tab of one browser shares one copy, so they pass the same name. It must not be empty or hold
+   * whitespace.
+   */
+  device: string;
+  /**
+   * Seals what this database syncs, so that the server cannot read it. It is 32 bytes, from
+   * `generateSecret`, and the same on all of the user's devices. With it, `sync` sends sealed
+   * records, and the separate sync steps are left out. See the README's "Syncing end-to-end
+   * encrypted".
+   */
+  secret?: Uint8Array;
+};
+
+/** What `open` takes. */
+export type OpenOptions = DeviceOptions;
+
+/** What `openInMemory` takes. */
+export type OpenInMemoryOptions = DeviceOptions & {
+  /** The bytes of a database's file, or of `toBytes`, to start from. When left out, it starts empty. */
+  bytes?: Uint8Array;
+};
+
 /**
  * Opens the database in the OPFS file `name`, shared with every other tab that opens it.
- * `device` names this copy of the data in its writes, so pass the same value in every tab.
  * Must be called in a dedicated worker.
+ *
+ * With a `secret`, the records that sync are kept sealed in a second file, `<name>.sealed`.
+ *
+ * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is not a
+ * device name.
+ * @example
+ * type Todo = { title: string; done: boolean };
+ * const db = await open<{ todos: Todo }>("app.starling", { device });
+ * await db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
  */
+export function open<Schema extends Collections<Schema> = Untyped>(
+  name: string,
+  options: OpenOptions & { secret?: undefined },
+): Promise<SharedDb<Schema>>;
+export function open<Schema extends Collections<Schema> = Untyped>(
+  name: string,
+  options: OpenOptions & { secret: Uint8Array },
+): Promise<SealedDb<Schema>>;
+export function open<Schema extends Collections<Schema> = Untyped>(
+  name: string,
+  options: OpenOptions,
+): Promise<SharedDb<Schema> | SealedDb<Schema>>;
 export async function open<Schema extends Collections<Schema> = Untyped>(
+  name: string,
+  options: OpenOptions,
+): Promise<SharedDb<Schema> | SealedDb<Schema>> {
+  const { device, secret } = checked(options, "open(name, { device })");
+  const app = await openFile<Schema>(name, device);
+  if (!secret) return app;
+  try {
+    return await sealed(app, await openFile(`${name}.sealed`, device), secret);
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+}
+
+/** Gives a clear error to a caller that still passes the device name as a bare string. */
+function checked<O extends DeviceOptions>(options: O, shape: string): O {
+  if (typeof options !== "object" || options === null || typeof options.device !== "string") {
+    throw new TypeError(`pass the device name in an options object: ${shape}`);
+  }
+  // Checked before any file is opened, so a bad secret leaves no file behind.
+  if (options.secret !== undefined && options.secret.length !== 32) {
+    throw new Error("a secret is 32 bytes: see generateSecret");
+  }
+  return options;
+}
+
+async function openFile<Schema extends Collections<Schema> = Untyped>(
   name: string,
   device: string,
 ): Promise<SharedDb<Schema>> {
@@ -238,8 +331,36 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
  * Use it for tests, demos and copies that need not last.
  * It starts empty, or from `bytes`: the bytes of a database's file, or of `toBytes`.
  * It belongs to this tab alone and needs no OPFS, so it also works outside a worker.
+ *
+ * @throws {DbError} "damaged" if `bytes` is not a database, and "invalid" if `device` is not a
+ * device name.
+ * @example
+ * const db = await openInMemory({ device: "test" });
  */
+export function openInMemory<Schema extends Collections<Schema> = Untyped>(
+  options: OpenInMemoryOptions & { secret?: undefined },
+): Promise<SharedDb<Schema>>;
+export function openInMemory<Schema extends Collections<Schema> = Untyped>(
+  options: OpenInMemoryOptions & { secret: Uint8Array },
+): Promise<SealedDb<Schema>>;
+export function openInMemory<Schema extends Collections<Schema> = Untyped>(
+  options: OpenInMemoryOptions,
+): Promise<SharedDb<Schema> | SealedDb<Schema>>;
 export async function openInMemory<Schema extends Collections<Schema> = Untyped>(
+  options: OpenInMemoryOptions,
+): Promise<SharedDb<Schema> | SealedDb<Schema>> {
+  const { device, bytes, secret } = checked(options, "openInMemory({ device })");
+  const app = await openMemory<Schema>(device, bytes);
+  if (!secret) return app;
+  try {
+    return await sealed(app, await openMemory(device), secret);
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+}
+
+async function openMemory<Schema extends Collections<Schema> = Untyped>(
   device: string,
   bytes?: Uint8Array,
 ): Promise<SharedDb<Schema>> {
@@ -275,6 +396,7 @@ function through<Schema extends Collections<Schema>>(
     collections: () => call((db) => db.collections()),
     stamps: (collection, id) => call((db) => db.stamps(collection, id)),
     deletedIds: (collection, limit) => call((db) => db.deletedIds(collection, limit)),
+    deletedCount: (collection) => call((db) => db.deletedCount(collection)),
     root: () => call((db) => db.root()),
     transaction: (run) => call((db) => db.transaction(run)),
     write: (writes) => call((db) => db.write(writes)),
