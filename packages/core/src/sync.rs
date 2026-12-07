@@ -18,7 +18,7 @@
 // An answer must bring some of what its request asked for, or say that it is `gone`. An answer that
 // brings none is refused, so no answer can keep a sync asking forever.
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
 
@@ -29,7 +29,7 @@ use crate::records;
 use crate::{Error, Result};
 
 /// How many times `sync_with` compares the two copies before it leaves the rest to the next sync.
-const ROUNDS: usize = 4;
+pub(crate) const ROUNDS: usize = 4;
 
 /// The most bytes of JSON that any one request or answer of a sync takes. A record too large to
 /// fit travels alone, in a message as large as the record.
@@ -134,7 +134,7 @@ enum Phase {
     /// counts the bytes of JSON their summaries took.
     Compare {
         root: Hash,
-        fetched: HashMap<Hash, Rc<Node>>,
+        fetched: HashMap<Hash, Arc<Node>>,
         fetched_bytes: usize,
     },
     /// The records that differ are known, in key order. `fetch` holds those that only the other
@@ -715,7 +715,7 @@ impl Db {
         &mut self,
         budget_bytes: usize,
         root: Hash,
-        mut fetched: HashMap<Hash, Rc<Node>>,
+        mut fetched: HashMap<Hash, Arc<Node>>,
         mut fetched_bytes: usize,
         asked: &[Hash],
         reply: &SyncReply,
@@ -728,7 +728,7 @@ impl Db {
             if !asked.contains(&hash) {
                 return invalid(format!("a sync reply holds node {}, which was not asked for", hex(&hash)));
             }
-            fetched.insert(hash, Rc::new(node));
+            fetched.insert(hash, Arc::new(node));
             fetched_bytes += summary.len() + 3; // its quotes and the comma before it
         }
 

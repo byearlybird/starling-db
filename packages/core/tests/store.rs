@@ -157,7 +157,7 @@ fn a_tree_elsewhere_is_compared_through_the_summaries_of_the_nodes_it_does_not_s
         .filter(|(hash, _)| !pointers.contains_key(*hash))
         .map(|(_, pointer)| {
             let (hash, node) = starlingdb::mst::parse_summary(&theirs.summary(pointer).unwrap()).unwrap();
-            (hash, std::rc::Rc::new(node))
+            (hash, std::sync::Arc::new(node))
         })
         .collect();
     assert!((1..8).contains(&fetched.len()), "{} nodes", fetched.len());

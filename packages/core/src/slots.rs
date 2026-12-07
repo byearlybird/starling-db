@@ -37,7 +37,7 @@
 // Opening uses the newest meta whose root and free list are intact. It then cuts the file to that
 // meta's end.
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::file::File;
 use crate::hash::{Hash, hex};
@@ -143,8 +143,8 @@ fn read_at(file: &File, offset_bytes: u64, length_bytes: u64) -> Result<Vec<u8>>
 /// as `check` asks. The slot is read into one buffer. The keys and values it returns share that
 /// buffer.
 fn read_slot(file: &File, pointer: &Pointer, kind: &str, check: Check) -> Result<Stored> {
-    let mut bytes: Rc<[u8]> = std::iter::repeat_n(0, pointer.at.size_bytes as usize).collect();
-    let buffer = Rc::get_mut(&mut bytes).expect("nothing else holds the new buffer");
+    let mut bytes: Arc<[u8]> = std::iter::repeat_n(0, pointer.at.size_bytes as usize).collect();
+    let buffer = Arc::get_mut(&mut bytes).expect("nothing else holds the new buffer");
     let read = file.read_at(buffer, pointer.at.offset_bytes)?;
     let stored = if read as u64 == pointer.at.size_bytes {
         slot_format::decode_slot(&bytes, check)
@@ -230,7 +230,7 @@ fn newest_intact_commit(file: &File, file_bytes: u64) -> Result<([Option<Meta>; 
 
 #[derive(Clone)]
 enum Cached {
-    Node(Rc<Node>),
+    Node(Arc<Node>),
     Blob(Text),
 }
 
@@ -429,7 +429,7 @@ impl SlotStore {
         &mut self,
         local: &HashMap<Hash, Pointer>,
         remote_root: Option<Hash>,
-        fetched: &HashMap<Hash, Rc<Node>>,
+        fetched: &HashMap<Hash, Arc<Node>>,
     ) -> Result<Vec<mst::Difference>> {
         let before = self.current.root;
         mst::diff(
@@ -499,14 +499,14 @@ impl SlotStore {
         Ok(stored)
     }
 
-    fn load_node(&mut self, pointer: &Pointer) -> Result<Rc<Node>> {
+    fn load_node(&mut self, pointer: &Pointer) -> Result<Arc<Node>> {
         if let Some(Cached::Node(node)) = self.cache.get(pointer) {
             return Ok(node);
         }
         let Stored::Node(_, node) = self.read_checked_once(pointer, "N")? else {
             unreachable!("read_slot checked the kind")
         };
-        let node = Rc::new(node);
+        let node = Arc::new(node);
         self.cache.insert(*pointer, Cached::Node(node.clone()));
         Ok(node)
     }
@@ -703,7 +703,7 @@ pub struct Transaction<'s> {
     root: Option<Ref>,
     /// Nodes this transaction made, by `Ref::New` index. A node becomes `None` once a later write
     /// replaces it.
-    nodes: Vec<Option<Rc<Node>>>,
+    nodes: Vec<Option<Arc<Node>>>,
     blobs: HashMap<Hash, Text>,
 }
 
@@ -714,25 +714,25 @@ pub struct Suspended {
     /// The commit the transaction began on.
     base_seq: u64,
     root: Option<Ref>,
-    nodes: Vec<Option<Rc<Node>>>,
+    nodes: Vec<Option<Arc<Node>>>,
     blobs: HashMap<Hash, Text>,
 }
 
 impl NodeIo for Transaction<'_> {
-    fn load(&mut self, node: Ref) -> Result<Rc<Node>> {
+    fn load(&mut self, node: Ref) -> Result<Arc<Node>> {
         match node {
             Ref::New(index) => Ok(self.nodes[index].clone().expect("a replaced node is never loaded again")),
             Ref::Stored(pointer) => self.store.load_node(&pointer),
         }
     }
-    fn edit(&mut self, at: Ref, node: Rc<Node>) -> Node {
+    fn edit(&mut self, at: Ref, node: Arc<Node>) -> Node {
         if let Ref::New(index) = at {
             self.nodes[index] = None;
         }
-        Rc::unwrap_or_clone(node)
+        Arc::unwrap_or_clone(node)
     }
     fn save(&mut self, node: Node) -> Ref {
-        self.nodes.push(Some(Rc::new(node)));
+        self.nodes.push(Some(Arc::new(node)));
         Ref::New(self.nodes.len() - 1)
     }
 }
@@ -832,7 +832,7 @@ impl Transaction<'_> {
 }
 
 /// The hash of the tree at `node`. It hashes each new node once, children first.
-fn hash_tree(nodes: &[Option<Rc<Node>>], hashes: &mut Vec<Option<Hash>>, node: Ref) -> Hash {
+fn hash_tree(nodes: &[Option<Arc<Node>>], hashes: &mut Vec<Option<Hash>>, node: Ref) -> Hash {
     let index = match node {
         Ref::Stored(pointer) => return pointer.hash,
         Ref::New(index) => index,
@@ -857,7 +857,7 @@ fn hash_tree(nodes: &[Option<Rc<Node>>], hashes: &mut Vec<Option<Hash>>, node: R
 fn write_tree(
     store: &mut SlotStore,
     seq: u64,
-    nodes: &[Option<Rc<Node>>],
+    nodes: &[Option<Arc<Node>>],
     hashes: &[Option<Hash>],
     blobs: &HashMap<Hash, Text>,
     node: Ref,
@@ -904,6 +904,6 @@ fn write_tree(
     let pointer = store.write_slot(seq, Content::Node(hash, &stored))?;
     // The next transaction starts by reading this path. Without this, it would read each node back
     // from the file and hash it again.
-    store.cache.insert(pointer, Cached::Node(Rc::new(stored)));
+    store.cache.insert(pointer, Cached::Node(Arc::new(stored)));
     Ok(pointer)
 }

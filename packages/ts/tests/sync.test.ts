@@ -212,6 +212,30 @@ test("a request that is not one changes nothing", async () => {
   expect(db.root()).toBeUndefined();
 });
 
+test("an error says what kind it is in its code", async () => {
+  const { db } = server();
+  db.insert("todos", "a", { title: "Buy milk", done: false });
+  expect(() => db.insert("todos", "a", { title: "Again", done: false })).toThrow(
+    expect.objectContaining({ code: "invalid", message: "todos/a already exists" }),
+  );
+  expect(() => new Db(memoryFile(new TextEncoder().encode("not a database")), "server")).toThrow(
+    expect.objectContaining({ code: "damaged" }),
+  );
+  // A transaction's function gets the same errors, and its own error comes back as it threw it.
+  const mine = new Error("mine");
+  expect(() =>
+    db.transaction((tx) => {
+      expect(() => tx.update("todos", "none", {})).toThrow(
+        expect.objectContaining({ code: "invalid" }),
+      );
+      throw mine;
+    }),
+  ).toThrow(mine);
+  // The database behind `openInMemory` rejects with them too.
+  const phone = await openInMemory<Schema>("phone");
+  await expect(phone.update("todos", "none", {})).rejects.toMatchObject({ code: "invalid" });
+});
+
 test("an answer that is not one is refused, not taken for a copy with no records", async () => {
   const laptop = await openInMemory<Schema>("laptop");
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });

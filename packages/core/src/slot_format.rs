@@ -13,9 +13,9 @@
 //                            retired batches, the same
 //   pointer:                 0 (none)  |  1 <hash: 16 bytes> <offset> <size> <born>
 //   text:                    <byte length> <UTF-8 bytes>
-use std::cell::OnceCell;
 use std::ops::Range;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::OnceLock;
 
 use crate::hash::{Hash, hash_of};
 use crate::mst::{BlobRef, Entry, Node, Placed, Pointer, Ref, Value, stored_node_hash, value_hash};
@@ -134,7 +134,7 @@ fn write_node(out: &mut Vec<u8>, node: &Node) {
 
 /// Reads a node from `input`, whose bytes are the start of `slot`. The node's keys and values
 /// share `slot`.
-fn read_node(input: &mut Reader, slot: &Rc<[u8]>) -> Option<Node> {
+fn read_node(input: &mut Reader, slot: &Arc<[u8]>) -> Option<Node> {
     let level = u32::from(input.byte()?);
     let count = input.varint()?;
     let mut children = vec![input.pointer()?.map(Ref::Stored)];
@@ -145,7 +145,7 @@ fn read_node(input: &mut Reader, slot: &Rc<[u8]>) -> Option<Node> {
             return None;
         }
         let value = match input.byte()? {
-            0 => Value::Inline(Text::slice(slot, input.text_range()?)?, OnceCell::new()),
+            0 => Value::Inline(Text::slice(slot, input.text_range()?)?, OnceLock::new()),
             1 => Value::Blob(BlobRef::Stored(input.pointer()??)),
             _ => return None,
         };
@@ -288,7 +288,7 @@ pub fn pad(bytes: &[u8], size_bytes: u64) -> Result<Vec<u8>> {
 /// Decodes what `slot` holds. A node's keys and values, and a blob's value, share `slot` rather
 /// than copy out of it. Under `Check::Contents`, it returns `None` unless the contents hash to the
 /// hash that the slot names. `Check::Name` skips that hashing and returns any well-formed contents.
-pub fn decode_slot(slot: &Rc<[u8]>, check: Check) -> Option<Stored> {
+pub fn decode_slot(slot: &Arc<[u8]>, check: Check) -> Option<Stored> {
     let hashed = check == Check::Contents;
     let mut input = Reader { bytes: slot, at: 0 };
     let kind = input.byte()?;

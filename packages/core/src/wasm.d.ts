@@ -291,6 +291,20 @@ export type SyncFile = {
   close(): void;
 };
 
+/**
+ * What kind of failure an error is. Every error that comes from the database itself has one, as
+ * its `code`. A code never changes its meaning, but more codes may be added.
+ * - "invalid": the call asked for something the database cannot do, such as an ID already in use
+ * - "damaged": the file, or a record from another copy, does not hold what it should
+ * - "busy": the file is open elsewhere
+ * - "unusable": a write failed earlier, so open the database again
+ * - "io": the file could not be read or written
+ */
+export type ErrorCode = "invalid" | "damaged" | "busy" | "unusable" | "io";
+
+/** An error that a database throws. To tell errors apart, check its `code` and not its message. */
+export type DbError = Error & { code: ErrorCode };
+
 /** What a schema must be. It maps each collection's name to the type of its records. */
 export type Collections<Schema> = { [C in keyof Schema]: object };
 

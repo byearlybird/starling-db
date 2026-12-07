@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A string that shares the buffer it was read from. Every key and value of a node read from the
 /// file points into its slot's one buffer, so reading a node copies none of them. Cloning a `Text`
@@ -8,14 +8,14 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub struct Text {
     /// Always UTF-8 from `start` to `end`. Both ways to make a `Text` ensure this.
-    bytes: Rc<[u8]>,
+    bytes: Arc<[u8]>,
     start: usize,
     end: usize,
 }
 
 impl Text {
     /// The text at `range` of `bytes`, or `None` if that is out of bounds or not UTF-8.
-    pub fn slice(bytes: &Rc<[u8]>, range: Range<usize>) -> Option<Text> {
+    pub fn slice(bytes: &Arc<[u8]>, range: Range<usize>) -> Option<Text> {
         std::str::from_utf8(bytes.get(range.clone())?).ok()?;
         Some(Text {
             bytes: bytes.clone(),

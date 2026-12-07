@@ -57,13 +57,13 @@ fn message(error: impl Into<JsValue>) -> String {
 #[wasm_bindgen_test]
 async fn records_survive_a_close_and_reopen() -> Test {
     let db = open("reopen.starling", "laptop", true).await?;
-    assert_eq!(db.root(), None);
+    assert_eq!(db.root()?, None);
     db.insert("todos", "t1", js(r#"{"title":"Buy milk","done":false}"#))?;
-    let root = db.root();
+    let root = db.root()?;
     db.close()?;
 
     let db = open("reopen.starling", "laptop", false).await?;
-    assert_eq!(db.root(), root);
+    assert_eq!(db.root()?, root);
     assert_eq!(json(&db.get("todos", "t1")?), r#"{"done":false,"title":"Buy milk"}"#);
     db.close()?;
     Ok(())
@@ -74,7 +74,7 @@ fn a_database_in_memory_needs_no_file() -> Test {
     let db = in_memory("laptop", Vec::new())?;
     db.insert("todos", "t1", js(r#"{"title":"Buy milk","done":false}"#))?;
     assert_eq!(json(&db.get("todos", "t1")?), r#"{"done":false,"title":"Buy milk"}"#);
-    assert!(db.root().is_some());
+    assert!(db.root()?.is_some());
     db.close()?;
     Ok(())
 }

@@ -2,7 +2,7 @@
 // tree and root hash, whatever order the writes and merges happened in.
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
 
@@ -429,7 +429,7 @@ impl Db {
         &mut self,
         local: &HashMap<Hash, Pointer>,
         remote_root: Option<Hash>,
-        fetched: &HashMap<Hash, Rc<Node>>,
+        fetched: &HashMap<Hash, Arc<Node>>,
     ) -> Result<Vec<mst::Difference>> {
         self.store.diff_remote(local, remote_root, fetched)
     }

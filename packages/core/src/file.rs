@@ -8,7 +8,20 @@ use crate::Result;
 #[cfg(target_arch = "wasm32")]
 pub use opfs::FileSystemSyncAccessHandle;
 
-pub trait Storage {
+/// `Send` where a program has threads, so that a database can move between them. A browser has one
+/// thread, and its file handle cannot leave it, so there this asks nothing.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait MaybeSend: Send {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send> MaybeSend for T {}
+
+#[cfg(target_arch = "wasm32")]
+pub trait MaybeSend {}
+#[cfg(target_arch = "wasm32")]
+impl<T> MaybeSend for T {}
+
+/// The bytes a `File` lives in. Implement it to keep a database somewhere of your own.
+pub trait Storage: MaybeSend {
     fn len_bytes(&self) -> Result<u64>;
     /// Reads into `buffer`, starting at `offset_bytes`. It reads fewer bytes than `buffer` holds
     /// only at the end of the file.

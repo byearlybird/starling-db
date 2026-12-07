@@ -34,6 +34,8 @@ export type {
   Change,
   Changed,
   Collections,
+  DbError,
+  ErrorCode,
   Found,
   Query,
   Stamp,

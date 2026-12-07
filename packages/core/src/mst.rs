@@ -3,9 +3,9 @@
 // hold the same records have the same root. `diff` finds what differs without reading what does not.
 //
 // Keys compare as UTF-8 bytes.
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::OnceLock;
 
 use crate::hash::{Hash, hash_of, key_level, write_hex};
 use crate::text::{Text, escape_into};
@@ -52,7 +52,7 @@ impl BlobRef {
 /// once, when first asked for. So a node read only to look up or list its values never hashes them.
 #[derive(Clone, Debug)]
 pub enum Value {
-    Inline(Text, OnceCell<Hash>),
+    Inline(Text, OnceLock<Hash>),
     Blob(BlobRef),
 }
 
@@ -85,11 +85,11 @@ pub struct Node {
 }
 
 pub trait NodeIo {
-    fn load(&mut self, node: Ref) -> Result<Rc<Node>>;
+    fn load(&mut self, node: Ref) -> Result<Arc<Node>>;
     /// Returns `node`, loaded from `at`, for the caller to change into its replacement. A node the
     /// transaction made has no other parent and is replaced for good. So it is handed over rather
     /// than copied.
-    fn edit(&mut self, at: Ref, node: Rc<Node>) -> Node;
+    fn edit(&mut self, at: Ref, node: Arc<Node>) -> Node;
     fn save(&mut self, node: Node) -> Ref;
 }
 
@@ -260,7 +260,7 @@ fn pop_value(stack: &mut Vec<Item>) -> Value {
 /// of what is left to compare. When both fronts are subtrees with the same hash, both are dropped
 /// unread. This is why the cost follows the size of the difference, not the size of the trees.
 pub fn diff(
-    load: &mut dyn FnMut(Side, Pointer) -> Result<Rc<Node>>,
+    load: &mut dyn FnMut(Side, Pointer) -> Result<Arc<Node>>,
     before: Option<Pointer>,
     after: Option<Pointer>,
 ) -> Result<Vec<Difference>> {
@@ -369,7 +369,7 @@ pub fn parse_summary(text: &str) -> Option<(Hash, Node)> {
 
 /// Maps every node of a stored tree by hash. Each node names its children. So the nodes at the
 /// bottom, which are most of them, are found without being read.
-pub fn node_pointers(load: &mut dyn FnMut(Pointer) -> Result<Rc<Node>>, root: Option<Pointer>) -> Result<HashMap<Hash, Pointer>> {
+pub fn node_pointers(load: &mut dyn FnMut(Pointer) -> Result<Arc<Node>>, root: Option<Pointer>) -> Result<HashMap<Hash, Pointer>> {
     let mut found: HashMap<Hash, Pointer> = root.iter().map(|root| (root.hash, *root)).collect();
     let mut stack: Vec<Pointer> = root.into_iter().collect();
     while let Some(pointer) = stack.pop() {
@@ -400,7 +400,7 @@ pub fn elsewhere(hash: Hash) -> Pointer {
 ///
 /// A tree holds each key once, so no two of its nodes are the same. Summaries that name one node
 /// twice are refused. They do not form a tree, and walking them might never end.
-pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Hash, Rc<Node>>) -> Result<Vec<Hash>> {
+pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Hash, Arc<Node>>) -> Result<Vec<Hash>> {
     let mut missing = Vec::new();
     let mut seen = HashSet::new();
     let mut level = vec![root];

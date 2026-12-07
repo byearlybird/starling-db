@@ -10,9 +10,8 @@
 // Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
 use starlingdb::file::{File, Storage};
@@ -121,15 +120,15 @@ impl Disk {
     }
 }
 
-struct Handle(Rc<RefCell<Disk>>);
+struct Handle(Arc<Mutex<Disk>>);
 
 impl Storage for Handle {
     fn len_bytes(&self) -> starlingdb::Result<u64> {
-        Ok(self.0.borrow().current.len() as u64)
+        Ok(self.0.lock().unwrap().current.len() as u64)
     }
 
     fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> starlingdb::Result<usize> {
-        let disk = self.0.borrow();
+        let disk = self.0.lock().unwrap();
         let from = disk.current.len().min(offset_bytes as usize);
         let count = buffer.len().min(disk.current.len() - from);
         buffer[..count].copy_from_slice(&disk.current[from..from + count]);
@@ -137,7 +136,7 @@ impl Storage for Handle {
     }
 
     fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starlingdb::Result<()> {
-        let mut disk = self.0.borrow_mut();
+        let mut disk = self.0.lock().unwrap();
         let fault = disk.fault();
         // A write that fails may still have reached the disk in part. `crash` decides.
         disk.unsynced.push(Unsynced::Write {
@@ -150,7 +149,7 @@ impl Storage for Handle {
     }
 
     fn set_len(&self, length_bytes: u64) -> starlingdb::Result<()> {
-        let mut disk = self.0.borrow_mut();
+        let mut disk = self.0.lock().unwrap();
         let fault = disk.fault();
         disk.unsynced.push(Unsynced::SetLen(length_bytes));
         fault?;
@@ -159,7 +158,7 @@ impl Storage for Handle {
     }
 
     fn sync(&self) -> starlingdb::Result<()> {
-        let mut disk = self.0.borrow_mut();
+        let mut disk = self.0.lock().unwrap();
         disk.fault()?;
         disk.durable = disk.current.clone();
         disk.unsynced.clear();
@@ -367,13 +366,13 @@ fn check_damage_is_noticed(world: &mut World) {
 
         let replica = &mut world.replicas[r];
         replica.db.take().expect("open").close().unwrap();
-        let intact = replica.disk.borrow().current.clone();
+        let intact = replica.disk.lock().unwrap().current.clone();
         replica.db = Some(open(&replica.disk, &replica.device).unwrap());
         let accepted = [snapshot_of(&last), snapshot_of(&before)];
         for _ in 0..10 {
             let mut bytes = intact.clone();
             let what = damage(&mut bytes, &mut world.rng);
-            let disk = Rc::new(RefCell::new(Disk {
+            let disk = Arc::new(Mutex::new(Disk {
                 durable: bytes.clone(),
                 current: bytes,
                 ..Disk::default()
@@ -395,7 +394,7 @@ fn check_damage_is_noticed(world: &mut World) {
 
 struct Replica {
     device: String,
-    disk: Rc<RefCell<Disk>>,
+    disk: Arc<Mutex<Disk>>,
     /// `None` only while a step has taken it out.
     db: Option<Db>,
     /// The states the database has acknowledged that a crash could still bring back, oldest first.
@@ -416,7 +415,7 @@ impl Replica {
     /// Drops the states a crash can no longer bring back. Those are all the states older than the
     /// newest state that the disk has synced since acknowledging it.
     fn forget_superseded(&mut self) {
-        let syncs = self.disk.borrow().syncs;
+        let syncs = self.disk.lock().unwrap().syncs;
         while self.states.len() > 1 && self.states[1].1 < syncs {
             self.states.remove(0);
         }
@@ -468,7 +467,7 @@ struct World {
     trace: bool,
 }
 
-fn open(disk: &Rc<RefCell<Disk>>, device: &str) -> starlingdb::Result<Db> {
+fn open(disk: &Arc<Mutex<Disk>>, device: &str) -> starlingdb::Result<Db> {
     let file = File::from_storage(Box::new(Handle(disk.clone())), &format!("{device}'s disk"));
     Db::open_file(file, device)
 }
@@ -477,11 +476,11 @@ fn open(disk: &Rc<RefCell<Disk>>, device: &str) -> starlingdb::Result<Db> {
 /// hold.
 fn settle(world: &mut World, r: usize, result: starlingdb::Result<()>, next: Model) {
     let replica = &mut world.replicas[r];
-    let failed = replica.disk.borrow().failed;
+    let failed = replica.disk.lock().unwrap().failed;
     match result {
         Ok(()) => {
             assert!(!failed, "{} reported success over a failed write", replica.device);
-            let syncs = replica.disk.borrow().syncs;
+            let syncs = replica.disk.lock().unwrap().syncs;
             if *replica.model() != next {
                 replica.states.push((next, syncs));
             }
@@ -507,7 +506,7 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
     replica.db = None;
     replica.forget_superseded();
     let mut db = loop {
-        let mut disk = replica.disk.borrow_mut();
+        let mut disk = replica.disk.lock().unwrap();
         disk.crash(rng);
         // Sometimes the disk fails again while reopening.
         if rng.chance(25) {
@@ -516,11 +515,11 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
         drop(disk);
         match open(&replica.disk, &replica.device) {
             Ok(db) => break db,
-            Err(Error::Io(_)) if replica.disk.borrow().failed => continue,
+            Err(Error::Io(_)) if replica.disk.lock().unwrap().failed => continue,
             Err(error) => panic!("{} did not reopen after a crash: {error}", replica.device),
         }
     };
-    replica.disk.borrow_mut().fails_in = None;
+    replica.disk.lock().unwrap().fails_in = None;
 
     let candidates: Vec<&Model> = replica.states.iter().map(|(model, _)| model).chain(&in_flight).collect();
     let mut problems = Vec::new();
@@ -830,7 +829,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
     let replicas = DEVICES
         .into_iter()
         .map(|device| {
-            let disk = Rc::new(RefCell::new(Disk::default()));
+            let disk = Arc::new(Mutex::new(Disk::default()));
             let db = open(&disk, device).unwrap();
             Replica {
                 device: device.into(),
@@ -854,7 +853,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
         let r = world.rng.below(world.replicas.len());
         let other = (r + 1 + world.rng.below(world.replicas.len() - 1)) % world.replicas.len();
         if world.rng.chance(8) {
-            world.replicas[r].disk.borrow_mut().fails_in = Some(world.rng.below(8) as u64);
+            world.replicas[r].disk.lock().unwrap().fails_in = Some(world.rng.below(8) as u64);
         }
         let device = world.replicas[r].device.clone();
         let mut written = r;
@@ -887,7 +886,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
                 match replica.db.take().expect("open").close() {
                     // Closing syncs, so from here a crash must lose nothing.
                     Ok(()) => replica.states = vec![(replica.model().clone(), 0)],
-                    Err(Error::Io(_)) if replica.disk.borrow().failed => {}
+                    Err(Error::Io(_)) if replica.disk.lock().unwrap().failed => {}
                     Err(error) => panic!("{device} did not close: {error}"),
                 }
                 recover(&mut world, r, None);
@@ -895,7 +894,11 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
             }
         };
         if trace {
-            let sizes: Vec<usize> = world.replicas.iter().map(|replica| replica.disk.borrow().current.len()).collect();
+            let sizes: Vec<usize> = world
+                .replicas
+                .iter()
+                .map(|replica| replica.disk.lock().unwrap().current.len())
+                .collect();
             eprintln!("{step:3} {what}; disks hold {sizes:?} bytes");
         }
         check_world(&mut world, [written]);
@@ -904,7 +907,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
     // Quiet at the end. There are no more failures, every replica syncs with every other, and all
     // end up holding the same.
     for replica in &mut world.replicas {
-        replica.disk.borrow_mut().fails_in = None;
+        replica.disk.lock().unwrap().fails_in = None;
     }
     for _ in 0..2 {
         for r in 0..world.replicas.len() {
@@ -931,7 +934,11 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
     check_world(&mut world, 0..3);
     check_damage_is_noticed(&mut world);
 
-    world.replicas.iter().map(|replica| replica.disk.borrow().current.clone()).collect()
+    world
+        .replicas
+        .iter()
+        .map(|replica| replica.disk.lock().unwrap().current.clone())
+        .collect()
 }
 
 fn seeds() -> Vec<u64> {

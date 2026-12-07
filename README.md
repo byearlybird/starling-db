@@ -320,7 +320,8 @@ Each layer uses only the layers above it. Paths are within `packages/core`.
 | `src/query.rs`                       | Filters, ordering and counts (pure)                                                                                                                                                                          |
 | `src/db.rs`                          | Collections, writes, queries and merging (`Db`)                                                                                                                                                              |
 | `src/sync.rs`                        | The rules for syncing one copy with another by comparing the hashes of their trees' nodes, and the JSON they exchange                                                                                        |
-| `src/wasm.rs`, `src/wasm.d.ts`       | `Db` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                                 |
+| `src/api.rs`                         | `Db` as every language's binding exposes it: JSON in and out, errors with a code, and a handle that threads can share                                                                                        |
+| `src/wasm.rs`, `src/wasm.d.ts`       | `api` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                                |
 
 The file format is described at the top of `slots.rs` and `slot_format.rs`. A record's format is
 described at the top of `records.rs`.
