@@ -85,9 +85,20 @@ export type SyncHeaders =
   | (() => Record<string, string> | Promise<Record<string, string>>);
 
 /**
+ * What `httpExchange` sends each request with. The global `fetch` is one. So is any function that
+ * takes these arguments and gives a `Response`, such as the `fetch` of Tauri's HTTP plugin.
+ */
+export type SyncFetch = (
+  url: string,
+  init: { method: "POST"; headers: Record<string, string>; body: string },
+) => Promise<Response>;
+
+/**
  * Returns the `exchange` for `db.sync` that POSTs each request to `url` with `headers`.
  * Pass a function for `headers` when they can change, such as a token that is renewed. It is
  * called before each request.
+ * `send` sends each request. It is the global `fetch` unless you pass another, such as one that
+ * keeps its own cookies.
  *
  * @throws {SyncGoneError} When the server answers 410. Its code is "gone".
  * @throws {SyncHttpError} When the server answers with any other status that is not a success.
@@ -101,10 +112,11 @@ export type SyncHeaders =
 export function httpExchange(
   url: string | URL,
   headers: SyncHeaders = {},
+  send: SyncFetch = (url, init) => fetch(url, init),
 ): (request: SyncRequest) => Promise<SyncReply> {
   return async (request) => {
     const extra = typeof headers === "function" ? await headers() : headers;
-    const response = await fetch(url, {
+    const response = await send(String(url), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...extra },
       body: JSON.stringify(request),

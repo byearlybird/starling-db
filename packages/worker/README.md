@@ -117,6 +117,7 @@ are:
 | `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                             |
 | `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops. |
 | `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                        |
+| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                  |
 
 On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`. It
 answers at `url`, and it is the socket at `live`.
@@ -139,6 +140,28 @@ if (!device) {
   localStorage.setItem("device", device);
 }
 ```
+
+### Sending sync requests from the page
+
+The worker sends each sync request with its own `fetch`. To send them from the page instead, pass
+`fetch` to `createClient`. Use this for a `fetch` that works only on the page. For example, Tauri's
+HTTP plugin sends requests from the app, and keeps the server's cookies:
+
+```ts
+import { fetch } from "@tauri-apps/plugin-http";
+
+const client = createClient(databases, {
+  worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
+  device,
+  fetch, // each request goes from the worker to the page, and the answer back
+  open: {
+    tasks: () => ({ file: "tasks", sync: { url: "https://sync.example.com/sync", pollMs: 5000 } }),
+  },
+});
+```
+
+`fetch` sends to `sync.url` only. A `live` socket is still opened in the worker. Without one, set
+`sync.pollMs` so that other devices' changes arrive.
 
 A call rejects with the error its query or mutator threw in the worker. An error from the database
 keeps its `code`, such as `"exists"` or `"not-found"`. A sync that the server refused keeps its HTTP

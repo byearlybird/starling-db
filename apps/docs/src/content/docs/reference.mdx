@@ -105,14 +105,14 @@ In the main entry, these three work once a database has been opened.
 
 From `@starlingdb/core/http`:
 
-| Name                          | What it is                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `httpExchange(url, headers?)` | The `exchange` for `db.sync`. `headers` is an object, or a function that gives one before each request. |
-| `handleSync(request, db)`     | The server's half. Answers a `Request` with a `Response`.                                               |
-| `SyncHttpError`               | Thrown when the server does not answer with a success. Has the `status`, and the code `"http"`.         |
-| `SyncGoneError`               | A `SyncHttpError` with status 410 and the code `"gone"`: the server no longer has the database.         |
-| `CHANGED`                     | `"changed"`: what a server sends on a live socket when its copy changed.                                |
-| `GONE_CLOSE_CODE`             | `4410`: the code a server closes a live socket with when the database is gone.                          |
+| Name                                 | What it is                                                                                                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `httpExchange(url, headers?, send?)` | The `exchange` for `db.sync`. `headers` is an object, or a function that gives one before each request. `send` sends each request, and is `fetch` unless you pass another. |
+| `handleSync(request, db)`            | The server's half. Answers a `Request` with a `Response`.                                                                                                                  |
+| `SyncHttpError`                      | Thrown when the server does not answer with a success. Has the `status`, and the code `"http"`.                                                                            |
+| `SyncGoneError`                      | A `SyncHttpError` with status 410 and the code `"gone"`: the server no longer has the database.                                                                            |
+| `CHANGED`                            | `"changed"`: what a server sends on a live socket when its copy changed.                                                                                                   |
+| `GONE_CLOSE_CODE`                    | `4410`: the code a server closes a live socket with when the database is gone.                                                                                             |
 
 `handleSync` answers:
 

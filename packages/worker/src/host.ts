@@ -1,5 +1,6 @@
 import type { SealedDb, SharedDb } from "@starlingdb/core";
 import { GONE_CLOSE_CODE, httpExchange, SyncGoneError } from "@starlingdb/core/http";
+import type { SyncFetch } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
@@ -38,10 +39,31 @@ const RECONNECT_MS = 3000;
 export function host(port: Port, databases: Record<string, DatabaseDefinition>, storage: Storage) {
   const opened = new Map<number, Opened>();
   const post = (message: ToPage) => port.postMessage(message);
+  const fetching = new Map<
+    number,
+    { resolve(response: Response): void; reject(error: Error): void }
+  >();
+  let nextFetch = 0;
+  const fetchOnPage: SyncFetch = (url, init) =>
+    new Promise((resolve, reject) => {
+      const id = ++nextFetch;
+      fetching.set(id, { resolve, reject });
+      post({ type: "fetch", id, url, init });
+    });
 
   port.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
+    if (data.type === "fetched" || data.type === "fetch-failed") {
+      const call = fetching.get(data.id);
+      fetching.delete(data.id);
+      if (data.type === "fetch-failed") call?.reject(new TypeError(data.message));
+      // A status such as 204 can't have a body, even an empty one.
+      else
+        call?.resolve(new Response(data.body === "" ? null : data.body, { status: data.status }));
+      return;
+    }
     if (data.type === "open") {
-      opened.set(data.handle, new Opened(data, databases[data.database], storage, post));
+      const send = data.fetchOnPage ? fetchOnPage : undefined;
+      opened.set(data.handle, new Opened(data, databases[data.database], storage, post, send));
       return;
     }
     try {
@@ -81,6 +103,7 @@ class Opened {
   private readonly tabs: BroadcastChannel;
   private closed = false;
   private socket?: WebSocket;
+  private pollTimer?: ReturnType<typeof setTimeout>;
   private running?: Promise<void>;
   private again = false;
   private gone = false;
@@ -91,6 +114,7 @@ class Opened {
     private readonly kind: DatabaseDefinition | undefined,
     private readonly storage: Storage,
     private readonly post: (message: ToPage) => void,
+    private readonly send: SyncFetch | undefined,
   ) {
     const { file, secret, device } = options;
     this.db = (async () => {
@@ -107,7 +131,9 @@ class Opened {
     }
   }
 
-  async handle(message: Exclude<ToWorker, { type: "open" | "remove" }>): Promise<unknown> {
+  async handle(
+    message: Exclude<ToWorker, { type: "open" | "remove" | "fetched" | "fetch-failed" }>,
+  ): Promise<unknown> {
     if (message.type === "sync") return this.sync();
     if (message.type === "close") return this.close(message.destroy);
     const db = await this.db;
@@ -155,7 +181,10 @@ class Opened {
       this.again = true;
       return this.running;
     }
-    this.running = this.rounds().finally(() => (this.running = undefined));
+    this.running = this.rounds().finally(() => {
+      this.running = undefined;
+      this.pollLater();
+    });
     return this.running;
   }
 
@@ -165,7 +194,7 @@ class Opened {
       do {
         this.again = false;
         const { url, headers } = this.options.sync!;
-        const { changed } = await (await this.db).sync(httpExchange(url, headers));
+        const { changed } = await (await this.db).sync(httpExchange(url, headers, this.send));
         if (changed.length) this.changed(true);
       } while (this.again && !this.closed);
       this.status("synced");
@@ -197,15 +226,27 @@ class Opened {
     };
   }
 
+  /** Called when any sync ends, so polling only fills the gaps between syncs. */
+  private pollLater() {
+    const ms = this.options.sync?.pollMs;
+    if (ms === undefined || this.closed || this.gone) return;
+    clearTimeout(this.pollTimer);
+    this.pollTimer = setTimeout(() => {
+      if (!this.running) this.sync().catch(() => {});
+    }, ms);
+  }
+
   private stop() {
     if (this.gone) return;
     this.gone = true;
+    clearTimeout(this.pollTimer);
     this.socket?.close();
     this.status("gone");
   }
 
   private async close(destroy: boolean) {
     this.closed = true;
+    clearTimeout(this.pollTimer);
     this.socket?.close();
     this.tabs.close();
     await (await this.db.catch(() => undefined))?.close();

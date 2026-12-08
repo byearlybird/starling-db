@@ -65,6 +65,10 @@ export const { useDatabase, useQuery, useSuspenseQuery, useSyncStatus } = create
 - **`sync.live`** is a WebSocket. On it, the server says when another device changed the data. The
   client syncs when it connects and on each message. It reconnects if the connection drops.
 - **`sync.headers`** are sent with each request, such as `Authorization`.
+- **`sync.pollMs`** syncs again this many milliseconds after each sync, for a server without a
+  `live` socket.
+- **`fetch`**, an option of the client, sends each request from the page instead of the worker.
+  Use it for a `fetch` that works only on the page, such as Tauri's HTTP plugin.
 
 ## 5. Use a database in a component
 

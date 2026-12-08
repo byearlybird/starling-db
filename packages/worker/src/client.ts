@@ -1,3 +1,4 @@
+import type { SyncFetch } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
@@ -101,13 +102,16 @@ export type Client<
  * `device` names this browser's copy of the data in its writes. The app makes it once, such as with
  * `crypto.randomUUID()`, stores it, and passes the same name every time. It must not be empty or
  * hold whitespace.
+ * `fetch`, if given, sends every sync's requests from the page instead of from the worker. Pass one
+ * that only works on the page, such as the `fetch` of Tauri's HTTP plugin, which keeps its own
+ * cookies.
  */
 export function createClient<
   Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases>,
 >(
   databases: Databases,
-  options: { worker: () => Port; device: string; open: Open },
+  options: { worker: () => Port; device: string; open: Open; fetch?: SyncFetch },
 ): Client<Databases, Open> {
   const { device } = options;
   if (typeof device !== "string" || device === "") {
@@ -144,7 +148,22 @@ export function createClient<
     });
   }
 
+  async function fetchFor(send: SyncFetch, message: Extract<ToPage, { type: "fetch" }>) {
+    const { id, url, init } = message;
+    try {
+      const response = await send(url, init);
+      post({ type: "fetched", id, status: response.status, body: await response.text() });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      post({ type: "fetch-failed", id, message: reason });
+    }
+  }
+
   function receive(message: ToPage) {
+    if (message.type === "fetch") {
+      if (options.fetch) void fetchFor(options.fetch, message);
+      return;
+    }
     if (message.type === "result" || message.type === "error") {
       const call = waiting.get(message.id);
       waiting.delete(message.id);
@@ -222,6 +241,10 @@ export function createClient<
     open(database, ...arg) {
       const kind = databases[database];
       const openOptions = optionsFor(database, arg);
+      const pollMs = openOptions.sync?.pollMs;
+      if (pollMs !== undefined && !(pollMs > 0)) {
+        throw new TypeError(`sync.pollMs must be more than 0, not ${pollMs}`);
+      }
       const sharedAs = `${database}\n${openOptions.file}`;
       const open = shared.get(sharedAs);
       if (open) {
@@ -238,7 +261,14 @@ export function createClient<
       handles.set(handle, state);
       updateOverall();
       // Post `open` before any call, so every call reaches the worker after its database is opened.
-      post({ type: "open", handle, database, device, ...openOptions });
+      post({
+        type: "open",
+        handle,
+        database,
+        device,
+        fetchOnPage: !!options.fetch,
+        ...openOptions,
+      });
       let shutting: Promise<void> | undefined;
       const shut = (destroy: boolean) => {
         if (shared.get(sharedAs)?.db === db) shared.delete(sharedAs);

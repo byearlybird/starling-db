@@ -253,8 +253,9 @@ const reply = db.answerSync(request); // for each request a device's `db.sync` s
 - `handleSync(request, db)` answers a device's POST with a `Response`. It works in any runtime with
   `Request` and `Response`. It answers 400, with the reason, for a request that is not a sync
   request or that speaks a newer protocol.
-- `httpExchange(url, headers)` is the device's side, for `db.sync`. `headers` is an object, or a
-  function that gives one before each request, for a token that is renewed.
+- `httpExchange(url, headers, send)` is the device's side, for `db.sync`. `headers` is an object,
+  or a function that gives one before each request, for a token that is renewed. `send` sends each
+  request. It is `fetch` unless you pass another, such as one that keeps its own cookies.
 
 When the server does not answer with a success, `httpExchange` throws a `SyncHttpError` that holds
 the `status`, with the code `"http"`. A 410 status means the server no longer has the database, and

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vite-plus/test";
 import { openInMemory, type SealedDb, type SharedDb, type Tx } from "@starlingdb/core";
+import type { SyncFetch } from "@starlingdb/core/http";
 import { createClient } from "../src/client";
 import { defineDatabase } from "../src/database";
 import { host } from "../src/host";
@@ -46,7 +47,7 @@ const Tasks = defineDatabase<Schema>()({
 const databases = { tasks: Tasks };
 
 /** A page and a worker. Each file is created in memory the first time it's opened. */
-function setup() {
+function setup(fetch?: SyncFetch) {
   const files = new Map<string, Promise<SharedDb | SealedDb>>();
   /** What each file held when it was closed, as a file on disk would keep it. */
   const closed = new Map<string, Uint8Array>();
@@ -74,6 +75,7 @@ function setup() {
     worker: () => channel.port2 as any,
     device: "laptop",
     open: { tasks: (options: OpenOptions) => options },
+    fetch,
   });
   return { starling, files, closed, close: () => channel.port1.close() };
 }
@@ -276,6 +278,71 @@ test("a server that's down makes it offline; one that answers 410 makes it gone,
   expect(db.status).toBe("gone");
   expect(starling.status).toBe("synced"); // A database that's gone doesn't count against the rest.
   await db.sync(); // It also no longer tries to sync.
+});
+
+test("a fetch given to the client sends every request of a sync, from the page", async () => {
+  const server = await openInMemory({ device: "server" });
+  globalThis.fetch = (async () => {
+    throw new Error("the worker's own fetch was used");
+  }) as unknown as typeof fetch;
+  const sent: { url: string; headers: Record<string, string> }[] = [];
+  const { starling } = setup(async (url, init) => {
+    sent.push({ url, headers: init.headers });
+    return Response.json(await server.answerSync(JSON.parse(init.body)));
+  });
+  const db = starling.open("tasks", {
+    file: "page-fetch",
+    sync: { url: "https://sync.example/api/sync", headers: { "earlybird-app": "tasks" } },
+  });
+  await db.mutate.add("a", "Sent");
+  await db.sync();
+  expect(await server.get("tasks", "a")).toEqual({ title: "Sent", done: false });
+  expect(db.status).toBe("synced");
+  expect(sent[0]).toEqual({
+    url: "https://sync.example/api/sync",
+    headers: { "Content-Type": "application/json", "earlybird-app": "tasks" },
+  });
+});
+
+test("through the page's fetch, a refused sync keeps its status, and a failed one goes offline", async () => {
+  let answer: () => Promise<Response> = async () => new Response("sign in again", { status: 401 });
+  const { starling } = setup(() => answer());
+  const db = starling.open("tasks", { file: "page-fetch-errors", sync: { url: "/api/sync" } });
+  expect(await db.sync().catch((error) => error)).toMatchObject({
+    status: 401,
+    message: "sync failed: 401 sign in again",
+  });
+
+  answer = async () => {
+    throw new TypeError("Load failed");
+  };
+  expect(await db.sync().catch((error) => error)).toMatchObject({
+    code: "network",
+    message: "the sync request to /api/sync did not get an answer",
+  });
+  expect(db.status).toBe("offline");
+
+  answer = async () => new Response("closed", { status: 410 });
+  expect(await rejection(db.sync())).toBe("the server no longer has this database");
+  expect(db.status).toBe("gone");
+});
+
+test("with pollMs, a write on the server arrives without a write here or a socket", async () => {
+  const server = await openInMemory({ device: "server" });
+  const { starling } = setup(async (_url, init) =>
+    Response.json(await server.answerSync(JSON.parse(init.body))),
+  );
+  expect(() =>
+    starling.open("tasks", { file: "never-polls", sync: { url: "/api/sync", pollMs: 0 } }),
+  ).toThrow("sync.pollMs must be more than 0, not 0");
+
+  const db = starling.open("tasks", { file: "polled", sync: { url: "/api/sync", pollMs: 5 } });
+  await db.sync();
+  const arrived = new Promise<void>((resolve) => db.onChange(resolve));
+  await server.insert("tasks", "b", { title: "From another device", done: false });
+  await arrived;
+  expect(await db.query.all()).toEqual([{ id: "b", title: "From another device", done: false }]);
+  await db.close();
 });
 
 test("opening a file twice gives one handle, which closes when both have closed", async () => {

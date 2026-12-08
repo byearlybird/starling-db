@@ -99,6 +99,13 @@ write instead.
   has `"gone"`. A request that gets no answer fails with `"network"`, and an answer that is not JSON
   with `"invalid"`.
 - **`JsonLike` and `NotAsync`,** the types behind the two rules above.
+- **`createClient` takes a `fetch`.** The worker's sync requests are then
+  sent from the page, with that `fetch`. Use it for one that works only on the page, such as
+  Tauri's HTTP plugin.
+- **`sync.pollMs`** syncs again that many milliseconds after each sync, for a server that can't
+  have a `live` socket.
+- **`httpExchange` takes a function that sends each request,** as its third argument. It is
+  `fetch` unless you pass another.
 - **Error codes.** Every error from the database has a `code`, of the type `ErrorCode`. Check it
   instead of the message.
 - **`SyncHttpError`.** `httpExchange` throws it when the server does not answer with a success. Its
