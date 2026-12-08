@@ -166,11 +166,10 @@ export function recordText(fields: RecordField[]): string;
  */
 export type SyncRequest = {
   /**
-   * The version of the sync protocol that the asking copy speaks. It is 1 today. A request without
-   * it is version 1. A copy refuses a request of a later version than it knows, with the error code
-   * "version".
+   * The version of the sync protocol that the asking copy speaks. It is 1 today. A copy refuses a
+   * request of a later version than it knows, with the error code "version".
    */
-  v?: number;
+  v: number;
   /**
    * The asking copy's root. Only the first request holds it. If the answering copy's root differs,
    * its answer starts with the summary of its root.
@@ -307,9 +306,10 @@ export type SyncFile = {
 };
 
 /**
- * What kind of failure an error is. Every error that comes from the database itself has one, as
- * its `code`. A code never changes its meaning, but more codes may be added.
- * - "invalid": the call asked for something the database cannot do, such as a query it cannot read
+ * What kind of failure an error is. Every error that StarlingDB throws has one, as its `code`. A
+ * code never changes its meaning, but more codes may be added.
+ * - "invalid": the call asked for something the database cannot do, such as a query it cannot read,
+ *   or a value that JSON cannot hold
  * - "exists": `insert` was given an ID that a live record already has
  * - "not-found": `update` or `delete` was given an ID that no record has ever had
  * - "deleted": `insert` or `update` was given the ID of a deleted record, which stays retired
@@ -318,6 +318,11 @@ export type SyncFile = {
  * - "busy": the file is open elsewhere
  * - "unusable": a write failed earlier, so open the database again
  * - "io": the file could not be read or written
+ * - "closed": the database was closed, so open it again
+ * - "secret": the records are sealed with another `secret` than the one this database was opened with
+ * - "network": a sync request did not reach the server, or its answer did not come back
+ * - "http": the server answered a sync request with a status that is not a success
+ * - "gone": the server answered 410: it no longer has the database
  */
 export type ErrorCode =
   | "invalid"
@@ -328,7 +333,12 @@ export type ErrorCode =
   | "damaged"
   | "busy"
   | "unusable"
-  | "io";
+  | "io"
+  | "closed"
+  | "secret"
+  | "network"
+  | "http"
+  | "gone";
 
 /**
  * An error that a database throws. To tell errors apart, check its `code` and not its message.
@@ -342,8 +352,30 @@ export type ErrorCode =
  */
 export type DbError = Error & { code: ErrorCode };
 
-/** What a schema must be. It maps each collection's name to the type of its records. */
-export type Collections<Schema> = { [C in keyof Schema]: object };
+/**
+ * What a field of type `V` may hold: JSON. A `Date`, `Map`, `Set`, function or `bigint` is
+ * refused, at any depth, because JSON would store it as something else and the record would read
+ * back as another type. A field typed `unknown` or `any` is let through, and checked when written.
+ */
+export type JsonLike<V> = unknown extends V
+  ? V
+  : V extends Json | undefined
+    ? V
+    : V extends ((...args: never[]) => unknown) | bigint | symbol
+      ? never
+      : { [K in keyof V]: JsonLike<V[K]> };
+
+/**
+ * What a schema must be. It maps each collection's name to the type of its records, whose fields
+ * hold JSON. A record type that holds a `Date` fails here: store `date.toISOString()` instead.
+ */
+export type Collections<Schema> = { [C in keyof Schema]: JsonLike<Schema[C]> };
+
+/**
+ * What a `transaction` function may return: anything but a promise. A transaction ends when its
+ * function returns, so the function must not be async.
+ */
+export type NotAsync<R> = R extends PromiseLike<unknown> ? never : R;
 
 /** What both `Db` and a transaction's `tx` can do. On `Db`, each write is a commit of its own. */
 interface Operations<Schema> {
@@ -465,7 +497,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    *   if (todo && !todo.done) tx.update("todos", id, { done: true });
    * });
    */
-  transaction<R>(run: (tx: Tx<Schema>) => R): R;
+  transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): R;
   /**
    * Makes many writes in one commit. Either all of them happen or none do. Use it to load in bulk.
    *

@@ -210,9 +210,9 @@ test("a copy in a page answers, and its steps can be taken one at a time", async
 
 test("a request that is not one changes nothing", async () => {
   const { db } = server();
-  expect(() => db.answerSync({ nodes: "abc" })).toThrow("`nodes`");
+  expect(() => db.answerSync({ v: 1, nodes: "abc" })).toThrow("`nodes`");
   expect(() =>
-    db.answerSync({ changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
+    db.answerSync({ v: 1, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
   ).toThrow("not a record");
   expect(db.root()).toBeUndefined();
 });
@@ -242,6 +242,97 @@ test("an error says what kind it is in its code", async () => {
   await expect(phone.query("todos", { limit: 0 })).rejects.toMatchObject({ code: "invalid" });
 });
 
+test("every error StarlingDB throws has a code", async () => {
+  await expect(openInMemory({ device: "" })).rejects.toMatchObject({ code: "invalid" });
+  const phone = await openInMemory<Schema>({ device: "phone" });
+  await phone.close();
+  await expect(phone.get("todos", "a")).rejects.toMatchObject({ code: "closed" });
+  // `open` needs a dedicated worker's file storage, which Node has not.
+  const { open } = await import("@starlingdb/core");
+  await expect(open("app.starling", { device: "laptop" })).rejects.toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("dedicated worker"),
+  });
+  // A request that never reaches a server.
+  const unreachable = await openInMemory<Schema>({ device: "laptop" });
+  await expect(unreachable.sync(httpExchange("http://127.0.0.1:1/sync"))).rejects.toMatchObject({
+    code: "network",
+  });
+  // An error the app's own exchange throws reaches it as it is.
+  const mine = new Error("mine");
+  await expect(
+    unreachable.sync(async () => {
+      throw mine;
+    }),
+  ).rejects.toBe(mine);
+});
+
+test("a value that JSON cannot hold is refused, where it would read back as another", async () => {
+  // `unknown` fields let anything through the types, so the run-time check is what refuses these.
+  const db = await openInMemory<{ things: Record<string, unknown> }>({ device: "laptop" });
+  const refused = (values: object) => expect(db.insert("things", "a", values as never)).rejects;
+  await refused({ at: new Date(0) }).toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("at .at it holds a Date"),
+  });
+  await refused({ tags: new Set(["a"]) }).toMatchObject({ code: "invalid" });
+  await refused({ nested: { byId: new Map() } }).toMatchObject({
+    message: expect.stringContaining(".nested.byId"),
+  });
+  await refused({ count: NaN }).toMatchObject({ code: "invalid" });
+  await refused({ list: [1, undefined] }).toMatchObject({
+    message: expect.stringContaining("[1]"),
+  });
+  await refused({ run() {} }).toMatchObject({ code: "invalid" });
+  const loop: Record<string, unknown> = { title: "a" };
+  loop.self = { back: loop };
+  await refused(loop).toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("at .self.back it holds the object it is inside of"),
+  });
+  const deep: Record<string, unknown> = {};
+  let inner = deep;
+  for (let depth = 0; depth < 100_000; depth++) inner = inner.next = {};
+  await refused(deep).toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("too deeply"),
+  });
+  await expect(db.collections()).resolves.toEqual([]);
+  // What JSON holds is kept, and a field set to `undefined` is left out, as JSON leaves it out.
+  await db.insert("things", "b", {
+    n: 1.5,
+    list: [null, "a"],
+    nested: { ok: true },
+    skip: undefined,
+  });
+  expect(await db.get("things", "b")).toEqual({ list: [null, "a"], n: 1.5, nested: { ok: true } });
+  // One object in two places is no loop, and is held twice.
+  const shared = { ok: true };
+  await db.insert("things", "c", { first: shared, second: [shared] });
+  expect(await db.get("things", "c")).toEqual({ first: { ok: true }, second: [{ ok: true }] });
+});
+
+test("an async transaction is refused, and what it does afterwards fails quietly", async () => {
+  const db = await openInMemory<Schema>({ device: "laptop" });
+  const unhandled: unknown[] = [];
+  const note = (error: unknown) => unhandled.push(error);
+  process.on("unhandledRejection", note);
+  try {
+    await expect(
+      // @ts-expect-error The types refuse an async function.
+      db.transaction(async (tx) => {
+        null;
+        tx.insert("todos", "a", { title: "Too late", done: false });
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(unhandled).toEqual([]);
+    expect(await db.get("todos", "a")).toBeUndefined();
+  } finally {
+    process.off("unhandledRejection", note);
+  }
+});
+
 test("a delete fails for an ID that was never used, and does nothing for a deleted one", async () => {
   const { db } = server();
   expect(() => db.delete("todos", "typo")).toThrow(expect.objectContaining({ code: "not-found" }));
@@ -268,31 +359,26 @@ test("a request says which protocol it speaks, and a newer one is refused", asyn
   expect(db.answerSync({ v: 1 })).toEqual({ root: db.root() });
 });
 
-test("the device name goes in an options object, and a bare string is refused with the fix", async () => {
-  // @ts-expect-error The old form, which took the name alone.
-  await expect(openInMemory("laptop")).rejects.toThrow("openInMemory({ device })");
-  await expect(openInMemory({ device: "" })).rejects.toMatchObject({ code: "invalid" });
-});
-
 test("sync over HTTP: a bad request is answered 400, and a failure carries its status", async () => {
   const { db } = server();
   const post = (body: string) =>
     handleSync(new Request("https://example.test/sync", { method: "POST", body }), db);
   expect((await post("not json")).status).toBe(400);
-  const notOne = await post(JSON.stringify({ nodes: "abc" }));
+  const notOne = await post(JSON.stringify({ v: 1, nodes: "abc" }));
   expect([notOne.status, await notOne.text()]).toEqual([400, expect.stringContaining("`nodes`")]);
   const newer = await post(JSON.stringify({ v: 2 }));
   expect([newer.status, await newer.text()]).toEqual([400, expect.stringContaining("version 2")]);
   // A record that is not one is the request's fault too, and not damage in the server's file.
   const badRecord = await post(
-    JSON.stringify({ changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
+    JSON.stringify({ v: 1, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
   );
   expect([badRecord.status, await badRecord.text()]).toEqual([
     400,
     expect.stringContaining("todos/a"),
   ]);
   expect(db.root()).toBeUndefined();
-  expect((await post("{}")).status).toBe(200);
+  expect((await post("{}")).status).toBe(400);
+  expect((await post(JSON.stringify({ v: 1 }))).status).toBe(200);
   expect((await handleSync(new Request("https://example.test/sync"), db)).status).toBe(405);
 
   // The client's half, with `fetch` going straight to the server's half.
@@ -341,7 +427,7 @@ test("an answer that is not one is refused, not taken for a copy with no records
   // For example, the body of a server's error, passed on without checking its status.
   const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
   await expect(laptop.sync(exchange)).rejects.toThrow("`root`");
-  expect(server().db.answerSync({})).toEqual({ root: null });
+  expect(server().db.answerSync({ v: 1 })).toEqual({ root: null });
 });
 
 test("an answer that brings nothing asked for ends the sync, where it would have asked again without end", async () => {

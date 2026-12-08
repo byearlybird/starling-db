@@ -83,7 +83,7 @@ fn invalid<T>(message: &str) -> Result<T> {
 }
 
 fn closed() -> Error {
-    Error::Invalid("the database is closed".into())
+    Error::Closed("the database is closed".into())
 }
 
 fn lock(inner: &Mutex<Inner>) -> Result<MutexGuard<'_, Inner>> {

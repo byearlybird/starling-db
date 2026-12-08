@@ -32,7 +32,7 @@ use crate::{Error, Result};
 pub(crate) const ROUNDS: usize = 4;
 
 /// The version of the sync messages that this copy writes, and the latest that it reads. A request
-/// says its version in `v`. A request without one is version 1.
+/// says its version in `v`.
 pub const SYNC_VERSION: u64 = 1;
 
 /// The most bytes of JSON that any one request or answer of a sync takes. A record too large to
@@ -416,17 +416,14 @@ impl SyncRequest {
         if !json.is_object() {
             return invalid("a sync request must be an object");
         }
-        match &json["v"] {
-            Json::Null => {} // from a copy that predates versions, which is version 1
-            version => match version.as_u64() {
-                Some(1..=SYNC_VERSION) => {}
-                Some(version) if version > SYNC_VERSION => {
-                    return Err(Error::Version(format!(
-                        "this sync request is version {version}, and this copy reads up to version {SYNC_VERSION}: update the copy that answers"
-                    )));
-                }
-                _ => return invalid("a sync request's `v` must be a whole number, 1 or more"),
-            },
+        match json["v"].as_u64() {
+            Some(1..=SYNC_VERSION) => {}
+            Some(version) if version > SYNC_VERSION => {
+                return Err(Error::Version(format!(
+                    "this sync request is version {version}, and this copy reads up to version {SYNC_VERSION}: update the copy that answers"
+                )));
+            }
+            _ => return invalid("a sync request's `v` must be a whole number, 1 or more"),
         }
         Ok(SyncRequest {
             root: optional_hash(json, "root", OF)?,

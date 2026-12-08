@@ -8,6 +8,35 @@ write instead.
 
 ### Changed
 
+- **A record's values must be JSON.** A `Date`, `Map`, `Set`, `RegExp`, typed array, function,
+  `NaN` or `Infinity` in a write fails with `"invalid"`, and the error says where it is. Before,
+  `JSON.stringify` turned it into something else without saying so: a `Date` into a string, a
+  `Map` into `{}`, `NaN` into `null`. A schema whose records hold such a type no longer compiles.
+
+  ```ts
+  // Before
+  type Event = { at: Date };
+  await db.insert("events", id, { at: new Date() });
+  // Now
+  type Event = { at: string };
+  await db.insert("events", id, { at: new Date().toISOString() });
+  ```
+
+- **`transaction` refuses an async function in its types.** It was refused at run time already.
+- **Every error that StarlingDB throws has a `code`.** Calls after `close` fail with the new code
+  `"closed"`. A bad option or secret fails with `"invalid"`. `open` outside a dedicated worker fails
+  with `"invalid"`, and says why.
+- **Rust: `Error` has a new variant, `Closed`,** for a call after `close`. Such a call was
+  `Error::Invalid`.
+- **`diskFile` fails with codes:** `"not-found"` for a missing file with `create: false`, which was
+  `"ENOENT"`, and `"busy"` for a file another process has open. The system's error is the `cause`.
+- **A sealed database's sync reads the server's key check first,** in its first request, which
+  sends no records. A device with another secret fails with the new code `"secret"` and sends nothing. Before,
+  it sent records that no other device could read, and every other device's sync then failed. A
+  mirror opened with another secret than it was sealed with also fails with `"secret"`. The mirror
+  and the server's copy now hold a record `key/check`.
+- **A sync request must say its version in `v`.** One without it fails with `"invalid"`, and
+  `handleSync` answers it 400. Requests that `sync` and `askSync` make already hold it.
 - **`open` and `openInMemory` take the device name in an options object.** The name is required.
   Your app makes it once for each device, stores it, and passes it on every open.
 
@@ -21,8 +50,7 @@ write instead.
   ```
 
 - **`createClient` and `createClientInMemory` need a `device`.** `createClient` no longer makes a
-  name and keeps it in `localStorage`. To keep the name a browser already has, read the key
-  `starlingdb-device`.
+  name and keeps it in `localStorage`.
 - **`delete` fails for an ID that no record has ever had,** with the code `"not-found"`. Before, it
   retired the ID. Deleting a record that is already deleted still does nothing.
 - **Errors have finer codes.** `insert` on an ID in use fails with `"exists"`. `update` and `delete`
@@ -67,6 +95,10 @@ write instead.
 
 ### Added
 
+- **Error codes for sync over HTTP.** `SyncHttpError` has the code `"http"`, and `SyncGoneError`
+  has `"gone"`. A request that gets no answer fails with `"network"`, and an answer that is not JSON
+  with `"invalid"`.
+- **`JsonLike` and `NotAsync`,** the types behind the two rules above.
 - **Error codes.** Every error from the database has a `code`, of the type `ErrorCode`. Check it
   instead of the message.
 - **`SyncHttpError`.** `httpExchange` throws it when the server does not answer with a success. Its

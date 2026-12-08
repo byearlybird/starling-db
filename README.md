@@ -137,11 +137,13 @@ cargo install wasm-pack --locked
 wasm-pack test --headless --chrome packages/core --test web
 ```
 
-`packages/ts/tests/tabs.html` tests how tabs share one file, using several workers. To run it:
+`packages/ts/tests/tabs.html` tests how tabs share one file, using several workers. CI runs it in
+headless Chromium. To run it yourself, build the package, then run
+`pnpm --filter @starlingdb/core test:browser`. The first time, run `npx playwright install chromium`
+in `packages/ts`.
 
-1. Build the package.
-2. Run `python3 -m http.server 8765` in the repository's root.
-3. Open `http://localhost:8765/packages/ts/tests/tabs.html`. Its last line should read "passed".
+To watch it in a browser instead, run `python3 -m http.server 8765` in the repository's root, and
+open `http://localhost:8765/packages/ts/tests/tabs.html`. Its last line should read "passed".
 
 ## Syncing through a server
 
@@ -255,8 +257,9 @@ const reply = db.answerSync(request); // for each request a device's `db.sync` s
   function that gives one before each request, for a token that is renewed.
 
 When the server does not answer with a success, `httpExchange` throws a `SyncHttpError` that holds
-the `status`. A 410 status means the server no longer has the database, and throws a
-`SyncGoneError`. A server with a live WebSocket sends
+the `status`, with the code `"http"`. A 410 status means the server no longer has the database, and
+throws a `SyncGoneError`, with the code `"gone"`. A request that gets no answer fails with the code
+`"network"`. A server with a live WebSocket sends
 `CHANGED` on it, and closes it with `GONE_CLOSE_CODE`.
 
 ### Files and tests
@@ -308,6 +311,11 @@ The server can still see:
 
 So give devices random IDs as names. Opening the pair compares every record in the two databases,
 which reads both files whole. Your app must share the secret between devices itself.
+
+Each mirror also holds a key check, `key/check`: a keyed hash of a fixed text, the same on every
+device with the same secret. Before a sync sends anything, it reads the server's key check with its
+root. A device with another secret fails with the code `"secret"` and sends nothing, so one
+mistyped secret cannot leave the user's other devices unable to read the server's copy.
 `packages/ts/src/sealed.ts` has the details, and `packages/ts/tests/sealed.test.ts` has the tests.
 
 ## Where things live

@@ -117,8 +117,8 @@ function open(path: string): Db {
   try {
     return openFile(path, READER, false);
   } catch (problem) {
-    const code = (problem as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "EISDIR")
+    const code = (problem as { code?: string }).code;
+    if (code === "not-found" || code === "invalid")
       throw new Error(`there is no database file at ${path}`);
     throw problem;
   }

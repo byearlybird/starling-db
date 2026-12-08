@@ -66,7 +66,7 @@ fn every_error_has_a_code() {
     assert_eq!(code(db.answer_sync(&json!({ "v": 2 }))), "version");
     assert_eq!(code(db.answer_sync(&json!({ "v": "1" }))), "invalid");
     db.answer_sync(&json!({ "v": 1 })).unwrap();
-    db.answer_sync(&json!({})).unwrap(); // a copy that predates versions
+    assert_eq!(code(db.answer_sync(&json!({}))), "invalid");
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
     assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
@@ -238,9 +238,9 @@ fn a_closed_database_refuses_every_call() {
     let other = db.clone();
     db.close().unwrap();
     db.close().unwrap(); // closing twice does nothing
-    assert_eq!(code(other.get("todos", "t1")), "invalid");
-    assert_eq!(code(other.root()), "invalid");
-    assert_eq!(code(other.transaction(|_| Ok::<_, Error>(()))), "invalid");
+    assert_eq!(code(other.get("todos", "t1")), "closed");
+    assert_eq!(code(other.root()), "closed");
+    assert_eq!(code(other.transaction(|_| Ok::<_, Error>(()))), "closed");
 }
 
 #[test]

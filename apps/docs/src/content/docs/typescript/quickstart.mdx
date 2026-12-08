@@ -15,6 +15,17 @@ records, and merge two copies of the data.
 
 You need a web app built with a bundler that supports web workers, such as Vite.
 
+The worker on this page uses `await` at the top of its file. Vite builds workers in a format that
+can't do that, so its production build fails. Tell Vite to build workers as ES modules:
+
+```ts title="vite.config.ts"
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  worker: { format: "es" },
+});
+```
+
 StarlingDB is in alpha. Its file format and its API can still change.
 
 ## 1. Install the package

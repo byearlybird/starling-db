@@ -30,6 +30,7 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { dbError } from "./error";
 import type { SyncFile } from "./starlingdb.js";
 
 type Lock = {
@@ -115,7 +116,8 @@ function lock(path: string, lockPath: string): string {
       // Nothing has the file.
     }
     if (held && isHeld(held)) {
-      throw new Error(
+      throw dbError(
+        "busy",
         `${path} is open in process ${held.pid}: only one Db can have a file open. If no process has it, delete ${lockPath}`,
       );
     }
@@ -135,7 +137,7 @@ function lock(path: string, lockPath: string): string {
       rmSync(breakPath, { force: true }); // Left by a process that stopped while it held the break file.
     }
   }
-  throw new Error(`${path} is being opened by another process`);
+  throw dbError("busy", `${path} is being opened by another process`);
 }
 
 /** Makes a new file's name in its directory survive a crash, on systems that allow it. */
@@ -154,10 +156,25 @@ function syncDirectory(path: string) {
 
 /**
  * Opens the file at `path`, and creates it empty if it is not there. Its directory must exist.
- * With `create: false`, it throws an error with the code `ENOENT` instead of creating the file.
  * The file belongs to this process alone until it is closed. `Db.close` closes it.
+ *
+ * @throws {DbError} "not-found" if the file is missing and `create` is `false`, or if its
+ * directory is missing. "invalid" if `path` is a directory. "busy" if another `Db` has the file
+ * open. "io" if the system refuses it, such as for want of permission. The system's own error is
+ * the `cause`.
  */
 export function diskFile(path: string, { create = true }: { create?: boolean } = {}): SyncFile {
+  try {
+    return openDiskFile(path, create);
+  } catch (error) {
+    if (!(error as NodeJS.ErrnoException).syscall) throw error;
+    const errno = (error as NodeJS.ErrnoException).code;
+    const code = errno === "ENOENT" ? "not-found" : errno === "EISDIR" ? "invalid" : "io";
+    throw dbError(code, `${path} could not be opened: ${(error as Error).message}`, error);
+  }
+}
+
+function openDiskFile(path: string, create: boolean): SyncFile {
   // Use one name for the file, however it was reached, so that every open of it meets the same lock.
   const full = existsSync(path)
     ? realpathSync(path)

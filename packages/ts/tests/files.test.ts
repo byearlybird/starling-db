@@ -132,7 +132,7 @@ test("a file that cannot be opened leaves no lock", () => {
 test("with create: false, a missing file is refused and not made", () => {
   const path = newPath();
   expect(() => diskFile(path, { create: false })).toThrow(
-    expect.objectContaining({ code: "ENOENT" }),
+    expect.objectContaining({ code: "not-found" }),
   );
   expect(readdirSync(dirname(path))).toEqual([]);
   new Db<Schema>(diskFile(path), "server").close();

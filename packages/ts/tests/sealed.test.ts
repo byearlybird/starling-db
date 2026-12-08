@@ -60,7 +60,8 @@ test("two devices sync through a server that cannot read their records", async (
   for (const secretText of ["oat milk", "grandma", "todos", "title"]) {
     expect(serverHolds(server, secretText)).toBe(false);
   }
-  expect(server.collections()).toEqual(["sealed"]);
+  // "key" holds the key check: a keyed hash that tells nothing about the secret.
+  expect(server.collections()).toEqual(["key", "sealed"]);
 });
 
 test("two devices that change different fields of one record while apart keep both changes", async () => {
@@ -102,8 +103,57 @@ test("a device with another secret cannot read what the server holds", async () 
   const stranger = await device("stranger", generateSecret());
   await laptop.insert("todos", "a", { title: "Private", done: false });
   await laptop.sync(exchange);
-  await expect(stranger.sync(exchange)).rejects.toThrow();
+  await expect(stranger.sync(exchange)).rejects.toMatchObject({ code: "secret" });
   expect(await stranger.get("todos", "a")).toBeUndefined();
+});
+
+test("a device with another secret sends nothing, so the user's devices go on syncing", async () => {
+  const secret = generateSecret();
+  const { db: server, exchange } = relay();
+  const laptop = await device("laptop", secret);
+  const phone = await device("phone", secret);
+  await laptop.insert("todos", "a", { title: "Private", done: false });
+  await laptop.sync(exchange);
+  await phone.sync(exchange);
+
+  // Set up with another secret, such as from a mistyped passphrase.
+  const typo = await device("typo", generateSecret());
+  await typo.insert("todos", "b", { title: "From the typo", done: false });
+  const before = server.root();
+  await expect(typo.sync(exchange)).rejects.toMatchObject({ code: "secret" });
+  expect(server.root()).toBe(before);
+
+  await laptop.insert("todos", "c", { title: "After the typo", done: false });
+  await laptop.sync(exchange);
+  expect(await phone.sync(exchange)).toEqual({
+    changed: [{ collection: "todos", id: "c" }],
+    same: true,
+  });
+  expect(await phone.get("todos", "c")).toEqual({ title: "After the typo", done: false });
+});
+
+test("a sync with nothing to do is one request, as without a secret", async () => {
+  const secret = generateSecret();
+  const { db: server } = relay();
+  const requests: SyncRequest[] = [];
+  const exchange = async (request: SyncRequest): Promise<SyncReply> => {
+    requests.push(request);
+    return structuredClone(server.answerSync(structuredClone(request)));
+  };
+  const laptop = await device("laptop", secret);
+  await laptop.insert("todos", "a", { title: "Private", done: false });
+  await laptop.sync(exchange);
+  requests.length = 0;
+  expect(await laptop.sync(exchange)).toEqual({ changed: [], same: true });
+  expect(requests).toHaveLength(1);
+});
+
+test("a mirror sealed with one secret is refused with another", async () => {
+  const app = await openInMemory<Schema>({ device: "laptop" });
+  const mirror = await openInMemory({ device: "laptop" });
+  const first = await sealed(app, mirror, generateSecret());
+  await first.insert("todos", "a", { title: "Private", done: false });
+  await expect(sealed(app, mirror, generateSecret())).rejects.toMatchObject({ code: "secret" });
 });
 
 test("a write that committed but was not sealed is sealed when the pair is opened again", async () => {
@@ -156,9 +206,9 @@ test("a later version the mirror synced is opened over the app's older one when 
 });
 
 test("a secret that is not 32 bytes is refused", async () => {
-  await expect(openInMemory({ device: "laptop", secret: new Uint8Array(16) })).rejects.toThrow(
-    "32 bytes",
-  );
+  await expect(
+    openInMemory({ device: "laptop", secret: new Uint8Array(16) }),
+  ).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("32 bytes") });
 });
 
 test("a sealed database leaves out the sync steps that would skip the sealing", async () => {

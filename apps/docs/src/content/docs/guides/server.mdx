@@ -3,7 +3,7 @@ title: Sync through a server
 description: Keep a copy of each user's database on a server, on Cloudflare or under Node or Bun, and sync every device with it.
 ---
 
-import { Code } from "@astrojs/starlight/components";
+import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
 import { region } from "../../../snippet";
 import source from "../../../../snippets/server.ts?raw";
 
@@ -27,10 +27,15 @@ a token that you renew. It is called before each request.
 
 <Code code={region(source, "device")} lang="ts" />
 
-When the server does not answer with a success, the sync rejects with a `SyncHttpError`. Its
-`status` is the HTTP status, so you can tell a sign-in that ran out from a server that is down. A
-410 rejects with a `SyncGoneError`, which is also a `SyncHttpError`. It means the server no longer
-has the database, so syncing again will not help.
+When a sync fails, its error's `code` says why:
+
+- **`"network"`:** the request did not reach the server, or its answer did not come back. The
+  device may be offline. Sync again later.
+- **`"http"`:** the server answered with an error status. The error is a `SyncHttpError`, and its
+  `status` is the HTTP status. So you can tell a sign-in that ran out (401) from a server that is
+  down (503).
+- **`"gone"`:** the server answered 410. It no longer has the database, so syncing again will not
+  help. The error is a `SyncGoneError`, which is also a `SyncHttpError`.
 
 <Code code={region(source, "errors")} lang="ts" />
 
@@ -77,6 +82,24 @@ To delete a user's data for good, call the object's `destroy()`. It then answers
 device's request with a `Response`. It works in any runtime that has `Request` and `Response`.
 
 <Code code={region(source, "server")} lang="ts" />
+
+Then serve `handle`. Bun's server gives it a `Request` directly. Node's own server does not, so the
+Node code turns Node's request into a `Request`, and the `Response` back. A framework that takes
+`Request`s, such as Hono, works the same way as Bun.
+
+<Tabs syncKey="server-runtime">
+  <TabItem label="Node">
+    <Code code={region(source, "node")} lang="ts" />
+  </TabItem>
+  <TabItem label="Bun">
+    <Code code={region(source, "bun")} lang="ts" />
+  </TabItem>
+</Tabs>
+
+Close every copy when the server stops. A copy's last commit is safe from a power failure only
+after the next commit, or after `close`. See [When a write is safe](/files/#when-a-write-is-safe).
+
+<Code code={region(source, "shutdown")} lang="ts" />
 
 `handleSync` answers 400, with the reason as text, when the request is not a sync request or
 speaks a newer protocol than the server knows. It answers 410 when you pass it no database.

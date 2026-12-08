@@ -659,30 +659,31 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(db("empty").ask_sync().unwrap().request().to_json(), json!({ "v": 1, "after": "" }));
 
     // A request from a newer protocol is refused, and the error says which side to update.
-    // A request with no version is from a copy that predates versions, and is version 1.
+    // A request must say its version.
     let newer = SyncRequest::from_json(&json!({ "v": 2, "root": laptop_root })).unwrap_err();
     assert!(matches!(newer, Error::Version(_)), "{newer}");
     assert_eq!(newer.code(), "version");
-    assert_eq!(
-        SyncRequest::from_json(&json!({ "root": laptop_root })).unwrap(),
-        SyncRequest::from_json(&json!({ "v": 1, "root": laptop_root })).unwrap()
-    );
+    let unversioned = SyncRequest::from_json(&json!({ "root": laptop_root })).unwrap_err();
+    assert_eq!(unversioned.code(), "invalid");
     let nothing = db("empty").answer_sync(&SyncRequest::default()).unwrap();
     assert_eq!(nothing.to_json(), json!({ "root": null }));
     assert_eq!(SyncReply::from_json(&nothing.to_json()).unwrap(), nothing);
     // A request may ask for nothing.
-    assert_eq!(SyncRequest::from_json(&json!({})).unwrap(), SyncRequest::default());
+    assert_eq!(SyncRequest::from_json(&json!({ "v": 1 })).unwrap(), SyncRequest::default());
 
     for (bad, problem) in [
         (json!([]), "an object"),
-        (json!({ "nodes": ["abc"] }), "`nodes`"),
-        (json!({ "nodes": "abc" }), "`nodes`"),
-        (json!({ "nodes": "ABCDEF0123456789ABCDEF0123456789" }), "`nodes`"),
-        (json!({ "root": "abc" }), "`root`"),
-        (json!({ "keys": "todos/a" }), "`keys`"),
-        (json!({ "changes": 7 }), "`changes`"),
-        (json!({ "after": 7 }), "`after`"),
-        (json!({ "changes": [{ "collection": "todos", "id": "a" }] }), "string `record`"),
+        (json!({ "v": 1, "nodes": ["abc"] }), "`nodes`"),
+        (json!({ "v": 1, "nodes": "abc" }), "`nodes`"),
+        (json!({ "v": 1, "nodes": "ABCDEF0123456789ABCDEF0123456789" }), "`nodes`"),
+        (json!({ "v": 1, "root": "abc" }), "`root`"),
+        (json!({ "v": 1, "keys": "todos/a" }), "`keys`"),
+        (json!({ "v": 1, "changes": 7 }), "`changes`"),
+        (json!({ "v": 1, "after": 7 }), "`after`"),
+        (
+            json!({ "v": 1, "changes": [{ "collection": "todos", "id": "a" }] }),
+            "string `record`",
+        ),
     ] {
         let refused = SyncRequest::from_json(&bad).unwrap_err().to_string();
         assert!(refused.contains(problem), "{bad}: {refused}");
@@ -703,7 +704,7 @@ fn requests_and_replies_travel_as_json() {
     assert!(Change::from_json(&json!("a")).is_err());
     // A record is carried unread. It is refused when it is merged in, if it is not in its one
     // spelling.
-    let misspelt = json!({ "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
+    let misspelt = json!({ "v": 1, "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
     let refused = server.answer_sync(&SyncRequest::from_json(&misspelt).unwrap()).unwrap_err();
     assert!(refused.to_string().contains("canonical"), "{refused}");
     // A budget too small to hold a record is refused, and so is a key that names no record.

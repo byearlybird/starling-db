@@ -24,7 +24,15 @@
 // commit without being sealed, for example when a tab closes between the two steps. Such a write
 // is sealed the next time the pair is opened, when `sealed` compares every record of the two.
 //
+// Every device of a user must use the same secret. A device with another secret could not open the
+// records on the server, and the records it sealed could not be opened by any other device. So the
+// mirror also holds a key check, `key/check`: a keyed hash of a fixed text, which is the same on
+// every device with the same secret, and which tells nothing about the secret. Before a sync sends
+// anything, it reads the server's key check. If the server holds another one, the sync stops with
+// the code "secret", and the server is left as it was.
+//
 // An app reaches this through the `secret` option of `open` and `openInMemory`.
+import { dbError } from "./error";
 import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index";
 import { recordFields, recordText } from "./starlingdb.js";
 import type { Change, Changed, Collections, RecordField, Tx, Untyped } from "./starlingdb.js";
@@ -34,6 +42,10 @@ const DELETED = "deleted";
 /** The mirror record's field that seals its collection and ID, at a fixed stamp. */
 const NAME = "record";
 const NAME_STAMP = "0.sealed";
+/** Where the mirror keeps its key check. The collection is not `sealed`, so nothing unseals it. */
+const CHECK_COLLECTION = "key";
+const CHECK_ID = "check";
+const CHECK_KEY = `${CHECK_COLLECTION}/${CHECK_ID}`;
 
 /**
  * What `open` and `openInMemory` give when they are passed a `secret`. It is `SharedDb`, with `sync`
@@ -72,13 +84,23 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
   mirror: SharedDb,
   secret: Uint8Array,
 ): Promise<SealedDb<Schema>> {
-  if (secret.length !== 32) throw new Error("a secret is 32 bytes: see generateSecret");
+  if (secret.length !== 32) throw dbError("invalid", "a secret is 32 bytes: see generateSecret");
   const keys = await deriveKeys(secret);
-  /** Maps each mirror ID this device has worked out to the record it stands for. Needed because a deletion names no record. */
-  const names = new Map<string, { collection: string; id: string }>();
-
   const hashed = async (name: string) =>
     base64url(new Uint8Array(await crypto.subtle.sign("HMAC", keys.names, utf8(name)), 0, 16));
+  const check: Change = {
+    collection: CHECK_COLLECTION,
+    id: CHECK_ID,
+    record: recordText([
+      {
+        name: "mac",
+        stamp: NAME_STAMP,
+        json: JSON.stringify(await hashed("starlingdb key check")),
+      },
+    ]),
+  };
+  /** Maps each mirror ID this device has worked out to the record it stands for. Needed because a deletion names no record. */
+  const names = new Map<string, { collection: string; id: string }>();
 
   async function mirrorId(collection: string, id: string): Promise<string> {
     const hid = await hashed(`${collection}/${id}`);
@@ -111,15 +133,24 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
 
   async function openField(hid: string, { name, stamp, json }: RecordField): Promise<string> {
     const sealedBytes = unbase64(JSON.parse(json));
-    const opened = await crypto.subtle.decrypt(
-      {
-        name: "AES-GCM",
-        iv: sealedBytes.subarray(0, 12),
-        additionalData: utf8(`${hid}\n${name}\n${stamp}`),
-      },
-      keys.records,
-      sealedBytes.subarray(12),
-    );
+    let opened: ArrayBuffer;
+    try {
+      opened = await crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: sealedBytes.subarray(0, 12),
+          additionalData: utf8(`${hid}\n${name}\n${stamp}`),
+        },
+        keys.records,
+        sealedBytes.subarray(12),
+      );
+    } catch (error) {
+      throw dbError(
+        "secret",
+        `mirror record ${hid} is sealed with another secret than this database's, or was changed`,
+        error,
+      );
+    }
     return new TextDecoder().decode(opened);
   }
 
@@ -145,12 +176,14 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
       return name && { ...name, record: DELETED };
     }
     const nameField = sealedFields.find((field) => field.name === NAME);
-    if (!nameField) throw new Error(`mirror record ${hid} does not say which record it seals`);
+    if (!nameField) {
+      throw dbError("damaged", `mirror record ${hid} does not say which record it seals`);
+    }
     const name = await openField(hid, nameField);
     // Neither a collection nor an ID holds a slash.
     const [collection, id] = [name.slice(0, name.indexOf("/")), name.slice(name.indexOf("/") + 1)];
     if ((await mirrorId(collection, id)) !== hid)
-      throw new Error(`mirror record ${hid} does not match what it seals`);
+      throw dbError("damaged", `mirror record ${hid} does not match what it seals`);
     const fields: RecordField[] = [];
     for (const field of sealedFields) {
       if (field === nameField) continue;
@@ -160,7 +193,7 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
         text.slice(text.indexOf(" ") + 1),
       ];
       if ((await hashed(`${collection}/${id}/${fieldName}`)) !== field.name) {
-        throw new Error(`mirror record ${hid} does not match what it seals`);
+        throw dbError("damaged", `mirror record ${hid} does not match what it seals`);
       }
       fields.push({ name: fieldName, stamp: field.stamp, json });
     }
@@ -195,6 +228,13 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     }
     return opened.length ? app.merge(opened) : [];
   }
+
+  // A mirror holds the key check of the secret it was first opened with.
+  const held = await mirror.change(CHECK_COLLECTION, CHECK_ID);
+  if (held && held.record !== check.record) {
+    throw dbError("secret", "this database was sealed with another secret: open it with that one");
+  }
+  if (!held) await mirror.merge([check]);
 
   // Brings the two databases into agreement. Where a record's stamps differ, each database gives
   // its version to the other, and both merges keep the later fields. This way the rule for which
@@ -262,7 +302,25 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
       return changed;
     },
     sync: async (exchange) => {
-      const { changed, same } = await mirror.sync(exchange);
+      // The first request of a sync sends no records, so it also asks for the server's key check.
+      // If that was sealed with another secret, the sync stops before this device sends anything.
+      let first = true;
+      const checked = async (request: SyncRequest) => {
+        if (!first) return exchange(request);
+        first = false;
+        const reply = await exchange({ ...request, keys: [...(request.keys ?? []), CHECK_KEY] });
+        const theirs = reply.changes?.find(
+          (change) => change.collection === CHECK_COLLECTION && change.id === CHECK_ID,
+        );
+        if (theirs && theirs.record !== check.record) {
+          throw dbError(
+            "secret",
+            "the server's records are sealed with another secret than this database's, so this device sent nothing: open it with the user's secret",
+          );
+        }
+        return reply;
+      };
+      const { changed, same } = await mirror.sync(checked);
       const mirrored: Change[] = [];
       for (const { collection, id } of changed) {
         const change = collection === SEALED ? await mirror.change(SEALED, id) : undefined;

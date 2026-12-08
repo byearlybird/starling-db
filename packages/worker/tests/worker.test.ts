@@ -212,7 +212,7 @@ test("a database opened with a secret syncs sealed, so the server cannot read it
   });
   await db.mutate.add("a", "Hidden");
   await db.sync();
-  expect(await server.collections()).toEqual(["sealed"]);
+  expect(await server.collections()).toEqual(["key", "sealed"]); // "key" holds the key check
   expect(JSON.stringify(await server.changes())).not.toContain("Hidden");
   expect(await db.query.all()).toEqual([{ id: "a", title: "Hidden", done: false }]);
 });
@@ -266,7 +266,7 @@ test("a server that's down makes it offline; one that answers 410 makes it gone,
     throw new TypeError("Failed to fetch");
   }) as unknown as typeof fetch;
   const db = starling.open("tasks", { file: "down", sync: { url: "/api/sync" } });
-  expect(await rejection(db.sync())).toBe("Failed to fetch");
+  expect(await rejection(db.sync())).toBe("the sync request to /api/sync did not get an answer");
   expect(db.status).toBe("offline");
   expect(starling.status).toBe("offline");
 

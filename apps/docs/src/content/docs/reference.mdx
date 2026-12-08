@@ -49,13 +49,13 @@ transaction's `tx` has the calls in the first two tables.
 
 ### Write
 
-| Call                             | What it does                                                                                                                   | Fails with                 |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| `insert(collection, id, values)` | Creates a record.                                                                                                              | `"exists"`, `"deleted"`    |
-| `update(collection, id, values)` | Sets the fields you give. Keeps the others.                                                                                    | `"not-found"`, `"deleted"` |
-| `delete(collection, id)`         | Deletes a record and retires its ID. Does nothing if it is already deleted.                                                    | `"not-found"`              |
-| `write(writes)`                  | Makes many writes in one commit: all of them or none.                                                                          | As the three above         |
-| `transaction((tx) => ...)`       | Runs your function, and commits what it wrote as one commit. The function must not be async. If it throws, nothing is written. | What the function throws   |
+| Call                             | What it does                                                                                                                   | Fails with                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `insert(collection, id, values)` | Creates a record. The values must be JSON.                                                                                     | `"exists"`, `"deleted"`, `"invalid"`                    |
+| `update(collection, id, values)` | Sets the fields you give. Keeps the others.                                                                                    | `"not-found"`, `"deleted"`                              |
+| `delete(collection, id)`         | Deletes a record and retires its ID. Does nothing if it is already deleted.                                                    | `"not-found"`                                           |
+| `write(writes)`                  | Makes many writes in one commit: all of them or none.                                                                          | As the three above                                      |
+| `transaction((tx) => ...)`       | Runs your function, and commits what it wrote as one commit. The function must not be async. If it throws, nothing is written. | What the function throws, or `"invalid"` if it is async |
 
 ### Read
 
@@ -109,8 +109,8 @@ From `@starlingdb/core/http`:
 | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `httpExchange(url, headers?)` | The `exchange` for `db.sync`. `headers` is an object, or a function that gives one before each request. |
 | `handleSync(request, db)`     | The server's half. Answers a `Request` with a `Response`.                                               |
-| `SyncHttpError`               | Thrown when the server does not answer with a success. Has the `status`.                                |
-| `SyncGoneError`               | A `SyncHttpError` with status 410: the server no longer has the database.                               |
+| `SyncHttpError`               | Thrown when the server does not answer with a success. Has the `status`, and the code `"http"`.         |
+| `SyncGoneError`               | A `SyncHttpError` with status 410 and the code `"gone"`: the server no longer has the database.         |
 | `CHANGED`                     | `"changed"`: what a server sends on a live socket when its copy changed.                                |
 | `GONE_CLOSE_CODE`             | `4410`: the code a server closes a live socket with when the database is gone.                          |
 
@@ -125,11 +125,16 @@ From `@starlingdb/core/http`:
 
 ## Error codes
 
-Every error from the database has a `code`. The type is `DbError`.
-[Handle an error](/typescript/records/#handle-an-error) lists what each code means.
+Every error that StarlingDB throws has a `code`. The type is `DbError`.
+[Handle an error](/typescript/records/#handle-an-error) lists what each code means. An error that
+your own code throws, such as in the function you pass to `sync`, reaches you as you threw it.
 
 `"invalid"` · `"exists"` · `"not-found"` · `"deleted"` · `"version"` · `"damaged"` · `"busy"` ·
-`"unusable"` · `"io"`
+`"unusable"` · `"io"` · `"closed"` · `"secret"` · `"network"` · `"http"` · `"gone"`
+
+`SyncHttpError` has the code `"http"`, and `SyncGoneError` has `"gone"`. `diskFile` fails with
+`"not-found"` for a missing file when you pass `{ create: false }`, and with `"busy"` when another
+process has the file open.
 
 ## Fixed values
 

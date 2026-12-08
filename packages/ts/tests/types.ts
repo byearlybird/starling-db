@@ -101,6 +101,9 @@ if (state.kind === "live") state.values.title satisfies string;
 
 // ---- refused ----
 
+// @ts-expect-error a transaction's function must not be async
+db.transaction(async (tx) => tx.get("todos", "t1"));
+
 // @ts-expect-error a collection the schema does not have
 db.query("todoz");
 // @ts-expect-error a field the collection does not have
@@ -143,7 +146,7 @@ db.query("todos", { where: { any: { done: true } } });
 db.query("todos", { where: [{ done: true }, { priority: 3 }] });
 // @ts-expect-error an order that names two fields
 db.query("todos", { orderBy: { priority: "desc", due: "asc" } });
-// @ts-expect-error an order in the old form
+// @ts-expect-error an order that names its field under `field`
 db.query("todos", { orderBy: { field: "due" } });
 // @ts-expect-error a bare where in place of countBy's options
 db.countBy("todos", "priority", { done: false });
@@ -181,9 +184,11 @@ export { open, byPriority, byList, title };
 const session = db.askSync();
 const next = db.finishSync(session, db.answerSync(session.request())).next;
 const synced: boolean = next === "same" || (next !== "differ" && next.keys !== undefined);
-db.answerSync({ nodes: "", keys: ["todos/t1"] });
+db.answerSync({ v: 1, nodes: "", keys: ["todos/t1"] });
 // @ts-expect-error the budget is fixed
 db.askSync(64 * 1024);
+db.answerSync({ v: 1, changes: [] });
+// @ts-expect-error a request says its version
 db.answerSync({ changes: [] });
 // @ts-expect-error a request has no such part
 db.answerSync({ device: "laptop" });

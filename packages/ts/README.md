@@ -16,7 +16,11 @@ npm install @starlingdb/core
 ## In a browser
 
 `open` keeps the database in a file in the origin private file system, shared by every tab of your
-app. Call it in a dedicated worker.
+app. Call it in a dedicated worker. With Vite, set `worker: { format: "es" }` in `vite.config.ts`,
+so that the worker can use `await` at the top of its file.
+
+A record holds JSON. A `Date`, `Map`, `Set`, `NaN` or function in a record is refused, by the types
+and at run time, because it would read back as something else.
 
 ```ts
 import { open, openInMemory } from "@starlingdb/core";
@@ -54,7 +58,8 @@ const reply = db.answerSync(request); // for each request a device's `db.sync` s
 
 ## Errors
 
-Every error from the database has a `code`. Check the code, not the message.
+Every error that StarlingDB throws has a `code`. Check the code, not the message. An error that
+your own code throws, such as in a transaction, reaches you as you threw it.
 
 ```ts
 import type { DbError } from "@starlingdb/core";
@@ -67,7 +72,7 @@ try {
 ```
 
 The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, `"damaged"`,
-`"busy"`, `"unusable"` and `"io"`. The
+`"busy"`, `"unusable"`, `"io"`, `"closed"`, `"secret"`, `"network"`, `"http"` and `"gone"`. The
 [API reference](https://starlingdb.dev/reference/) says what each means.
 
 ## What is in the package

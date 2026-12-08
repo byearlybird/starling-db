@@ -27,19 +27,120 @@ impl From<Error> for JsValue {
     }
 }
 
+thread_local! {
+    /// Takes a rejection and does nothing with it. Made once, because `catch` needs a function.
+    static IGNORE: Closure<dyn FnMut(JsValue)> = Closure::new(|_: JsValue| {});
+}
+
+/// Marks a promise's rejection as handled.
+fn ignore_rejection(thenable: &JsValue) {
+    IGNORE.with(|ignore| {
+        let _ = js_sys::Promise::resolve(thenable).catch(ignore);
+    });
+}
+
 fn thrown<T>(result: Result<T>) -> Thrown<T> {
     result.map_err(JsValue::from)
 }
 
 /// Converts a JavaScript value to the JSON it stringifies to. `what` names the value in the error
-/// for a value that JSON cannot hold, such as `undefined` or a function.
+/// for a value that JSON cannot hold.
+///
+/// `JSON.stringify` alone would turn some values into others without saying so: a `Date` into a
+/// string, a `Map` or `Set` into `{}`, `NaN` into `null`. A record stored that way reads back as
+/// something else than the app wrote. So `json_problem` looks for those first, and they are
+/// refused. A property whose value is `undefined` is still left out, as `JSON.stringify` leaves it.
 fn from_js(value: &JsValue, what: &str) -> Result<Json> {
+    if let Some(problem) = json_problem(value) {
+        return Err(Error::Invalid(format!("{what} must be a value JSON can hold, but {problem}")));
+    }
     let not_json = || Error::Invalid(format!("{what} must be a value JSON can hold"));
     let text = js_sys::JSON::stringify(value)
         .map_err(|_| not_json())?
         .as_string()
         .ok_or_else(not_json)?;
     serde_json::from_str(&text).map_err(|_| not_json())
+}
+
+// The check runs in JavaScript, because a walk from Rust would cross into JavaScript for every
+// field, which made a bulk write of 100,000 records a quarter slower.
+#[wasm_bindgen(inline_js = r#"
+const BINARY = "binary data: store it as a base64 string";
+const LOSSY = [
+  [Date, "a Date: store date.toISOString() or date.getTime()"],
+  [Map, "a Map: store Object.fromEntries(map) or [...map]"],
+  [Set, "a Set: store [...set]"],
+  [WeakMap, "a WeakMap"],
+  [WeakSet, "a WeakSet"],
+  [RegExp, "a RegExp: store its source"],
+  [Error, "an Error: store its message"],
+  [Promise, "a Promise: await it first"],
+  [ArrayBuffer, BINARY],
+];
+const PLAIN_OBJECT = Object.prototype;
+const PLAIN_ARRAY = Array.prototype;
+
+// Returns where under `at` and what in `value` JSON cannot hold, or `undefined` if it can hold all.
+// `within` holds the objects that `value` is inside of, so that an object inside itself is found.
+// An object reached twice by different paths is no cycle, and JSON holds it twice.
+function problem(value, at, inArray, within) {
+  switch (typeof value) {
+    case "string":
+    case "boolean":
+      return undefined;
+    case "number":
+      return Number.isFinite(value) ? undefined : [at, `${value}, which JSON has no number for`];
+    case "undefined":
+      return inArray ? [at, "undefined"] : undefined;
+    case "function":
+      return [at, "a function"];
+    case "symbol":
+      return [at, "a symbol"];
+    case "bigint":
+      return [at, "a bigint: store it as a string"];
+  }
+  if (value === null) return undefined;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== PLAIN_OBJECT && prototype !== PLAIN_ARRAY) {
+    for (const [type, what] of LOSSY) if (value instanceof type) return [at, what];
+    if (ArrayBuffer.isView(value)) return [at, BINARY];
+    if (typeof value.toJSON === "function") return [at, "an object with a toJSON method: store what toJSON returns"];
+  }
+  if (within.has(value)) return [at, "the object it is inside of"];
+  within.add(value);
+  let found;
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length && !found; index++) {
+      found = problem(value[index], `${at}[${index}]`, true, within);
+    }
+  } else {
+    for (const key of Object.keys(value)) {
+      found = problem(value[key], `${at}.${key}`, false, within);
+      if (found) break;
+    }
+  }
+  within.delete(value);
+  return found;
+}
+
+export function json_problem(value) {
+  if (value === undefined) return "it is undefined";
+  let found;
+  try {
+    found = problem(value, "", false, new Set());
+  } catch (error) {
+    // Nested deeper than the stack goes. `JSON.stringify` would fail on it too.
+    if (error instanceof RangeError) return "it is nested too deeply";
+    throw error;
+  }
+  if (!found) return undefined;
+  const [at, what] = found;
+  return at ? `at ${at} it holds ${what}` : `it is ${what}`;
+}
+"#)]
+extern "C" {
+    /// Says what in `value` JSON cannot hold, and where. `undefined` if JSON can hold all of it.
+    fn json_problem(value: &JsValue) -> Option<String>;
 }
 
 /// Like `from_js`, for an argument that JavaScript may leave out.
@@ -175,6 +276,10 @@ impl WasmDb {
             let returned = run.call1(&JsValue::NULL, &WasmTx { tx: tx.clone() }.into())?;
             let is_thenable = js_sys::Reflect::get(&returned, &"then".into()).is_ok_and(|then| then.is_function());
             if is_thenable {
+                // The function goes on running after this throws, and its `tx` calls then throw.
+                // Catch the rejection they cause, so that it does not end a Node process as an
+                // unhandled rejection. The error below is the one the caller sees.
+                ignore_rejection(&returned);
                 let message = "a transaction function must not be async: nothing it wrote was committed";
                 return Err(Error::Invalid(message.into()).into());
             }

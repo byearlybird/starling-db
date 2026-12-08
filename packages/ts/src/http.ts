@@ -1,5 +1,6 @@
 // Both halves of syncing over HTTP, so that every server and client speaks the same protocol.
 // The README's "Syncing through a server" section describes the protocol.
+import { dbError } from "./error";
 import type { Db, DbError, SyncReply, SyncRequest } from "./starlingdb.js";
 
 /** The message a server sends on a live socket when its copy changed. */
@@ -24,10 +25,13 @@ export const GONE_CLOSE_CODE = 4410;
 export class SyncHttpError extends Error {
   /** The HTTP status the server answered with. */
   readonly status: number;
+  /** "gone" for a 410, and "http" for any other status. */
+  readonly code: "http" | "gone";
   constructor(status: number, message: string) {
     super(message);
     this.name = "SyncHttpError";
     this.status = status;
+    this.code = status === 410 ? "gone" : "http";
   }
 }
 
@@ -85,8 +89,12 @@ export type SyncHeaders =
  * Pass a function for `headers` when they can change, such as a token that is renewed. It is
  * called before each request.
  *
- * @throws {SyncGoneError} When the server answers 410.
+ * @throws {SyncGoneError} When the server answers 410. Its code is "gone".
  * @throws {SyncHttpError} When the server answers with any other status that is not a success.
+ * Its code is "http".
+ * @throws {DbError} "network" when the request does not reach the server or its answer does not
+ * come back, such as when the device is offline. The browser's own error is the `cause`.
+ * "invalid" when the answer is not JSON.
  * @example
  * await db.sync(httpExchange("/sync", async () => ({ Authorization: `Bearer ${await token()}` })));
  */
@@ -100,14 +108,21 @@ export function httpExchange(
       method: "POST",
       headers: { "Content-Type": "application/json", ...extra },
       body: JSON.stringify(request),
+    }).catch((error: unknown) => {
+      throw dbError("network", `the sync request to ${url} did not get an answer`, error);
     });
     if (response.status === 410) throw new SyncGoneError();
     if (!response.ok) {
-      throw new SyncHttpError(
-        response.status,
-        `sync failed: ${response.status} ${await response.text()}`,
-      );
+      const reason = await response.text().catch(() => "");
+      throw new SyncHttpError(response.status, `sync failed: ${response.status} ${reason}`);
     }
-    return response.json();
+    const text = await response.text().catch((error: unknown) => {
+      throw dbError("network", `the answer from ${url} did not arrive whole`, error);
+    });
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      throw dbError("invalid", `the answer from ${url} is not JSON: ${text.slice(0, 60)}`, error);
+    }
   };
 }

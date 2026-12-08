@@ -19,6 +19,16 @@ A schema is a TypeScript type. It lists each collection and the type of its reco
 TypeScript checks your code against the schema. The schema is optional. Without it, you can use
 any collection name and any fields.
 
+A record holds JSON: strings, numbers, `true` and `false`, `null`, arrays and plain objects. Other
+values would read back as something else, so they are refused:
+
+- TypeScript refuses a schema with a `Date`, `Map`, `Set` or function in it, at any depth.
+- At run time, a write fails with the code `"invalid"` if a value holds one of these, or `NaN` or
+  `Infinity`. The error says where the value is.
+
+Store a date as a string, such as `date.toISOString()`, or as a number, such as `date.getTime()`.
+A field whose value is `undefined` is left out, as JSON leaves it out.
+
 :::caution
 The database does not check stored records against the schema. A record that came from an older
 version of your app can lack a field or hold a different type. Check the records you read if your
@@ -54,7 +64,8 @@ does not retire an ID that you never used.
 You cannot reuse the ID of a deleted record, on this copy or on any other copy.
 :::
 
-You cannot remove a field from a record. Set the field to `null` instead.
+You cannot remove a field from a record. Set the field to `null` instead. An `update` that sets a
+field to `undefined` leaves the field as it was.
 
 Names have these limits:
 
@@ -63,22 +74,28 @@ Names have these limits:
 
 ## Handle an error
 
-Every error from the database has a `code`. Check the code, not the message. A code never changes
-its meaning, but later versions may add codes.
+Every error that StarlingDB throws has a `code`. Check the code, not the message. A code never
+changes its meaning, but later versions may add codes. An error that your own code throws, such as
+in a transaction or in the function you pass to `sync`, reaches you as you threw it.
 
 <Code code={region(source, "errors")} lang="ts" />
 
-| Code          | What happened                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------- |
-| `"exists"`    | `insert` was given an ID that a live record has.                                          |
-| `"not-found"` | `update` or `delete` was given an ID that no record has ever had.                         |
-| `"deleted"`   | `insert` or `update` was given the ID of a deleted record.                                |
-| `"invalid"`   | The call asked for something else the database cannot do, such as a query it cannot read. |
-| `"version"`   | The other copy speaks a newer sync protocol. Update this copy.                            |
-| `"damaged"`   | The file, or a record from another copy, does not hold what it should.                    |
-| `"busy"`      | The file is open elsewhere.                                                               |
-| `"unusable"`  | A write failed earlier. Open the database again.                                          |
-| `"io"`        | The file could not be read or written.                                                    |
+| Code          | What happened                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `"exists"`    | `insert` was given an ID that a live record has.                                                                                        |
+| `"not-found"` | `update` or `delete` was given an ID that no record has ever had.                                                                       |
+| `"deleted"`   | `insert` or `update` was given the ID of a deleted record.                                                                              |
+| `"invalid"`   | The call asked for something else the database cannot do, such as a query it cannot read or a value that is not JSON.                   |
+| `"version"`   | The other copy speaks a newer sync protocol. Update this copy.                                                                          |
+| `"damaged"`   | The file, or a record from another copy, does not hold what it should.                                                                  |
+| `"busy"`      | The file is open elsewhere.                                                                                                             |
+| `"unusable"`  | A write failed earlier. Open the database again.                                                                                        |
+| `"io"`        | The file could not be read or written.                                                                                                  |
+| `"closed"`    | The database was closed. Open it again.                                                                                                 |
+| `"secret"`    | The records are sealed with a different `secret`. See [End-to-end encryption](/guides/encryption/#use-the-same-secret-on-every-device). |
+| `"network"`   | A sync request did not reach the server, or its answer did not come back.                                                               |
+| `"http"`      | The server answered a sync request with an error status. The error's `status` says which.                                               |
+| `"gone"`      | The server answered 410: it no longer has the database.                                                                                 |
 
 ## Check whether a record exists
 
@@ -99,7 +116,9 @@ Inside the function, `tx` has the same calls as `db`. They return their results 
 promises.
 
 :::caution
-The function you pass to `transaction` must not be `async`. If it throws an error, nothing is saved.
+The function you pass to `transaction` must not be `async`. TypeScript refuses an `async`
+function. In JavaScript, the call fails with the code `"invalid"`, and nothing is saved. If the
+function throws an error, nothing is saved.
 :::
 
 To load many records at once, pass a list of writes to `write`. It saves them all together.

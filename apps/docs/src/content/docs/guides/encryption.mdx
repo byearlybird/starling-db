@@ -37,10 +37,47 @@ way.
 Every device of a user needs the same secret. The server must never see it. StarlingDB does not
 move the secret between devices for you. Two common ways to do it:
 
-- The user types a passphrase on each device.
-- One device shows a QR code, and another device scans it.
+- **The user types a passphrase on each device.** A passphrase is not a secret of 32 bytes. Turn
+  it into one with a slow key-derivation function, such as PBKDF2 with SHA-256 and at least
+  600,000 iterations. Never use the passphrase's bytes directly.
+- **One device shows the secret as a QR code or a link, and another device reads it.**
+
+<Code code={region(source, "passphrase")} lang="ts" />
+
+:::caution
+Whoever holds the server's copy can try to guess a passphrase, as many times as they like, without
+asking the server. A slow function makes each guess cost time, but a short or common passphrase
+can still be guessed. Ask for a long passphrase, or use a random secret from `generateSecret`.
+:::
+
+To keep a secret, or to put it in a QR code, turn it into text:
+
+<Code code={region(source, "store")} lang="ts" />
 
 If a user loses the secret, the server cannot help. It holds nothing it can decrypt.
+
+## Use the same secret on every device
+
+A device with a different secret, such as from a mistyped passphrase, could not read the server's
+records. And no other device could read what it sent. So StarlingDB stops it before it sends
+anything:
+
+- **Each copy holds a key check.** It is a keyed hash of a fixed text, made with the secret. It is
+  the same on every device with the same secret, and it tells the server nothing about the secret.
+- **Each sync starts by reading the server's key check.** If it differs from this device's, the
+  sync fails with the code `"secret"`. The server is left as it was, and the user's other devices
+  go on syncing.
+- **Opening checks it too.** If the database was sealed with a different secret, `open` fails with
+  the code `"secret"`.
+
+<Code code={region(source, "wrong-secret")} lang="ts" />
+
+:::caution
+The check cannot stop two devices with different secrets that both sync to an empty server at the
+same moment. Then the first key check to arrive wins, and the other device's next sync fails with
+`"secret"`. A server copy that devices filled before this check existed has no key check until a
+device with this version syncs to it.
+:::
 
 ## What the server still sees
 

@@ -140,9 +140,6 @@ if (!device) {
 }
 ```
 
-Earlier versions made this name for you, under the `localStorage` key `starlingdb-device`. To keep
-the name that a browser already has, read that key.
-
 A call rejects with the error its query or mutator threw in the worker. An error from the database
 keeps its `code`, such as `"exists"` or `"not-found"`. A sync that the server refused keeps its HTTP
 `status`.

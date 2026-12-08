@@ -57,6 +57,31 @@ void sealed.then((db) => {
   return db.sync(httpExchange("/sync", async () => ({ Authorization: "Bearer token" })));
 });
 
+// ---- a schema's records hold JSON ----
+
+// @ts-expect-error a Date would be stored as a string, and read back as one
+void openInMemory<{ events: { at: Date } }>({ device: "test" });
+// @ts-expect-error a Set would be stored as {}
+void openInMemory<{ todos: { tags: Set<string> } }>({ device: "test" });
+// @ts-expect-error at any depth
+void openInMemory<{ todos: { meta: { byId: Map<string, number> } } }>({ device: "test" });
+interface Note {
+  body: string;
+  tags: readonly string[];
+  meta?: { pinned: boolean | null };
+  extra: unknown;
+}
+void openInMemory<{ notes: Note }>({ device: "test" });
+
+// ---- a transaction's function must not be async ----
+
+const counted: Promise<number> = shared.transaction((tx) => tx.count("todos"));
+void shared.transaction((tx) => {
+  tx.insert("todos", "t1", { title: "Buy milk", done: false });
+});
+// @ts-expect-error an async function
+void shared.transaction(async (tx) => tx.count("todos"));
+
 // ---- the types an app needs to name what it passes and gets ----
 
 export type Named = [
@@ -70,4 +95,4 @@ export type Named = [
   ScalarField<Todo>,
   Untyped,
 ];
-export { everyCall, found, deleted, plain };
+export { everyCall, found, deleted, plain, counted };

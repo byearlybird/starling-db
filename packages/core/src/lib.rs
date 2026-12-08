@@ -104,6 +104,8 @@ pub enum Error {
     Busy(String),
     /// A sync request is of a later version than this copy reads. Update the copy that answers.
     Version(String),
+    /// The database was closed, so it must be opened again.
+    Closed(String),
 }
 
 impl Error {
@@ -118,6 +120,7 @@ impl Error {
     /// - `"deleted"`: a write named an ID that was deleted
     /// - `"busy"`: the file is open elsewhere
     /// - `"version"`: a sync request is of a later version than this copy reads
+    /// - `"closed"`: the database was closed
     ///
     /// ```
     /// use starlingdb::{Db, Error};
@@ -138,6 +141,7 @@ impl Error {
             Error::Deleted(_) => "deleted",
             Error::Busy(_) => "busy",
             Error::Version(_) => "version",
+            Error::Closed(_) => "closed",
         }
     }
 }
@@ -153,7 +157,8 @@ impl std::fmt::Display for Error {
             | Error::NotFound(message)
             | Error::Deleted(message)
             | Error::Busy(message)
-            | Error::Version(message) => f.write_str(message),
+            | Error::Version(message)
+            | Error::Closed(message) => f.write_str(message),
         }
     }
 }
