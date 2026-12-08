@@ -24,16 +24,16 @@ import type {
 import { dbError } from "./error";
 import { load } from "./load";
 import { memoryFile } from "./memory-file";
-import { sealed } from "./sealed";
-import type { SealedDb } from "./sealed";
+import { checkSecret, sealed } from "./sealed";
+import type { SealedDb, Secret } from "./sealed";
 import { askSync } from "./sync";
 import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
 
 export { memoryFile } from "./memory-file";
 // These three read a record's text. They work once a database has been opened.
 export { recordDiff, recordFields, recordText } from "./starlingdb.js";
-export { generateSecret } from "./sealed";
-export type { SealedDb } from "./sealed";
+export { generateSecret, importSecret } from "./sealed";
+export type { SealedDb, Secret } from "./sealed";
 export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
 export type {
   Change,
@@ -309,11 +309,11 @@ export type DeviceOptions = {
   device: string;
   /**
    * Seals what this database syncs, so that the server cannot read it. It is 32 bytes, from
-   * `generateSecret`, and the same on all of the user's devices. With it, `sync` sends sealed
-   * records, and the separate sync steps are left out. See the README's "Syncing end-to-end
-   * encrypted".
+   * `generateSecret`, or those bytes imported as a `CryptoKey` (see `Secret`), and the same on all
+   * of the user's devices. With it, `sync` sends sealed records, and the separate sync steps are
+   * left out. See the README's "Syncing end-to-end encrypted".
    */
-  secret?: Uint8Array;
+  secret?: Secret;
 };
 
 /** What `open` takes. */
@@ -344,7 +344,7 @@ export function open<Schema extends Collections<Schema> = Untyped>(
 ): Promise<SharedDb<Schema>>;
 export function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
-  options: OpenOptions & { secret: Uint8Array },
+  options: OpenOptions & { secret: Secret },
 ): Promise<SealedDb<Schema>>;
 export function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
@@ -365,11 +365,9 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
   }
 }
 
-/** Refuses a secret that is not 32 bytes before any file is opened, so that it leaves no file behind. */
+/** Refuses a bad secret before any file is opened, so that it leaves no file behind. */
 function checked<O extends DeviceOptions>(options: O): O {
-  if (options.secret !== undefined && options.secret.length !== 32) {
-    throw dbError("invalid", "a secret is 32 bytes: see generateSecret");
-  }
+  if (options.secret !== undefined) checkSecret(options.secret);
   return options;
 }
 
@@ -493,7 +491,7 @@ export function openInMemory<Schema extends Collections<Schema> = Untyped>(
   options: OpenInMemoryOptions & { secret?: undefined },
 ): Promise<SharedDb<Schema>>;
 export function openInMemory<Schema extends Collections<Schema> = Untyped>(
-  options: OpenInMemoryOptions & { secret: Uint8Array },
+  options: OpenInMemoryOptions & { secret: Secret },
 ): Promise<SealedDb<Schema>>;
 export function openInMemory<Schema extends Collections<Schema> = Untyped>(
   options: OpenInMemoryOptions,

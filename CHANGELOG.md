@@ -37,6 +37,19 @@ write instead.
   and the server's copy now hold a record `key/check`.
 - **A sync request must say its version in `v`.** One without it fails with `"invalid"`, and
   `handleSync` answers it 400. Requests that `sync` and `askSync` make already hold it.
+- **`@starlingdb/worker` takes a `secret` only as a key from `importSecret`,** not as bytes. The
+  secret's bytes then never reach the page's code, the messages to the worker, or the worker.
+  Import the key once, keep it (IndexedDB stores it as it is), and open with it. `open` throws for
+  bytes, and a key of another kind fails the first call. Core's `open` and `openInMemory` still take either.
+
+  ```ts
+  // Before
+  tasks: () => ({ file: "tasks", secret: bytes }),
+  // Now: before creating the client, because openers are synchronous
+  const secret = await importSecret(bytes);
+  tasks: () => ({ file: "tasks", secret }),
+  ```
+
 - **`open` and `openInMemory` take the device name in an options object.** The name is required.
   Your app makes it once for each device, stores it, and passes it on every open.
 
@@ -106,6 +119,9 @@ write instead.
   have a `live` socket.
 - **`httpExchange` takes a function that sends each request,** as its third argument. It is
   `fetch` unless you pass another.
+- **`importSecret(bytes)`** imports a secret's 32 bytes as a key. Web Crypto never lets the key
+  give its bytes back. Core's `secret` option takes the bytes or the key, which seal alike. The type
+  is `Secret`.
 - **Error codes.** Every error from the database has a `code`, of the type `ErrorCode`. Check it
   instead of the message.
 - **`SyncHttpError`.** `httpExchange` throws it when the server does not answer with a success. Its

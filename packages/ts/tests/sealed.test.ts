@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { generateSecret, memoryFile, openInMemory } from "@starlingdb/core";
-import type { SyncReply, SyncRequest } from "@starlingdb/core";
+import { generateSecret, importSecret, memoryFile, openInMemory } from "@starlingdb/core";
+import type { Secret, SyncReply, SyncRequest } from "@starlingdb/core";
 import init, { Db } from "@starlingdb/core/wasm";
 // What the `secret` option runs on. Apps cannot import it. The tests here that stop between a write
 // and its sealing need the two databases of a pair apart.
@@ -18,7 +18,7 @@ function relay() {
   return { db, exchange };
 }
 
-const device = (name: string, secret: Uint8Array) => openInMemory<Schema>({ device: name, secret });
+const device = (name: string, secret: Secret) => openInMemory<Schema>({ device: name, secret });
 
 function serverHolds(db: Db, text: string): boolean {
   const file = new TextDecoder("latin1").decode(db.toBytes());
@@ -209,6 +209,40 @@ test("a secret that is not 32 bytes is refused", async () => {
   await expect(
     openInMemory({ device: "laptop", secret: new Uint8Array(16) }),
   ).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("32 bytes") });
+});
+
+test("a secret's bytes and the same bytes as a non-extractable key seal alike", async () => {
+  const secret = generateSecret();
+  const { exchange } = relay();
+  const laptop = await device("laptop", secret);
+  const phone = await device("phone", await importSecret(secret));
+  await laptop.insert("todos", "milk", { title: "Buy oat milk", done: false });
+  await phone.insert("todos", "call", { title: "Call grandma", done: false });
+  await laptop.sync(exchange);
+  await phone.sync(exchange);
+  await laptop.sync(exchange);
+  for (const db of [laptop, phone]) expect(await db.query("todos")).toHaveLength(2);
+});
+
+test("importSecret gives a key no script can read the bytes back out of", async () => {
+  const key = await importSecret(generateSecret());
+  expect(key.extractable).toBe(false);
+  await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
+  await expect(importSecret(new Uint8Array(16))).rejects.toThrow("32 bytes");
+});
+
+test("a key that is not an HKDF key that can derive keys is refused", async () => {
+  const aes = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const hkdfBits = await crypto.subtle.importKey(
+    "raw",
+    crypto.getRandomValues(new Uint8Array(32)),
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
+  for (const secret of [aes, hkdfBits]) {
+    await expect(openInMemory({ device: "laptop", secret })).rejects.toThrow('"deriveKey"');
+  }
 });
 
 test("a sealed database leaves out the sync steps that would skip the sealing", async () => {

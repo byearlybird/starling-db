@@ -1,3 +1,4 @@
+import { importSecret } from "@starlingdb/core";
 import { createHooks } from "@starlingdb/react";
 import { createClient } from "@starlingdb/worker";
 import { databases } from "./db";
@@ -5,7 +6,7 @@ import { base64url, loadSecret } from "./secret";
 
 export const secret = loadSecret();
 // Awaited here, because the client's openers must be synchronous.
-const key = await accessKey(secret);
+const [key, sealingKey] = await Promise.all([accessKey(secret), importSecret(secret)]);
 
 /**
  * The name of this browser's copy of the data, which stamps its writes. It is made once and kept,
@@ -26,7 +27,7 @@ export const client = createClient(databases, {
   open: {
     tasks: () => ({
       file: key, // Named by the access key, so that switching secrets never mixes two people's tasks.
-      secret,
+      secret: sealingKey,
       sync: {
         url: "/api/sync",
         live: `/api/live?key=${key}`,

@@ -317,6 +317,9 @@ Each mirror also holds a key check, `key/check`: a keyed hash of a fixed text, t
 device with the same secret. Before a sync sends anything, it reads the server's key check with its
 root. A device with another secret fails with the code `"secret"` and sends nothing, so one
 mistyped secret cannot leave the user's other devices unable to read the server's copy.
+
+`importSecret(bytes)` turns the secret into a key that never gives its bytes back. Keep that key,
+not the bytes. `open` takes either, and `@starlingdb/worker` takes only the key.
 `packages/ts/src/sealed.ts` has the details, and `packages/ts/tests/sealed.test.ts` has the tests.
 
 ## Where things live

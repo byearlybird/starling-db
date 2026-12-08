@@ -32,11 +32,11 @@ openInMemory<Schema>({ device, bytes?, secret? }) // in memory, anywhere
 new Db<Schema>(file, device)                      // on a server: a file from diskFile or durableFile
 ```
 
-| Option   | Required | What it is                                                                                                                             |
-| -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `device` | Yes      | The name of this copy in its writes. Your app makes it once and stores it. See [Choose a device name](/merging/#choose-a-device-name). |
-| `secret` | No       | 32 bytes from `generateSecret`. Seals what the database syncs. See [End-to-end encryption](/guides/encryption/).                       |
-| `bytes`  | No       | For `openInMemory`: a database's file, or what `toBytes` gave, to start from.                                                          |
+| Option   | Required | What it is                                                                                                                                                |
+| -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device` | Yes      | The name of this copy in its writes. Your app makes it once and stores it. See [Choose a device name](/merging/#choose-a-device-name).                    |
+| `secret` | No       | 32 bytes from `generateSecret`, or a key from `importSecret` (`Secret`). Seals what the database syncs. See [End-to-end encryption](/guides/encryption/). |
+| `bytes`  | No       | For `openInMemory`: a database's file, or what `toBytes` gave, to start from.                                                                             |
 
 `open` and `openInMemory` resolve to a `SharedDb`. It has the calls of `Db` below, and each returns
 a promise. With a `secret`, they resolve to a `SealedDb`, which leaves out `answerSync`, `askSync`
@@ -150,4 +150,4 @@ These are set in the library. You cannot change them today.
 | The mirror of a sealed database                         | The file `<name>.sealed`, beside the database.                                                                                         |
 | The lock beside a file on disk                          | `<file>.lock`, and `<file>.lock.break` while a left-over lock is removed.                                                              |
 | The names `SyncedObject` stores under                   | The SQL tables `starling_file` and `starling_pages`, and the key `starling_destroyed`.                                                 |
-| The secret                                              | 32 bytes.                                                                                                                              |
+| The secret                                              | 32 bytes, or an HKDF `CryptoKey` with the usage `"deriveKey"`, as `importSecret` gives. `@starlingdb/worker` takes only the key.       |

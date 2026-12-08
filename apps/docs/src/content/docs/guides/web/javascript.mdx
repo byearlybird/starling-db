@@ -108,9 +108,10 @@ const client = createClientInMemory(databases, {
 
 ## Encrypt what syncs
 
-To encrypt what a database syncs, give it a `secret` of 32 bytes. The database then syncs sealed,
-and the server can't read it. This is optional. [End-to-end encryption](/guides/encryption/)
-explains what it hides.
+To encrypt what a database syncs, give it a `secret`: a key from `importSecret`, which takes the
+secret's 32 bytes. Import it before you create the client, since openers are synchronous. The
+database then syncs sealed, and the server can't read it. This is optional.
+[End-to-end encryption](/guides/encryption/) explains what it hides.
 
 ```ts
 tasks: () => ({ file: "tasks", secret, sync: { url: "/api/sync" } }),

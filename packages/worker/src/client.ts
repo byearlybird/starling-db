@@ -245,6 +245,11 @@ export function createClient<
       if (pollMs !== undefined && !(pollMs > 0)) {
         throw new TypeError(`sync.pollMs must be more than 0, not ${pollMs}`);
       }
+      if (ArrayBuffer.isView(openOptions.secret)) {
+        throw new TypeError(
+          "secret is a key, not bytes: pass the bytes to importSecret from @starlingdb/core",
+        );
+      }
       const sharedAs = `${database}\n${openOptions.file}`;
       const open = shared.get(sharedAs);
       if (open) {

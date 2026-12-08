@@ -74,6 +74,39 @@ export function generateSecret(): Uint8Array {
 }
 
 /**
+ * What the `secret` option takes: 32 bytes from `generateSecret`, or those bytes as a key from
+ * `importSecret`. Both forms of one secret seal alike. `@starlingdb/worker` takes only the key.
+ */
+export type Secret = Uint8Array | CryptoKey;
+
+/**
+ * Imports a secret's 32 bytes as a key for the `secret` option: an HKDF key that can `deriveKey`.
+ * Web Crypto never lets an HKDF key be extractable, so no script can read the bytes back out of it.
+ * Keep the key, which IndexedDB stores as it is, and not the bytes.
+ */
+export async function importSecret(bytes: Uint8Array): Promise<CryptoKey> {
+  checkSecret(bytes);
+  return crypto.subtle.importKey("raw", bytes as Uint8Array<ArrayBuffer>, "HKDF", false, [
+    "deriveKey",
+  ]);
+}
+
+export function checkSecret(secret: Secret): void {
+  if (ArrayBuffer.isView(secret)) {
+    if (secret.length !== 32) throw dbError("invalid", "a secret is 32 bytes: see generateSecret");
+    return;
+  }
+  // Checked by its fields, not by `instanceof`, so a key from another realm passes too.
+  const key = secret as Partial<CryptoKey>;
+  if (key.algorithm?.name !== "HKDF" || !key.usages?.includes("deriveKey")) {
+    throw dbError(
+      "invalid",
+      'a secret that is a CryptoKey is an HKDF key with the usage "deriveKey": see importSecret',
+    );
+  }
+}
+
+/**
  * Wraps `app` so that its records sync sealed, through `mirror`.
  * Both databases belong to this device and must be opened with the same device name.
  * `secret` must be the same on all of the user's devices.
@@ -82,9 +115,9 @@ export function generateSecret(): Uint8Array {
 export async function sealed<Schema extends Collections<Schema> = Untyped>(
   app: SharedDb<Schema>,
   mirror: SharedDb,
-  secret: Uint8Array,
+  secret: Secret,
 ): Promise<SealedDb<Schema>> {
-  if (secret.length !== 32) throw dbError("invalid", "a secret is 32 bytes: see generateSecret");
+  checkSecret(secret);
   const keys = await deriveKeys(secret);
   const hashed = async (name: string) =>
     base64url(new Uint8Array(await crypto.subtle.sign("HMAC", keys.names, utf8(name)), 0, 16));
@@ -352,14 +385,8 @@ function stampsOf(record: string): string {
   return stamps.sort().join(" ");
 }
 
-async function deriveKeys(secret: Uint8Array) {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    secret as Uint8Array<ArrayBuffer>,
-    "HKDF",
-    false,
-    ["deriveKey"],
-  );
+async function deriveKeys(secret: Secret) {
+  const base = ArrayBuffer.isView(secret) ? await importSecret(secret) : secret;
   const derive = (
     info: string,
     algorithm: AesKeyGenParams | HmacImportParams,

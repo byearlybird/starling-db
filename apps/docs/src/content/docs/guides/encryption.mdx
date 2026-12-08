@@ -50,7 +50,8 @@ asking the server. A slow function makes each guess cost time, but a short or co
 can still be guessed. Ask for a long passphrase, or use a random secret from `generateSecret`.
 :::
 
-To keep a secret, or to put it in a QR code, turn it into text:
+To put a secret in a QR code or a link, turn it into text. To keep it on a device, keep it as a
+key instead: see [Keep the secret as a key](#keep-the-secret-as-a-key).
 
 <Code code={region(source, "store")} lang="ts" />
 
@@ -78,6 +79,20 @@ same moment. Then the first key check to arrive wins, and the other device's nex
 `"secret"`. A server copy that devices filled before this check existed has no key check until a
 device with this version syncs to it.
 :::
+
+## Keep the secret as a key
+
+`importSecret` turns the secret's 32 bytes into a `CryptoKey`. Web Crypto never lets that key give
+its bytes back, so no script can read them out of it. Keep the key in IndexedDB, which stores it as
+it is. The app then holds the bytes only once, when they're made, unlocked or received in an invite.
+
+```ts
+const secret = await importSecret(bytes);
+const db = await open("app.starling", { device, secret });
+```
+
+Core's `open` takes the bytes or the key, and both seal alike. `@starlingdb/worker` takes only the
+key, so the bytes never reach the messages to its worker.
 
 ## What the server still sees
 

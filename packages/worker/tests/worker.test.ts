@@ -1,5 +1,12 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { openInMemory, type SealedDb, type SharedDb, type Tx } from "@starlingdb/core";
+import {
+  generateSecret,
+  importSecret,
+  openInMemory,
+  type SealedDb,
+  type SharedDb,
+  type Tx,
+} from "@starlingdb/core";
 import type { SyncFetch } from "@starlingdb/core/http";
 import { createClient } from "../src/client";
 import { defineDatabase } from "../src/database";
@@ -183,7 +190,7 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   const left = () => [...files.keys(), ...closed.keys()].filter((file) => file.startsWith("old"));
   const db = starling.open("tasks", {
     file: "old",
-    secret: crypto.getRandomValues(new Uint8Array(32)),
+    secret: await importSecret(generateSecret()),
   });
   await db.mutate.add("a", "One");
   expect(left().length).toBeGreaterThan(0);
@@ -193,7 +200,7 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
 
   const again = starling.open("tasks", {
     file: "old",
-    secret: crypto.getRandomValues(new Uint8Array(32)),
+    secret: await importSecret(generateSecret()),
   });
   await again.mutate.add("a", "One");
   await again.close();
@@ -202,14 +209,15 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   await starling.remove("tasks", { file: "never-there" }); // Nothing to delete is not an error.
 });
 
-test("a database opened with a secret syncs sealed, so the server cannot read it", async () => {
+test("a database opened with a key from importSecret syncs sealed, so the server cannot read it", async () => {
   const server = await openInMemory({ device: "server" });
   globalThis.fetch = (async (_url: string, init: RequestInit) =>
     Response.json(await server.answerSync(JSON.parse(init.body as string)))) as typeof fetch;
   const { starling } = setup();
+  const bytes = generateSecret();
   const db = starling.open("tasks", {
     file: "secret",
-    secret: crypto.getRandomValues(new Uint8Array(32)),
+    secret: await importSecret(bytes),
     sync: { url: "/api/sync" },
   });
   await db.mutate.add("a", "Hidden");
@@ -217,6 +225,22 @@ test("a database opened with a secret syncs sealed, so the server cannot read it
   expect(await server.collections()).toEqual(["key", "sealed"]); // "key" holds the key check
   expect(JSON.stringify(await server.changes())).not.toContain("Hidden");
   expect(await db.query.all()).toEqual([{ id: "a", title: "Hidden", done: false }]);
+
+  // A device that opens the same secret's bytes in core reads it.
+  const phone = await openInMemory({ device: "phone", secret: bytes });
+  await phone.sync(async (request) => server.answerSync(request));
+  expect(await phone.get("tasks", "a")).toEqual({ title: "Hidden", done: false });
+});
+
+test("a secret must be a key from importSecret: bytes and a key of another kind are refused", async () => {
+  const { starling } = setup();
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  expect(() => starling.open("tasks", { file: "bytes", secret: bytes as never })).toThrow(
+    "pass the bytes to importSecret",
+  );
+  const aes = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+  const db = starling.open("tasks", { file: "aes", secret: aes });
+  expect(await rejection(db.query.count())).toContain("see importSecret");
 });
 
 test("an error keeps its code, and a refused sync its status, across the worker", async () => {
@@ -407,8 +431,10 @@ async function typesOnly() {
     worker: () => null as never,
     device: "laptop",
     // @ts-expect-error: an opener takes one argument at most
-    open: { tasks: (file: string, secret: Uint8Array) => ({ file, secret }) },
+    open: { tasks: (file: string, secret: CryptoKey) => ({ file, secret }) },
   });
+  // @ts-expect-error: the worker takes a key from importSecret, not a secret's bytes
+  starling.open("tasks", { file: "bytes", secret: generateSecret() });
   // @ts-expect-error: `add` takes strings
   await db.mutate.add("a", 1);
   return [toggled, all];

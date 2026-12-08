@@ -110,14 +110,14 @@ client.remove("project", id);
 An opener takes at most one argument. To pass several values, put them in an object. The options
 are:
 
-| Option         |                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file`         | The file's name in this origin's OPFS, without an extension.                                                                                |
-| `secret`       | 32 bytes. Seals (encrypts) every record before it syncs, as core's `secret` option does. Keeps a second file, `<file>.starling.sealed`.     |
-| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                             |
-| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops. |
-| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                        |
-| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                  |
+| Option         |                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`         | The file's name in this origin's OPFS, without an extension.                                                                                                                              |
+| `secret`       | A key from `importSecret` in `@starlingdb/core`, not bytes. Seals (encrypts) every record before it syncs, as core's `secret` option does. Keeps a second file, `<file>.starling.sealed`. |
+| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                                                                           |
+| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops.                                               |
+| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                                                                      |
+| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                                                                |
 
 On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`. It
 answers at `url`, and it is the socket at `live`.

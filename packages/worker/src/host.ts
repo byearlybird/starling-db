@@ -9,7 +9,7 @@ type Db = SharedDb | SealedDb;
 /** Where databases are stored: OPFS in a browser, memory in tests. */
 export type Storage = {
   /** Opens the database in `file`. With a `secret`, it is sealed, and keeps its mirror in `<file>.sealed`. */
-  open(file: string, options: { device: string; secret?: Uint8Array }): Promise<Db>;
+  open(file: string, options: { device: string; secret?: CryptoKey }): Promise<Db>;
   remove(file: string): Promise<void>;
 };
 

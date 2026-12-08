@@ -26,11 +26,11 @@ export type OpenOptions = {
   /** The database's file in this origin's OPFS, without an extension. For example, `tasks` means `tasks.starling`. */
   file: string;
   /**
-   * A 32-byte secret. If given, the database is sealed, as the `secret` option of
-   * `@starlingdb/core`'s `open` does. A second file, `<file>.starling.sealed`, holds the sealed
+   * A key from `importSecret` in `@starlingdb/core`. If given, the database is sealed, as the
+   * `secret` option of core's `open` does. A second file, `<file>.starling.sealed`, holds the sealed
    * mirror.
    */
-  secret?: Uint8Array;
+  secret?: CryptoKey;
   sync?: SyncOptions;
 };
 

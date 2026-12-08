@@ -23,6 +23,7 @@ import {
   useProjects,
   useQuery,
   useSyncStatus,
+  type ProjectKey,
 } from "./client";
 
 const EYEBROW = "Starling example · Tasks shared encrypted";
@@ -79,7 +80,7 @@ export function App() {
         moved={moved?.project === project ? moved : undefined}
       >
         <Members
-          project={{ id: joined.id, secret: joined.secret }}
+          project={{ id: joined.id, secret: joined.secret, key: joined.key }}
           onMoved={(moved) => {
             setMoved(moved);
             setProject(moved.project);
@@ -152,8 +153,8 @@ function ProjectView(props: {
 }) {
   const { back, moved, children } = props;
   // What the opener takes. Without the name, so a rename doesn't look like another project.
-  const { id, secret } = props.project;
-  const project = { id, secret };
+  const { id, key } = props.project;
+  const project = { id, key };
   const home = useDatabase("home");
   const db = useDatabase(["project", project]);
   const status = useSyncStatus();
@@ -236,7 +237,7 @@ function Members({
   project,
   onMoved,
 }: {
-  project: { id: string; secret: string };
+  project: ProjectKey & { secret: string };
   onMoved: (moved: Moved) => void;
 }) {
   const home = useDatabase("home");
