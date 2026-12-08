@@ -6,14 +6,19 @@
 // copy answers with the fields that its record wins, and names the fields it wants. So a field
 // travels one way, and a field that is the same on both copies does not travel.
 //
-//   let mut session = device.ask_sync()?;                    // on the device
-//   loop {
-//       let reply = server.answer_sync(session.request())?; // on the server, however the request got there
-//       let (changed, step) = device.finish_sync(&mut session, &reply)?;
-//       if step != SyncStep::Send { break }                 // `Same`, or `Differ` (ask again)
-//   }
+//   let mut syncer = device.start_sync()?;                  // on the device
+//   let synced = loop {
+//       let reply = server.answer_sync(syncer.request())?;  // on the server, however the request got there
+//       if let Some(synced) = device.sync_step(&mut syncer, &reply)? { break synced }
+//   };
 //
-// `Db::sync` does all of it for a caller whose way to the other copy is a function.
+// `Db::sync` runs that loop for a caller whose way to the other copy is a function. A caller that
+// waits for each answer, such as JavaScript's, runs it itself. Every caller's loop is that one, so
+// the rules of a whole sync (its rounds, and which records it changed) live in `sync_step` alone.
+//
+// A sync runs in rounds. Each round is one `SyncSession`, from `ask_sync` to the `finish_sync` that
+// says `Same` or `Differ`. A round ends in `Differ` when a copy was written to during it, and then
+// the sync asks again, up to `ROUNDS` times.
 //
 // An answer must bring some of what its request asked for, or say that it is `gone`. An answer that
 // brings none is refused, so no answer can keep a sync asking forever.
@@ -28,8 +33,8 @@ use crate::mst::{self, Node};
 use crate::records;
 use crate::{Error, Result};
 
-/// How many times `sync` compares the two copies before it leaves the rest to the next sync.
-pub(crate) const ROUNDS: usize = 4;
+/// How many times one sync compares the two copies before it leaves the rest to the next sync.
+const ROUNDS: usize = 4;
 
 /// The version of the sync messages that this copy writes, and the latest that it reads. A request
 /// says its version in `v`.
@@ -168,6 +173,23 @@ impl SyncSession {
     /// The request to send next.
     pub fn request(&self) -> &SyncRequest {
         &self.request
+    }
+}
+
+/// One whole sync on the asking copy, from `Db::start_sync` to the `Db::sync_step` that returns
+/// what it did. It runs rounds of `SyncSession` until the copies are the same, or until `ROUNDS`
+/// rounds have run. Like a session, it holds nothing of its own file, so the asking copy may be
+/// read and written between steps, and may even be closed and opened again.
+pub struct Syncer {
+    session: SyncSession,
+    rounds: usize,
+    changed: BTreeSet<Changed>,
+}
+
+impl Syncer {
+    /// The request to send next.
+    pub fn request(&self) -> &SyncRequest {
+        self.session.request()
     }
 }
 
@@ -489,14 +511,53 @@ impl SyncReply {
 }
 
 impl Db {
-    /// Starts a sync with another copy. Send `session.request()` to the other copy, and finish with
-    /// its answer.
+    /// Starts a sync with another copy. Send `syncer.request()` to the other copy, and give its
+    /// answer to `sync_step`. Use it when the answers come back later, and `sync` otherwise.
+    pub fn start_sync(&mut self) -> Result<Syncer> {
+        self.start_sync_within(SYNC_BUDGET_BYTES)
+    }
+
+    /// Like `start_sync`, with requests of at most `budget_bytes`, for tests. The answering copy
+    /// must answer with `answer_sync_within` and the same budget.
+    #[doc(hidden)]
+    pub fn start_sync_within(&mut self, budget_bytes: usize) -> Result<Syncer> {
+        Ok(Syncer {
+            session: self.ask_sync_within(budget_bytes)?,
+            rounds: 1,
+            changed: BTreeSet::new(),
+        })
+    }
+
+    /// Takes the answer to `syncer.request()`, and merges in the records it brought. Returns `None`
+    /// while there is more to do: send `syncer.request()` again. Returns what the sync did once it
+    /// is over. A sync that fails partway needs no repair: start another.
+    pub fn sync_step(&mut self, syncer: &mut Syncer, reply: &SyncReply) -> Result<Option<Synced>> {
+        let (changed, step) = self.finish_sync(&mut syncer.session, reply)?;
+        syncer.changed.extend(changed);
+        let same = match step {
+            SyncStep::Send => return Ok(None),
+            SyncStep::Same => true,
+            SyncStep::Differ if syncer.rounds < ROUNDS => {
+                // A copy was written to during the round, so compare again.
+                syncer.session = self.ask_sync_within(syncer.session.budget_bytes)?;
+                syncer.rounds += 1;
+                return Ok(None);
+            }
+            SyncStep::Differ => false,
+        };
+        Ok(Some(Synced {
+            changed: std::mem::take(&mut syncer.changed).into_iter().collect(),
+            same,
+        }))
+    }
+
+    /// Starts one round of a sync, for tests that step through rounds. Apps use `start_sync`.
+    #[doc(hidden)]
     pub fn ask_sync(&mut self) -> Result<SyncSession> {
         self.ask_sync_within(SYNC_BUDGET_BYTES)
     }
 
-    /// Like `ask_sync`, with requests of at most `budget_bytes`, for tests. The answering copy must
-    /// answer with `answer_sync_within` and the same budget.
+    /// Like `ask_sync`, with requests of at most `budget_bytes`.
     #[doc(hidden)]
     pub fn ask_sync_within(&mut self, budget_bytes: usize) -> Result<SyncSession> {
         check_budget(budget_bytes)?;
@@ -637,10 +698,12 @@ impl Db {
     }
 
     /// Takes the answer to `session.request()` on the asking copy. It merges in the records the
-    /// answer brought. It returns the records that changed here and what is left to do.
+    /// answer brought. It returns the records that changed here and what is left of the round.
+    /// For tests that step through rounds. Apps use `sync_step`.
+    #[doc(hidden)]
     pub fn finish_sync(&mut self, session: &mut SyncSession, reply: &SyncReply) -> Result<(Vec<Changed>, SyncStep)> {
         if matches!(session.phase, Phase::Over) {
-            return invalid("this sync is over: start another with ask_sync");
+            return invalid("this sync is over: start another");
         }
         let changed = self.merge(&reply.changes)?;
         // The session is over unless the answer leaves more to ask.
@@ -883,26 +946,12 @@ impl Db {
     /// with `answer_sync_within` and the same budget.
     #[doc(hidden)]
     pub fn sync_within(&mut self, budget_bytes: usize, mut exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>) -> Result<Synced> {
-        let mut all = BTreeSet::new();
-        let mut same = false;
-        for _ in 0..ROUNDS {
-            let mut session = self.ask_sync_within(budget_bytes)?;
-            let step = loop {
-                let reply = exchange(session.request())?;
-                let (changed, step) = self.finish_sync(&mut session, &reply)?;
-                all.extend(changed);
-                if step != SyncStep::Send {
-                    break step;
-                }
-            };
-            same = step == SyncStep::Same;
-            if same {
-                break;
+        let mut syncer = self.start_sync_within(budget_bytes)?;
+        loop {
+            let reply = exchange(syncer.request())?;
+            if let Some(synced) = self.sync_step(&mut syncer, &reply)? {
+                return Ok(synced);
             }
         }
-        Ok(Synced {
-            changed: all.into_iter().collect(),
-            same,
-        })
     }
 }

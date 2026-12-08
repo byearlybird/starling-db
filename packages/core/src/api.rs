@@ -23,7 +23,7 @@ use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
 use crate::records::{self, Field, Record, Stamp};
 use crate::slots::Suspended;
-use crate::sync::{ROUNDS, SyncReply, SyncRequest, SyncSession, SyncStep};
+use crate::sync::{SyncReply, SyncRequest, Synced, Syncer};
 use crate::{Error, Result};
 
 struct Inner {
@@ -209,6 +209,10 @@ fn count_by_filter(options: &Json) -> Result<Option<Filter>> {
         return Err(Error::Invalid(format!("unknown countBy option {name:?}")));
     }
     options.get("where").map(Filter::parse).transpose()
+}
+
+fn synced_json(synced: &Synced) -> Json {
+    json!({ "changed": changed_json(&synced.changed), "same": synced.same })
 }
 
 fn changed_json(changed: &[Changed]) -> Json {
@@ -453,24 +457,19 @@ impl Database {
         self.with(|db| Ok(db.answer_sync(&request)?.to_json()))
     }
 
-    /// Starts a sync with another copy. Send `session.request().to_json()` there, and finish with
-    /// its answer.
-    pub fn ask_sync(&self) -> Result<SyncSession> {
-        self.with(|db| db.ask_sync())
+    /// Starts a sync with another copy. Send `syncer.request().to_json()` there, and give its
+    /// answer to `sync_step`. A binding whose requests are asynchronous syncs this way.
+    pub fn start_sync(&self) -> Result<Syncer> {
+        self.with(|db| db.start_sync())
     }
 
-    /// Merges in `reply`, the answer to the session's request, and returns `{ changed, next }`.
-    /// `changed` is the records it changed here. `next` is the next request to send and finish
-    /// the same way, or "same" or "differ".
-    pub fn finish_sync(&self, session: &mut SyncSession, reply: &Json) -> Result<Json> {
+    /// Merges in `reply`, the answer to `syncer.request()`. Returns `null` while there is more to
+    /// do: send `syncer.request()` again. Once the sync is over, returns `{ changed, same }`, as
+    /// `sync` does.
+    pub fn sync_step(&self, syncer: &mut Syncer, reply: &Json) -> Result<Json> {
         let reply = SyncReply::from_json(reply)?;
-        let (changed, step) = self.with(|db| db.finish_sync(session, &reply))?;
-        let next = match step {
-            SyncStep::Send => session.request().to_json(),
-            SyncStep::Same => "same".into(),
-            SyncStep::Differ => "differ".into(),
-        };
-        Ok(json!({ "changed": changed_json(&changed), "next": next }))
+        let synced = self.with(|db| db.sync_step(syncer, &reply))?;
+        Ok(synced.as_ref().map_or(Json::Null, synced_json))
     }
 
     /// Syncs with the copy that `exchange` reaches. `exchange` takes each request to that copy and
@@ -479,31 +478,17 @@ impl Database {
     /// was written to while they synced.
     ///
     /// The database is not locked while `exchange` runs, so it can be read and written meanwhile.
-    /// `exchange` blocks. A binding whose requests are asynchronous takes the same steps itself,
-    /// with `ask_sync` and `finish_sync`.
+    /// `exchange` blocks. A binding whose requests are asynchronous runs the same loop itself, with
+    /// `start_sync` and `sync_step`.
     pub fn sync<E: From<Error>>(&self, mut exchange: impl FnMut(&Json) -> std::result::Result<Json, E>) -> std::result::Result<Json, E> {
-        let mut all = BTreeMap::new();
-        let mut same = false;
-        for _ in 0..ROUNDS {
-            let mut session = self.ask_sync()?;
-            let mut request = session.request().to_json();
-            let next = loop {
-                let reply = exchange(&request)?;
-                let mut finished = self.finish_sync(&mut session, &reply)?;
-                if let Json::Array(changed) = finished["changed"].take() {
-                    all.extend(changed.into_iter().map(|record| (record.to_string(), record)));
-                }
-                match finished["next"].take() {
-                    Json::String(next) => break next,
-                    next => request = next,
-                }
-            };
-            same = next == "same";
-            if same {
-                break;
+        let mut syncer = self.start_sync()?;
+        loop {
+            let reply = exchange(&syncer.request().to_json())?;
+            let synced = self.sync_step(&mut syncer, &reply)?;
+            if !synced.is_null() {
+                return Ok(synced);
             }
         }
-        Ok(json!({ "changed": all.into_values().collect::<Vec<_>>(), "same": same }))
     }
 
     /// Flushes and releases the file, so that it can be opened again. Every later call on this
@@ -643,5 +628,5 @@ pub fn record_text(fields: &Json) -> Result<String> {
 const _: fn() = || {
     fn shared<T: Send + Sync>() {}
     shared::<Database>();
-    shared::<SyncSession>();
+    shared::<Syncer>();
 };

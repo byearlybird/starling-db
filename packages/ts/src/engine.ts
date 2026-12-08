@@ -9,11 +9,12 @@ import type {
   Db,
   SyncReply,
   SyncRequest,
+  Synced,
   Untyped,
 } from "./starlingdb.js";
 
-/** One sync on the asking copy, from `askSync` to the `finishSync` that returns "same" or "differ". */
-export type SyncSession = {
+/** One sync on the asking copy, from `startSync` to the `syncStep` that returns what it did. */
+export type Syncer = {
   /** The request to send now. */
   request(): SyncRequest;
   free(): void;
@@ -33,12 +34,12 @@ export type Internals<Schema extends Collections<Schema> = Untyped> = {
   /** Merges in records in their text encoding, in one commit. Returns the records it changed. */
   merge(changes: Change[]): Changed[];
   /** Starts a sync that the caller drives one step at a time. */
-  askSync(): SyncSession;
-  /** Merges in the answer to `session.request()`, and says what is left to do. */
-  finishSync(
-    session: SyncSession,
-    reply: SyncReply,
-  ): { changed: Changed[]; next: SyncRequest | "same" | "differ" };
+  startSync(): Syncer;
+  /**
+   * Merges in the answer to `syncer.request()`. `undefined` while there is more to do: send
+   * `syncer.request()` again. What the sync did once it is over.
+   */
+  syncStep(syncer: Syncer, reply: SyncReply): Synced | undefined;
 };
 
 /** `Db` with its internal calls. */

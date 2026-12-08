@@ -420,6 +420,33 @@ fn a_record_written_on_the_asking_copy_during_a_sync_goes_with_this_sync_or_the_
 }
 
 #[test]
+fn a_sync_run_step_by_step_lets_the_app_write_between_steps() {
+    let (mut server, mut laptop) = (db("server"), db("laptop"));
+    fill(&mut laptop, 2000);
+    insert(&mut server, "b", "Call home");
+
+    // As a caller whose answers come later runs it: the app writes while an answer is on its way.
+    let mut syncer = laptop.start_sync().unwrap();
+    let mut steps = 0;
+    let synced = loop {
+        let reply = server.answer_sync(syncer.request()).unwrap();
+        steps += 1;
+        if steps == 2 {
+            insert(&mut laptop, "c", "Written meanwhile");
+        }
+        if let Some(synced) = laptop.sync_step(&mut syncer, &reply).unwrap() {
+            break synced;
+        }
+    };
+    // The round that the write overtook ends in `Differ`, so the sync asks again, and the write
+    // goes with it.
+    assert_eq!((synced.changed, synced.same), (changed(&["b"]), true));
+    assert_eq!(laptop.root(), server.root());
+    let reply = server.answer_sync(syncer.request()).unwrap();
+    assert!(laptop.sync_step(&mut syncer, &reply).is_err(), "a sync that is over stays over");
+}
+
+#[test]
 fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
     let (mut server, mut laptop) = (db("server"), db("laptop"));
     fill(&mut laptop, 2000);

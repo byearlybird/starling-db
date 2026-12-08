@@ -207,16 +207,16 @@ async fn merges_report_the_records_they_changed() -> Test {
 
     // The same, through a sync. Its requests and answers are plain JSON to send between devices.
     phone.update("todos", "t1", js(r#"{"done":true}"#))?;
-    let mut session = laptop.ask_sync()?;
-    let mut finished = json(&JsValue::NULL);
+    let mut syncer = laptop.start_sync()?;
+    let mut synced = JsValue::UNDEFINED;
     for _ in 0..4 {
-        let reply = js(&json(&phone.answer_sync(js(&json(&session.request())))?));
-        finished = json(&laptop.finish_sync(&mut session, reply)?);
-        if finished.ends_with(r#""next":"same"}"#) {
+        let reply = js(&json(&phone.answer_sync(js(&json(&syncer.request())))?));
+        synced = laptop.sync_step(&mut syncer, reply)?;
+        if !synced.is_undefined() {
             break;
         }
     }
-    assert_eq!(finished, r#"{"changed":[{"collection":"todos","id":"t1"}],"next":"same"}"#);
+    assert_eq!(json(&synced), r#"{"changed":[{"collection":"todos","id":"t1"}],"same":true}"#);
     assert_eq!(laptop.root(), phone.root());
 
     // Changes also merge in as they are. Each change is a record in its text encoding.

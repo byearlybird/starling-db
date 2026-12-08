@@ -98,6 +98,23 @@ write instead.
 - **Rust: `Db::diff` gives each record as text,** as `RecordDiff`. It was `Db::diff_changes` and
   `ChangeDiff`. The decoded form is now `Db::diff_decoded` and `DecodedDiff`. `Comparison` is now
   `RecordChange`, and `sync_with` is now `sync`. These names match the TypeScript ones.
+- **Rust: a sync whose answers come later runs with `Db::start_sync` and `Db::sync_step`.**
+  `sync_step` returns `None` until the sync is over, then what it did, as `sync` does. It asks
+  again on its own when a copy was written to during the sync. `ask_sync`, `finish_sync`,
+  `SyncSession` and `SyncStep` are hidden: they make one round, for tests. In `starlingdb::api`,
+  `ask_sync` and `finish_sync` are now `start_sync` and `sync_step`, which returns `null` until
+  the sync is over.
+
+  ```rust
+  // Before: rounds, and "same" or "differ", by hand
+  // Now
+  let mut syncer = db.start_sync()?;
+  let synced = loop {
+      let reply = send(syncer.request()).await?;
+      if let Some(synced) = db.sync_step(&mut syncer, &reply)? { break synced }
+  };
+  ```
+
 - **Rust: `Error` is `#[non_exhaustive]`,** and has the variants `Exists`, `NotFound`, `Deleted`
   and `Version`. A `match` on it needs a `_` arm.
 - **Rust: the storage modules are hidden.** `SlotStore`, `Suspended`, `Transaction` and `Text` are

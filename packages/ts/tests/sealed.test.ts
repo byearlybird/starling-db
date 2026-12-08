@@ -254,5 +254,5 @@ test("a key that is not an HKDF key that can derive keys is refused", async () =
 
 test("a sealed database leaves out the sync steps that would skip the sealing", async () => {
   const laptop = await device("laptop", await importSecret(generateSecret()));
-  expect("answerSync" in laptop || "askSync" in laptop || "finishSync" in laptop).toBe(false);
+  expect("answerSync" in laptop || "startSync" in laptop || "syncStep" in laptop).toBe(false);
 });

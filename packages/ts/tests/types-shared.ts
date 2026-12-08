@@ -78,7 +78,7 @@ void shared.merge([]);
 // @ts-expect-error several writes go in a transaction
 void shared.write([]);
 // @ts-expect-error the steps of a sync are internal
-void shared.askSync();
+void shared.startSync();
 
 // ---- a transaction's function must not be async ----
 

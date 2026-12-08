@@ -190,7 +190,7 @@ const synced: Promise<boolean> = db
 void db.sync(async () => ({}));
 db.answerSync({ v: 1, nodes: "", keys: ["todos/t1"] });
 // @ts-expect-error the steps of a sync are internal
-db.askSync();
+db.startSync();
 db.answerSync({ v: 1, changes: [] });
 // @ts-expect-error a request says its version
 db.answerSync({ changes: [] });

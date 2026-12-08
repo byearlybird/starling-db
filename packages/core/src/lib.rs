@@ -76,7 +76,10 @@ pub mod text;
 pub use db::{Change, Changed, Conflict, Db, DecodedDiff, Found, RecordDiff, Side, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Field, Record, RecordChange, Stamp, Values};
-pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncSession, SyncStep, Synced};
+pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, Synced, Syncer};
+// One round of a sync, for tests that step through rounds. Apps use `Db::sync` or `Db::start_sync`.
+#[doc(hidden)]
+pub use sync::{SyncSession, SyncStep};
 
 /// Why a call failed. `code` names the kind in one word, the same in every language's API.
 ///

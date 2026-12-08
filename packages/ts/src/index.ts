@@ -26,7 +26,7 @@ import { load } from "./load";
 import { memoryFile } from "./memory-file";
 import { checkSecret, sealed } from "./sealed";
 import type { SealedDb } from "./sealed";
-import { askSync } from "./sync";
+import { syncStepwise } from "./sync";
 import type { SyncReply, SyncRequest } from "./sync";
 
 export { memoryFile } from "./memory-file";
@@ -520,7 +520,7 @@ function through<Schema extends Collections<Schema>>(
 ): SharedEngine<Schema> {
   const call = <R>(run: (db: Engine<Schema>) => R) => held((db) => run(engine(db))).catch(coded);
   return {
-    sync: (exchange) => askSync(call, exchange),
+    sync: (exchange) => syncStepwise(call, exchange),
     answerSync: (request) => call((db) => db.answerSync(request)),
     insert: (collection, id, values) => call((db) => db.insert(collection, id, values)),
     update: (collection, id, values) => call((db) => db.update(collection, id, values)),

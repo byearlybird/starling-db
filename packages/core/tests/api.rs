@@ -189,16 +189,15 @@ fn copies_merge_diff_and_sync() {
     assert_eq!(offline.unwrap_err().to_string(), "offline");
 
     // The same sync, one step at a time.
-    let mut session = ours.ask_sync().unwrap();
-    let mut request = session.request().to_json();
-    loop {
-        let reply = theirs.answer_sync(&request).unwrap();
-        let finished = ours.finish_sync(&mut session, &reply).unwrap();
-        match &finished["next"] {
-            Json::String(next) => break assert_eq!(next, "same"),
-            next => request = next.clone(),
+    let mut syncer = ours.start_sync().unwrap();
+    let synced = loop {
+        let reply = theirs.answer_sync(&syncer.request().to_json()).unwrap();
+        let synced = ours.sync_step(&mut syncer, &reply).unwrap();
+        if !synced.is_null() {
+            break synced;
         }
-    }
+    };
+    assert_eq!(synced["same"], json!(true));
     assert_eq!(ours.get("todos", "t3").unwrap(), Some(json!({ "title": "More" })));
 
     // One record, by hand.

@@ -1,8 +1,6 @@
 // `api` as JavaScript classes. `api` does the work, in JSON. This file only carries each value
 // between JavaScript and JSON, and gives JavaScript the names and shapes it expects: `undefined`
 // for nothing, a `Map` for counts, and an `Error` with a `code` for a failure.
-use std::collections::BTreeMap;
-
 use serde_json::Value as Json;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -11,7 +9,7 @@ use crate::api::{self, Database, Operations, Transaction};
 use crate::db::Db;
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::query::Scalar;
-use crate::sync::{ROUNDS, SyncSession};
+use crate::sync::Syncer;
 use crate::{Error, Result};
 
 type Thrown<T> = std::result::Result<T, JsValue>;
@@ -225,17 +223,18 @@ pub struct WasmDb {
     db: Database,
 }
 
-/// One sync on the asking copy, between `askSync` and its last `finishSync`. It holds what this copy
-/// has learned of the other copy's tree, and nothing of its own file.
-#[wasm_bindgen(js_name = SyncSession, skip_typescript)]
-pub struct WasmSyncSession {
-    session: SyncSession,
+/// One sync on the asking copy, from `startSync` to the `syncStep` that returns what it did. It holds
+/// what this copy has learned of the other copy's tree, and nothing of its own file.
+#[wasm_bindgen(js_name = Syncer, skip_typescript)]
+pub struct WasmSyncer {
+    syncer: Syncer,
 }
 
-#[wasm_bindgen(js_class = SyncSession)]
-impl WasmSyncSession {
+#[wasm_bindgen(js_class = Syncer)]
+impl WasmSyncer {
+    /// The request to send next.
     pub fn request(&self) -> JsValue {
-        to_js(&self.session.request().to_json())
+        to_js(&self.syncer.request().to_json())
     }
 }
 
@@ -429,22 +428,21 @@ impl WasmDb {
     /// returns. An error that `exchange` throws reaches the caller as it is.
     pub fn sync(&self, exchange: js_sys::Function) -> js_sys::Promise {
         let db = self.db.clone();
-        wasm_bindgen_futures::future_to_promise(async move { sync_with(&db, &exchange).await.map(|synced| to_js(&synced)) })
+        wasm_bindgen_futures::future_to_promise(async move { sync_with(&db, &exchange).await })
     }
 
-    /// Starts a sync with another copy. Send `session.request()` there, and finish with its answer.
-    #[wasm_bindgen(js_name = askSync)]
-    pub fn ask_sync(&self) -> Thrown<WasmSyncSession> {
-        thrown(self.db.ask_sync()).map(|session| WasmSyncSession { session })
+    /// Starts a sync with another copy. Send `syncer.request()` there, and give its answer to
+    /// `syncStep`.
+    #[wasm_bindgen(js_name = startSync)]
+    pub fn start_sync(&self) -> Thrown<WasmSyncer> {
+        thrown(self.db.start_sync()).map(|syncer| WasmSyncer { syncer })
     }
 
-    /// Merges in `reply`, the answer to `session.request()`, and returns `{ changed, next }`.
-    /// `changed` is the records it changed here. `next` is the next request to send and finish the
-    /// same way, or "same" or "differ".
-    #[wasm_bindgen(js_name = finishSync)]
-    pub fn finish_sync(&self, session: &mut WasmSyncSession, reply: JsValue) -> Thrown<JsValue> {
-        let finished = from_js(&reply, "a sync reply").and_then(|reply| self.db.finish_sync(&mut session.session, &reply));
-        Ok(to_js(&thrown(finished)?))
+    /// Merges in `reply`, the answer to `syncer.request()`. Returns `undefined` while there is more
+    /// to do: send `syncer.request()` again. Once the sync is over, returns `{ changed, same }`.
+    #[wasm_bindgen(js_name = syncStep)]
+    pub fn sync_step(&self, syncer: &mut WasmSyncer, reply: JsValue) -> Thrown<JsValue> {
+        sync_step(&self.db, &mut syncer.syncer, &reply)
     }
 
     /// Flushes and releases the file, so it can be opened again. The object cannot be used
@@ -456,30 +454,22 @@ impl WasmDb {
 
 /// `api::Database::sync`, with an `exchange` that resolves later. The database is not held while
 /// `exchange` runs, so other calls can read and write it meanwhile.
-async fn sync_with(db: &Database, exchange: &js_sys::Function) -> Thrown<Json> {
-    let mut all = BTreeMap::new();
-    let mut same = false;
-    for _ in 0..ROUNDS {
-        let mut session = thrown(db.ask_sync())?;
-        let mut request = session.request().to_json();
-        let next = loop {
-            let answer = exchange.call1(&JsValue::UNDEFINED, &to_js(&request))?;
-            let reply = JsFuture::from(js_sys::Promise::resolve(&answer)).await?;
-            let mut finished = thrown(from_js(&reply, "a sync reply").and_then(|reply| db.finish_sync(&mut session, &reply)))?;
-            if let Json::Array(changed) = finished["changed"].take() {
-                all.extend(changed.into_iter().map(|record| (record.to_string(), record)));
-            }
-            match finished["next"].take() {
-                Json::String(next) => break next,
-                next => request = next,
-            }
-        };
-        same = next == "same";
-        if same {
-            break;
+async fn sync_with(db: &Database, exchange: &js_sys::Function) -> Thrown<JsValue> {
+    let mut syncer = thrown(db.start_sync())?;
+    loop {
+        let answer = exchange.call1(&JsValue::UNDEFINED, &to_js(&syncer.request().to_json()))?;
+        let reply = JsFuture::from(js_sys::Promise::resolve(&answer)).await?;
+        let synced = sync_step(db, &mut syncer, &reply)?;
+        if !synced.is_undefined() {
+            return Ok(synced);
         }
     }
-    Ok(serde_json::json!({ "changed": all.into_values().collect::<Vec<_>>(), "same": same }))
+}
+
+/// `api::Database::sync_step`, with `undefined` for "send the request again".
+fn sync_step(db: &Database, syncer: &mut Syncer, reply: &JsValue) -> Thrown<JsValue> {
+    let synced = thrown(from_js(reply, "a sync reply").and_then(|reply| db.sync_step(syncer, &reply)))?;
+    Ok(if synced.is_null() { JsValue::UNDEFINED } else { to_js(&synced) })
 }
 
 #[wasm_bindgen(js_class = Tx)]
