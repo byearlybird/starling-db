@@ -1,9 +1,21 @@
 {
   "name": "@starlingdb/react",
   "version": "0.1.0",
-  "private": true,
   "description": "React hooks for a @starlingdb/worker client: databases, queries and sync status",
+  "keywords": [
+    "hooks",
+    "local-first",
+    "react",
+    "starlingdb"
+  ],
+  "homepage": "https://starlingdb.dev",
+  "bugs": "https://github.com/byearlybird/starlingdb/issues",
   "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byearlybird/starlingdb.git",
+    "directory": "packages/react"
+  },
   "files": [
     "dist"
   ],
@@ -14,7 +26,11 @@
       "default": "./dist/index.js"
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "prepack": "cp ../../LICENSE .",
     "build": "vp pack -F react",
     "check": "tsc",
     "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom,dom.iterable --jsx react-jsx tests/react.test.tsx && vp test --root ../.. --project react"
@@ -31,7 +47,7 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@starlingdb/worker": "workspace:*",
+    "@starlingdb/worker": "workspace:^",
     "react": "^19"
   }
 }

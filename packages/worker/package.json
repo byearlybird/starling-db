@@ -1,9 +1,22 @@
 {
   "name": "@starlingdb/worker",
   "version": "0.1.0",
-  "private": true,
   "description": "Runs StarlingDB in a web worker for you: define a database once, call it from the page",
+  "keywords": [
+    "database",
+    "local-first",
+    "starlingdb",
+    "sync",
+    "web-worker"
+  ],
+  "homepage": "https://starlingdb.dev",
+  "bugs": "https://github.com/byearlybird/starlingdb/issues",
   "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byearlybird/starlingdb.git",
+    "directory": "packages/worker"
+  },
   "files": [
     "dist"
   ],
@@ -22,7 +35,11 @@
       "default": "./dist/memory.js"
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "prepack": "cp ../../LICENSE .",
     "build": "vp pack -F worker",
     "check": "tsc",
     "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom tests/worker.test.ts && vp test --root ../.. --project worker"
@@ -33,6 +50,6 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@starlingdb/core": "workspace:*"
+    "@starlingdb/core": "workspace:^"
   }
 }

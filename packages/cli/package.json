@@ -23,7 +23,11 @@
     "dist"
   ],
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "prepack": "cp ../../LICENSE .",
     "build": "vp pack -F cli",
     "check": "tsc",
     "test": "vp test --root ../.. --project cli"

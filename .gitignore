@@ -7,3 +7,6 @@ dist
 !.claude/skills/
 .DS_Store
 .wrangler
+
+# Copied from the repository root by each package's prepack script
+packages/*/LICENSE

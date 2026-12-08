@@ -44,7 +44,11 @@
       "default": "./dist/node.js"
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "prepack": "cp ../../LICENSE .",
     "build": "rm -rf dist && cargo build -p starlingdb --lib --release --target wasm32-unknown-unknown && ../../target/tools/bin/wasm-bindgen --target web --out-dir dist ../../target/wasm32-unknown-unknown/release/starlingdb.wasm && vp pack -F core",
     "check": "tsc",
     "test": "tsc --noEmit --strict --target es2022 --lib es2022,webworker --skipLibCheck tests/types.ts && vp test --root ../.. --project core && node tests/node.js && node tests/node-main.js"
