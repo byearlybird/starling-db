@@ -26,7 +26,7 @@ export const client = createClient(databases, {
   device: deviceName(),
   open: {
     tasks: () => ({
-      file: key, // Named by the access key, so that switching secrets never mixes two people's tasks.
+      file: `${key}.starling`, // Named by the access key, so that switching secrets never mixes two people's tasks.
       secret: sealingKey,
       sync: {
         url: "/api/sync",

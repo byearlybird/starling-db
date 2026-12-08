@@ -360,15 +360,6 @@ impl Database {
         Ok(returned)
     }
 
-    /// Makes many writes in one commit, all or none. `writes` is an array of
-    /// `{ op: "insert" | "update", collection, id, values }` and `{ op: "delete", collection, id }`.
-    pub fn write(&self, writes: &Json) -> Result<()> {
-        let Json::Array(writes) = writes else {
-            return invalid("writes must be an array");
-        };
-        self.writing(|tx| writes.iter().try_for_each(|write| tx.apply(write)))
-    }
-
     /// Merges in every record of `other` that differs from this database's. Returns the records it
     /// changed here as `[{ collection, id, before, after }]`. `before` and `after` are the record
     /// before and after the merge, each in its text encoding. `before` is left out if this

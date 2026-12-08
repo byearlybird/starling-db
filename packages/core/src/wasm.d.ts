@@ -116,15 +116,7 @@ export type Stamp = { counter: number; device: string };
 /** What a database holds under an ID: a live record, a deleted one, or nothing ever. */
 export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kind: "absent" };
 
-/** One write in a `Db.write` call. */
-export type Write<Schema> = {
-  [C in keyof Schema & string]:
-    | { op: "insert"; collection: C; id: string; values: Schema[C] }
-    | { op: "update"; collection: C; id: string; values: Partial<Schema[C]> }
-    | { op: "delete"; collection: C; id: string };
-}[keyof Schema & string];
-
-/** A record in its text encoding, in the form that another database's `merge` takes. */
+/** A record in its text encoding, as a sync carries it between copies. */
 export type Change = { collection: string; id: string; record: string };
 
 /**
@@ -151,7 +143,7 @@ export type RecordChange = {
 };
 
 /**
- * Compares two versions of a record, each in its text encoding, as `diff` and `mergeFrom` give
+ * Compares two versions of a record, each in its text encoding, as `diff` gives
  * them. Leave one out if there is no such version. It compares values and not stamps.
  */
 export function recordDiff(before?: string, after?: string): RecordChange;
@@ -160,7 +152,7 @@ export function recordDiff(before?: string, after?: string): RecordChange;
 export function recordText(fields: RecordField[]): string;
 
 /**
- * What a copy sends to the copy that it syncs with. `SyncSession.request()` gives each request.
+ * What a copy sends to the copy that it syncs with. `Db.sync` gives each request to its `exchange`.
  * `Db.answerSync` answers it. Every part is optional. Each request and answer takes at most 512 KB.
  * The exception is a record larger than that, which travels alone. A request is plain JSON.
  */
@@ -233,16 +225,11 @@ export type SyncReply = {
 };
 
 /**
- * One sync on the asking copy. It lasts from `Db.askSync` to the `finishSync` call that returns
- * "same" or "differ". It holds what this copy has learned of the other copy's tree. It holds
- * nothing of this copy's own file, so the app may write to the database between steps.
+ * What `sync` did. `changed` lists the records the replies changed here, so the app can read them
+ * again. `same` says whether the two copies ended with the same records. They do unless one copy
+ * was written to during the sync.
  */
-export class SyncSession {
-  private constructor();
-  /** Returns the request to send now. */
-  request(): SyncRequest;
-  free(): void;
-}
+export type Synced = { changed: Changed[]; same: boolean };
 
 /**
  * A record that a merge changed in this database, so the app should read it again. Its collection
@@ -256,13 +243,6 @@ export type Changed = { collection: string; id: string };
  * database has never held the record. `recordDiff` compares them.
  */
 export type RecordDiff = { collection: string; id: string; before?: string; after?: string };
-
-/**
- * A record that `mergeFrom` changed, as it was before the merge and as it is after, each in its
- * text encoding. `before` is left out if the database did not hold the record. `recordDiff`
- * compares them.
- */
-export type Merged = Changed & { before?: string; after: string };
 
 /** Which copy a value comes from in a merge. `ours` is the database merged into. */
 export type Side = "ours" | "theirs";
@@ -350,7 +330,11 @@ export type ErrorCode =
  *   if ((error as DbError).code !== "exists") throw error;
  * }
  */
-export type DbError = Error & { code: ErrorCode };
+export type DbError = Error & {
+  code: ErrorCode;
+  /** The HTTP status the server answered with, for the codes "http" and "gone". */
+  status?: number;
+};
 
 /**
  * What a field of type `V` may hold: JSON. A `Date`, `Map`, `Set`, function or `bigint` is
@@ -499,17 +483,6 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): R;
   /**
-   * Makes many writes in one commit. Either all of them happen or none do. Use it to load in bulk.
-   *
-   * @throws {DbError} What `insert`, `update` and `delete` throw. Then none of the writes happen.
-   */
-  write(writes: Write<Schema>[]): void;
-  /**
-   * Merges in every record of another open database that differs from this one's. Returns the
-   * records it changed here, each as it was before the merge and as it is after.
-   */
-  mergeFrom(other: Db<Schema>): Merged[];
-  /**
    * Lists every record that this database and `other` hold differently, in key order. It reads only
    * the parts of the two files that differ, and changes neither.
    */
@@ -535,18 +508,6 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   verify(): void;
   /**
-   * Returns one record in its text encoding, in the form that `merge` takes. Returns `undefined` if
-   * this database has never held the record.
-   */
-  change(collection: string, id: string): Change | undefined;
-  /** Returns every record in the form that `merge` takes, in key order. It reads the whole file. */
-  changes(): Change[];
-  /**
-   * Merges changes from another database in one commit. The changes may come in any order, and any
-   * number of times. Returns the records it changed here.
-   */
-  merge(changes: Change[]): Changed[];
-  /**
    * Answers a request from a copy that syncs with this one. It merges in the records that the
    * request brings. Then it answers with the nodes and records that the request asks for, as much
    * as fits in 512 KB. It keeps nothing about who asked. So any copy may ask at any time, and a
@@ -557,21 +518,15 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   answerSync(request: SyncRequest): SyncReply;
   /**
-   * Starts a sync with another copy. Send `session.request()` to that copy, and finish with its
-   * answer. Each request and answer takes at most 512 KB of JSON.
+   * Syncs with another copy, such as a server's. `exchange` takes each request to that copy and
+   * resolves to that copy's `answerSync` reply. Other calls may read and write the database while
+   * it waits. A sync that fails partway needs no repair: sync again. An error that `exchange`
+   * throws reaches you as it is.
+   *
+   * @example
+   * const { changed } = await db.sync(async (request) => server.answerSync(request));
    */
-  askSync(): SyncSession;
-  /**
-   * Merges in `reply`, which is the answer to `session.request()`. Returns the records it changed
-   * here in `changed`, and what is left to do in `next`:
-   * - A request: send it, and finish with its answer the same way.
-   * - "same": both copies hold the same records.
-   * - "differ": one copy was written to while they synced, so ask again.
-   */
-  finishSync(
-    session: SyncSession,
-    reply: SyncReply,
-  ): { changed: Changed[]; next: SyncRequest | "same" | "differ" };
+  sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
   /**
    * Flushes and releases the file, so that it can be opened again. Afterwards, the object cannot be
    * used.

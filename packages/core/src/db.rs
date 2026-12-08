@@ -586,23 +586,6 @@ pub struct Tx<'d> {
 }
 
 impl Tx<'_> {
-    /// Applies one write in the form the JavaScript API and the command line take:
-    /// `{ op: "insert" | "update", collection, id, values }` or `{ op: "delete", collection, id }`.
-    pub fn apply(&mut self, write: &Json) -> Result<()> {
-        let text = |name: &str| {
-            write[name]
-                .as_str()
-                .ok_or_else(|| Error::Invalid(format!("a write needs a string `{name}`: {write}")))
-        };
-        let (collection, id) = (text("collection")?, text("id")?);
-        match text("op")? {
-            "insert" => self.insert(collection, id, write["values"].clone()),
-            "update" => self.update(collection, id, write["values"].clone()),
-            "delete" => self.delete(collection, id),
-            op => Err(Error::Invalid(format!("unknown write op {op:?}; it is insert, update or delete"))),
-        }
-    }
-
     /// Creates a record from a JSON object. Fails with `Error::Exists` for an ID that is in use,
     /// and with `Error::Deleted` for one that was deleted.
     pub fn insert(&mut self, collection: &str, id: &str, values: Json) -> Result<()> {

@@ -25,7 +25,7 @@ export const client = createClient(databases, {
   device: deviceName(),
   open: {
     tasks: () => ({
-      file: account, // One file for each account, so switching accounts never mixes their tasks.
+      file: `${account}.starling`, // One file for each account, so switching accounts never mixes their tasks.
       sync: {
         url: "/api/sync",
         live: `/api/live?key=${account}`, // A browser's socket can't send headers, so the key goes in the query.

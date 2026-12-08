@@ -188,24 +188,10 @@ a backup. Just sync again.
 
 [`@starlingdb/cloudflare`](packages/cloudflare) runs the server's copy in a Cloudflare Durable
 Object, one for each user. A Durable Object is a Cloudflare Worker instance with its own storage.
-`durableFile(ctx.storage)` is a database file kept in the object's SQLite storage. It is stored in
-pages of 16 KiB, one row each, so a commit writes only the pages it touched.
-
-```js
-import { DurableObject } from "cloudflare:workers";
-import { Db, durableFile } from "@starlingdb/cloudflare";
-
-export class UserDb extends DurableObject {
-  db = new Db(durableFile(this.ctx.storage), "server");
-  sync(request) {
-    return this.db.answerSync(request);
-  }
-}
-```
-
-`SyncedObject` is that object, already written for you. It adds what a real app needs: a WebSocket
-that tells each device when another device changed the copy, and a way to destroy a database for good.
-Extend it, and send it each device's requests:
+`SyncedObject` is that object. It keeps the database's file in the object's SQLite storage, in pages
+of 16 KiB, one row each, so a commit writes only the pages it touched. It answers each sync, tells
+each device on a WebSocket when another device changed the copy, and can destroy a database for
+good. Extend it, and send it each device's requests:
 
 ```js
 import { SyncedObject } from "@starlingdb/cloudflare";
@@ -257,16 +243,16 @@ const reply = db.answerSync(request); // for each request a device's `db.sync` s
   or a function that gives one before each request, for a token that is renewed. `send` sends each
   request. It is `fetch` unless you pass another, such as one that keeps its own cookies.
 
-When the server does not answer with a success, `httpExchange` throws a `SyncHttpError` that holds
-the `status`, with the code `"http"`. A 410 status means the server no longer has the database, and
-throws a `SyncGoneError`, with the code `"gone"`. A request that gets no answer fails with the code
+When the server does not answer with a success, `httpExchange` throws an error with the code
+`"http"` and the server's `status`. A 410 status means the server no longer has the database, and
+throws an error with the code `"gone"`. A request that gets no answer fails with the code
 `"network"`. A server with a live WebSocket sends
 `CHANGED` on it, and closes it with `GONE_CLOSE_CODE`.
 
 ### Files and tests
 
-A database's file can be any `SyncFile`: an object with six synchronous methods. `memoryFile`,
-`diskFile` and `durableFile` all have them. To check a file of your own, use `checkFile` from
+A database's file can be any `SyncFile`: an object with six synchronous methods. `memoryFile` and
+`diskFile` both have them. To check a file of your own, use `checkFile` from
 `@starlingdb/core/testing`. It tests the file against a model before you put a database in it.
 
 Where the tests and examples are:
@@ -295,10 +281,10 @@ So sealed records still merge field by field. Collection names, IDs and field na
 behind a keyed hash.
 
 ```js
-import { generateSecret, open } from "@starlingdb/core";
+import { generateSecret, importSecret, open } from "@starlingdb/core";
 
-const secret = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
-const db = await open("app.starling", { device, secret });
+const bytes = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
+const db = await open("app.starling", { device, secret: await importSecret(bytes) });
 await db.insert("todos", "t1", { title: "Buy milk", done: false });
 await db.sync(exchange);
 ```
@@ -318,8 +304,8 @@ device with the same secret. Before a sync sends anything, it reads the server's
 root. A device with another secret fails with the code `"secret"` and sends nothing, so one
 mistyped secret cannot leave the user's other devices unable to read the server's copy.
 
-`importSecret(bytes)` turns the secret into a key that never gives its bytes back. Keep that key,
-not the bytes. `open` takes either, and `@starlingdb/worker` takes only the key.
+`secret` is the key that `importSecret(bytes)` makes, never the bytes. The key never gives its bytes
+back, so keep the key, not the bytes. `@starlingdb/worker` takes the same key.
 `packages/ts/src/sealed.ts` has the details, and `packages/ts/tests/sealed.test.ts` has the tests.
 
 ## Where things live

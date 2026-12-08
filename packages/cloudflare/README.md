@@ -1,11 +1,8 @@
 # @starlingdb/cloudflare
 
 This package runs StarlingDB in Cloudflare Durable Objects. A Durable Object is a Cloudflare Worker
-instance with its own storage.
-
-- `SyncedObject` is the object that devices sync with, over the protocol in `@starlingdb/core/http`.
-- `durableFile` keeps a database's file in an object's SQLite storage, for an object you write
-  yourself.
+instance with its own storage. `SyncedObject` is the object that devices sync with, over the
+protocol in `@starlingdb/core/http`.
 
 ## Use it
 
@@ -54,7 +51,7 @@ a sync request it can read.
 
 ### Names it keeps for itself
 
-`SyncedObject` and `durableFile` store the database in the object's own storage, under these names.
+`SyncedObject` stores the database in the object's own storage, under these names.
 Do not use them for anything else.
 
 - The SQL tables `starling_file` and `starling_pages`.

@@ -46,7 +46,7 @@ export const client = createClient(databases, {
   device,
   open: {
     tasks: () => ({
-      file: "tasks",
+      file: "tasks.starling",
       sync: { url: "/api/sync", live: "/api/sync/live" }, // optional
     }),
   },

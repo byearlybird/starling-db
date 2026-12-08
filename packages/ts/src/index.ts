@@ -6,8 +6,6 @@
 // A BroadcastChannel carries "want" from a waiting tab to the tab that has the file.
 import { Db } from "./starlingdb.js";
 import type {
-  Change,
-  Changed,
   Collections,
   Found,
   NotAsync,
@@ -16,25 +14,27 @@ import type {
   ScalarField,
   Stamp,
   State,
+  Synced,
   Tx,
   Untyped,
   Where,
-  Write,
 } from "./starlingdb.js";
+import { engine } from "./engine";
+import type { Engine, SharedEngine } from "./engine";
 import { dbError } from "./error";
 import { load } from "./load";
 import { memoryFile } from "./memory-file";
 import { checkSecret, sealed } from "./sealed";
-import type { SealedDb, Secret } from "./sealed";
+import type { SealedDb } from "./sealed";
 import { askSync } from "./sync";
-import type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
+import type { SyncReply, SyncRequest } from "./sync";
 
 export { memoryFile } from "./memory-file";
 // These three read a record's text. They work once a database has been opened.
 export { recordDiff, recordFields, recordText } from "./starlingdb.js";
 export { generateSecret, importSecret } from "./sealed";
-export type { SealedDb, Secret } from "./sealed";
-export type { SyncReply, SyncRequest, SyncSession, Synced } from "./sync";
+export type { SealedDb } from "./sealed";
+export type { SyncReply, SyncRequest } from "./sync";
 export type {
   Change,
   Changed,
@@ -45,7 +45,6 @@ export type {
   Found,
   Json,
   JsonLike,
-  Merged,
   NotAsync,
   Order,
   Query,
@@ -57,17 +56,17 @@ export type {
   Stamp,
   State,
   SyncFile,
+  Synced,
   Tx,
   Untyped,
   Where,
-  Write,
 } from "./starlingdb.js";
 
 /**
  * A database that `open` or `openInMemory` gives. It has every call of `Db`, and each returns a
  * promise. A call rejects where the same call on `Db` throws. With `open`, each call waits for
- * this tab's turn with the file, which every tab of the app shares. It leaves out `mergeFrom`,
- * `diff` and `conflicts`, which take a second open database.
+ * this tab's turn with the file, which every tab of the app shares. It leaves out `diff` and
+ * `conflicts`, which take a second open database.
  *
  * @example
  * type Todo = { title: string; done: boolean };
@@ -201,30 +200,10 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
    * });
    */
   transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): Promise<R>;
-  /**
-   * Makes many writes in one commit. Either all of them happen or none do. Use it to load in bulk.
-   *
-   * @throws {DbError} What `insert`, `update` and `delete` throw. Then none of the writes happen.
-   * @example
-   * await db.write([
-   *   { op: "insert", collection: "todos", id: "t1", values: { title: "Buy milk", done: false } },
-   *   { op: "delete", collection: "todos", id: "t0" },
-   * ]);
-   */
-  write(writes: Write<Schema>[]): Promise<void>;
   /** The database's whole file. Use it to save the database elsewhere, or to open it with `openInMemory({ device, bytes })`. */
   toBytes(): Promise<Uint8Array<ArrayBuffer>>;
   /** How large the database's file is, in bytes. */
   sizeBytes(): Promise<number>;
-  /**
-   * Merges records that `change` or `changes` gave on another copy, in one commit. They may come
-   * in any order, and any number of times. Resolves to the records it changed here.
-   */
-  merge(changes: Change[]): Promise<Changed[]>;
-  /** One record as `merge` takes it, in its text encoding. `undefined` if the database has never held the record. */
-  change(collection: string, id: string): Promise<Change | undefined>;
-  /** Every record as `merge` takes it, in key order. It reads the whole file. */
-  changes(): Promise<Change[]>;
   /**
    * Syncs with another copy, such as a server's.
    * `exchange` takes each request to that copy and resolves to that copy's `answerSync` reply.
@@ -246,13 +225,6 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
    * "invalid" if it is not a request.
    */
   answerSync(request: SyncRequest): Promise<SyncReply>;
-  /** Starts a sync that you drive yourself, one step at a time. `sync` does this for you. See `Db.askSync`. */
-  askSync(): Promise<SyncSession>;
-  /** Merges in the answer to `session.request()`, and says what is left to do. See `Db.finishSync`. */
-  finishSync(
-    session: SyncSession,
-    reply: SyncReply,
-  ): Promise<{ changed: Changed[]; next: SyncRequest | "same" | "differ" }>;
   /**
    * Reads everything in the file and checks it against its hashes.
    *
@@ -308,12 +280,12 @@ export type DeviceOptions = {
    */
   device: string;
   /**
-   * Seals what this database syncs, so that the server cannot read it. It is 32 bytes, from
-   * `generateSecret`, or those bytes imported as a `CryptoKey` (see `Secret`), and the same on all
-   * of the user's devices. With it, `sync` sends sealed records, and the separate sync steps are
+   * Seals what this database syncs, so that the server cannot read it. It is the key that
+   * `importSecret` makes from the secret's 32 bytes, which come from `generateSecret` and are the
+   * same on all of the user's devices. With it, `sync` sends sealed records, and `answerSync` is
    * left out. See the README's "Syncing end-to-end encrypted".
    */
-  secret?: Secret;
+  secret?: CryptoKey;
 };
 
 /** What `open` takes. */
@@ -344,7 +316,7 @@ export function open<Schema extends Collections<Schema> = Untyped>(
 ): Promise<SharedDb<Schema>>;
 export function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
-  options: OpenOptions & { secret: Secret },
+  options: OpenOptions & { secret: CryptoKey },
 ): Promise<SealedDb<Schema>>;
 export function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
@@ -374,7 +346,7 @@ function checked<O extends DeviceOptions>(options: O): O {
 async function openFile<Schema extends Collections<Schema> = Untyped>(
   name: string,
   device: string,
-): Promise<SharedDb<Schema>> {
+): Promise<SharedEngine<Schema>> {
   await load();
   const canOpen =
     typeof navigator !== "undefined" &&
@@ -491,7 +463,7 @@ export function openInMemory<Schema extends Collections<Schema> = Untyped>(
   options: OpenInMemoryOptions & { secret?: undefined },
 ): Promise<SharedDb<Schema>>;
 export function openInMemory<Schema extends Collections<Schema> = Untyped>(
-  options: OpenInMemoryOptions & { secret: Secret },
+  options: OpenInMemoryOptions & { secret: CryptoKey },
 ): Promise<SealedDb<Schema>>;
 export function openInMemory<Schema extends Collections<Schema> = Untyped>(
   options: OpenInMemoryOptions,
@@ -513,7 +485,7 @@ export async function openInMemory<Schema extends Collections<Schema> = Untyped>
 async function openMemory<Schema extends Collections<Schema> = Untyped>(
   device: string,
   bytes?: Uint8Array,
-): Promise<SharedDb<Schema>> {
+): Promise<SharedEngine<Schema>> {
   await load();
   let db: Db<Schema> | undefined = new Db<Schema>(memoryFile(bytes), device);
   async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
@@ -545,13 +517,11 @@ function coded(error: unknown): never {
 function through<Schema extends Collections<Schema>>(
   held: <R>(run: (db: Db<Schema>) => R) => Promise<R>,
   close: () => Promise<void>,
-): SharedDb<Schema> {
-  const call = <R>(run: (db: Db<Schema>) => R) => held(run).catch(coded);
+): SharedEngine<Schema> {
+  const call = <R>(run: (db: Engine<Schema>) => R) => held((db) => run(engine(db))).catch(coded);
   return {
     sync: (exchange) => askSync(call, exchange),
     answerSync: (request) => call((db) => db.answerSync(request)),
-    askSync: () => call((db) => db.askSync()),
-    finishSync: (session, reply) => call((db) => db.finishSync(session, reply)),
     insert: (collection, id, values) => call((db) => db.insert(collection, id, values)),
     update: (collection, id, values) => call((db) => db.update(collection, id, values)),
     delete: (collection, id) => call((db) => db.delete(collection, id)),
@@ -566,7 +536,6 @@ function through<Schema extends Collections<Schema>>(
     deletedCount: (collection) => call((db) => db.deletedCount(collection)),
     root: () => call((db) => db.root()),
     transaction: (run) => call((db) => db.transaction(run)),
-    write: (writes) => call((db) => db.write(writes)),
     toBytes: () => call((db) => db.toBytes()),
     sizeBytes: () => call((db) => db.sizeBytes()),
     merge: (changes) => call((db) => db.merge(changes)),

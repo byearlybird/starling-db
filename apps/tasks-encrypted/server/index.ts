@@ -1,4 +1,4 @@
-import { SyncedObject } from "@starlingdb/cloudflare";
+import { recordText, SyncedObject } from "@starlingdb/cloudflare";
 
 type Env = { RELAYS: DurableObjectNamespace<Relay> };
 
@@ -7,8 +7,22 @@ export class Relay extends SyncedObject<Env> {
     super(ctx, env, "tasks-encrypted-relay"); // The name this copy writes under. No device may use the same name.
   }
 
+  /** Up to 50 live records as the server holds them, each in its text encoding: sealed values, with their stamps. */
   records() {
-    return this.db.changes().slice(0, 50);
+    return this.db
+      .collections()
+      .flatMap((collection) =>
+        this.db.query(collection, { limit: 50 }).map(({ id, values }) => {
+          const stamps = this.db.stamps(collection, id) ?? {};
+          const fields = Object.entries(values).map(([name, value]) => ({
+            name,
+            stamp: `${stamps[name].counter}.${stamps[name].device}`,
+            json: JSON.stringify(value),
+          }));
+          return { collection, id, record: recordText(fields) };
+        }),
+      )
+      .slice(0, 50);
   }
 }
 

@@ -23,12 +23,11 @@ export type SyncOptions = {
 };
 
 export type OpenOptions = {
-  /** The database's file in this origin's OPFS, without an extension. For example, `tasks` means `tasks.starling`. */
+  /** The database's file in this origin's OPFS, as `open` from `@starlingdb/core` takes it, such as `tasks.starling`. */
   file: string;
   /**
    * A key from `importSecret` in `@starlingdb/core`. If given, the database is sealed, as the
-   * `secret` option of core's `open` does. A second file, `<file>.starling.sealed`, holds the sealed
-   * mirror.
+   * `secret` option of core's `open` does. A second file, `<file>.sealed`, holds the sealed mirror.
    */
   secret?: CryptoKey;
   sync?: SyncOptions;
@@ -56,7 +55,6 @@ export type ToWorker =
     }
   | { type: "sync"; id: number; handle: number }
   | { type: "close"; id: number; handle: number; destroy: boolean }
-  | { type: "remove"; id: number; file: string }
   | { type: "fetched"; id: number; status: number; body: string }
   | { type: "fetch-failed"; id: number; message: string };
 

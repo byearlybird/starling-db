@@ -384,8 +384,11 @@ function keyOf(value: unknown, query: string): string {
     return `{${fields.join()}}`;
   }
   const kind = typeof value === "object" ? value.constructor?.name : typeof value;
-  throw new Error(
-    `the query "${query}" was given a ${kind}: its arguments must be plain data (strings, numbers, booleans, null, arrays and plain objects)`,
+  throw Object.assign(
+    new Error(
+      `the query "${query}" was given a ${kind}: its arguments must be plain data (strings, numbers, booleans, null, arrays and plain objects)`,
+    ),
+    { code: "invalid" },
   );
 }
 

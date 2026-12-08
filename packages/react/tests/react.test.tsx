@@ -117,7 +117,7 @@ test("components that open one file share it, and it's opened once, StrictMode o
   expect(opens).toEqual(["shared", "shared"]);
 });
 
-test("the client opens the database a component has open, and removes its files", async () => {
+test("the client opens the database a component has open, and destroys its files", async () => {
   const { client, NoteList } = setup();
   const { container } = await render(<NoteList file="kept" />);
   await settle();
@@ -127,7 +127,7 @@ test("the client opens the database a component has open, and removes its files"
   expect(container.textContent).toBe("One");
   await db.close();
 
-  await client.remove("notes", "kept");
+  await client.open("notes", "kept").destroy();
   expect(await client.open("notes", "kept").query.texts()).toEqual([]); // Its files were deleted.
 });
 
@@ -344,7 +344,12 @@ test("a query given something that isn't plain data says so", async () => {
     return null;
   }
   await quietly(() =>
-    expect(render(<Wrong />)).rejects.toThrow('the query "all" was given a Date'),
+    expect(render(<Wrong />)).rejects.toThrow(
+      expect.objectContaining({
+        code: "invalid",
+        message: expect.stringContaining('the query "all" was given a Date'),
+      }),
+    ),
   );
 });
 

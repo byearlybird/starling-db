@@ -38,7 +38,7 @@ function keyFor(secret: string): Promise<CryptoKey> {
 
 function sealedAt(key: string, secret: CryptoKey): OpenOptions {
   return {
-    file: key,
+    file: `${key}.starling`,
     secret,
     sync: {
       url: "/api/sync",
@@ -100,10 +100,10 @@ export function useProjects() {
   const left = projects(false);
   const names = useQueries("project", joined, "name"); // In the order of `joined`.
 
-  // Remove every left project, each time. This also catches a project left on another device.
-  // Removing a project that's already gone does nothing.
+  // Delete every left project, each time. This also catches a project left on another device.
+  // Deleting a project that's already gone does nothing.
   useEffect(() => {
-    for (const project of left) void client.remove("project", project);
+    for (const project of left) void client.open("project", project).destroy();
   }, [left.map(({ id }) => id).join()]);
 
   // Not loaded yet, or a key is still being imported, which would leave its project out.

@@ -1,6 +1,6 @@
 // The "Sync through a server" guide shows the regions of this file. `pnpm --filter docs check` checks their types.
 import { Db, diskFile } from "@starlingdb/core/node";
-import { handleSync, httpExchange, SyncHttpError } from "@starlingdb/core/http";
+import { handleSync, httpExchange } from "@starlingdb/core/http";
 import { open } from "@starlingdb/core";
 import type { DbError } from "@starlingdb/core";
 
@@ -78,9 +78,9 @@ const { changed } = await db.sync(exchange);
 try {
   await db.sync(exchange);
 } catch (error) {
-  const { code } = error as DbError;
+  const { code, status } = error as DbError;
   if (code === "gone") showAsGone();
-  else if (error instanceof SyncHttpError && error.status === 401) await signInAgain();
+  else if (status === 401) await signInAgain();
   else if (code !== "network" && code !== "http") throw error;
   // "network": offline. "http": the server is down. Sync again later.
 }

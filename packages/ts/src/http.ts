@@ -9,43 +9,6 @@ export const CHANGED = "changed";
 /** The code a server closes a live socket with when it no longer has the database. It is the socket version of HTTP 410. */
 export const GONE_CLOSE_CODE = 4410;
 
-/**
- * Thrown by `httpExchange` when the server answers with a status that is not a success. `status`
- * holds that status, so an app can tell a sign-in that ran out (401) from a server that is down
- * (503) without reading the message.
- *
- * @example
- * try {
- *   await db.sync(httpExchange(url, headers));
- * } catch (error) {
- *   if (error instanceof SyncHttpError && error.status === 401) await signInAgain();
- *   else throw error;
- * }
- */
-export class SyncHttpError extends Error {
-  /** The HTTP status the server answered with. */
-  readonly status: number;
-  /** "gone" for a 410, and "http" for any other status. */
-  readonly code: "http" | "gone";
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "SyncHttpError";
-    this.status = status;
-    this.code = status === 410 ? "gone" : "http";
-  }
-}
-
-/**
- * Thrown by `httpExchange` when the server answers 410, meaning it no longer has the database.
- * Syncing again will not help. The device keeps its own copy.
- */
-export class SyncGoneError extends SyncHttpError {
-  constructor() {
-    super(410, "the server no longer has this database");
-    this.name = "SyncGoneError";
-  }
-}
-
 /** The error codes that say the request is at fault, and not the server. */
 const REQUEST_AT_FAULT = new Set(["invalid", "version"]);
 
@@ -100,14 +63,20 @@ export type SyncFetch = (
  * `send` sends each request. It is the global `fetch` unless you pass another, such as one that
  * keeps its own cookies.
  *
- * @throws {SyncGoneError} When the server answers 410. Its code is "gone".
- * @throws {SyncHttpError} When the server answers with any other status that is not a success.
- * Its code is "http".
- * @throws {DbError} "network" when the request does not reach the server or its answer does not
- * come back, such as when the device is offline. The browser's own error is the `cause`.
+ * @throws {DbError} "gone" when the server answers 410: it no longer has the database, so syncing
+ * again will not help, and the device keeps its own copy. "http" when the server answers with any
+ * other status that is not a success. Both hold the server's `status`, so an app can tell a
+ * sign-in that ran out (401) from a server that is down (503).
+ * "network" when the request does not reach the server or its answer does not come back, such as
+ * when the device is offline. The browser's own error is the `cause`.
  * "invalid" when the answer is not JSON.
  * @example
- * await db.sync(httpExchange("/sync", async () => ({ Authorization: `Bearer ${await token()}` })));
+ * try {
+ *   await db.sync(httpExchange("/sync", async () => ({ Authorization: `Bearer ${await token()}` })));
+ * } catch (error) {
+ *   if ((error as DbError).status === 401) await signInAgain();
+ *   else throw error;
+ * }
  */
 export function httpExchange(
   url: string | URL,
@@ -123,10 +92,12 @@ export function httpExchange(
     }).catch((error: unknown) => {
       throw dbError("network", `the sync request to ${url} did not get an answer`, error);
     });
-    if (response.status === 410) throw new SyncGoneError();
+    if (response.status === 410) {
+      throw httpError(410, "gone", "the server no longer has this database");
+    }
     if (!response.ok) {
       const reason = await response.text().catch(() => "");
-      throw new SyncHttpError(response.status, `sync failed: ${response.status} ${reason}`);
+      throw httpError(response.status, "http", `sync failed: ${response.status} ${reason}`);
     }
     const text = await response.text().catch((error: unknown) => {
       throw dbError("network", `the answer from ${url} did not arrive whole`, error);
@@ -137,4 +108,9 @@ export function httpExchange(
       throw dbError("invalid", `the answer from ${url} is not JSON: ${text.slice(0, 60)}`, error);
     }
   };
+}
+
+/** An error with the HTTP `status` that the server answered with. */
+function httpError(status: number, code: "http" | "gone", message: string): DbError {
+  return Object.assign(dbError(code, message), { status });
 }

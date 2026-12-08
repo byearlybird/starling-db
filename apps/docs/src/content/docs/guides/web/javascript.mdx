@@ -102,7 +102,7 @@ import { createClientInMemory } from "@starlingdb/worker/memory";
 
 const client = createClientInMemory(databases, {
   device: "test",
-  open: { tasks: () => ({ file: "tasks" }) },
+  open: { tasks: () => ({ file: "tasks.starling" }) },
 });
 ```
 
@@ -114,5 +114,5 @@ database then syncs sealed, and the server can't read it. This is optional.
 [End-to-end encryption](/guides/encryption/) explains what it hides.
 
 ```ts
-tasks: () => ({ file: "tasks", secret, sync: { url: "/api/sync" } }),
+tasks: () => ({ file: "tasks.starling", secret, sync: { url: "/api/sync" } }),
 ```

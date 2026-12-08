@@ -1,5 +1,5 @@
 // The "End-to-end encryption" guide shows the regions of this file. `pnpm --filter docs check` checks their types.
-import { generateSecret, open } from "@starlingdb/core";
+import { generateSecret, importSecret, open } from "@starlingdb/core";
 import type { DbError } from "@starlingdb/core";
 import { httpExchange } from "@starlingdb/core/http";
 
@@ -8,8 +8,10 @@ declare const device: string;
 declare function askForTheSecretAgain(): void;
 
 // #region sealed
-// 32 bytes. Share it between the user's devices. Never send it to the server.
-const secret = generateSecret();
+// 32 bytes. Share them between the user's devices. Never send them to the server.
+const bytes = generateSecret();
+// The key that `open` takes. It never gives the bytes back.
+const secret = await importSecret(bytes);
 
 // "app.starling" holds the records in plain text, for queries.
 // A second file, "app.starling.sealed", holds the same records sealed. That copy syncs.
@@ -40,7 +42,7 @@ async function secretFromPassphrase(passphrase: string, userId: string): Promise
 
 const fromPassphrase = await open<{ todos: Todo }>("app.starling", {
   device,
-  secret: await secretFromPassphrase(passphrase, userId),
+  secret: await importSecret(await secretFromPassphrase(passphrase, userId)),
 });
 // #endregion
 

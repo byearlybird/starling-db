@@ -15,39 +15,30 @@
   ];
 
   async function seed(db: SharedDb): Promise<void> {
-    await db.write([
-      ...lists.map((name, index) => ({
-        op: "insert" as const,
-        collection: "lists",
-        id: name,
-        values: { name, position: index, archived: false },
-      })),
-      ...["ada", "grace", "linus"].map((id, index) => ({
-        op: "insert" as const,
-        collection: "people",
-        id,
-        values: {
+    await db.transaction((tx) => {
+      lists.forEach((name, index) => {
+        tx.insert("lists", name, { name, position: index, archived: false });
+      });
+      ["ada", "grace", "linus"].forEach((id, index) => {
+        tx.insert("people", id, {
           name: id[0].toUpperCase() + id.slice(1),
           email: `${id}@example.com`,
           address: { city: ["Oslo", "Lisbon", "Kyoto"][index], floor: index + 1 },
           roles: index === 0 ? ["owner", "editor"] : ["editor"],
           lastSeen: null,
-        },
-      })),
-      ...titles.map((title, index) => ({
-        op: "insert" as const,
-        collection: "todos",
-        id: `t-${String(index + 1).padStart(4, "0")}`,
-        values: {
+        });
+      });
+      titles.forEach((title, index) => {
+        tx.insert("todos", `t-${String(index + 1).padStart(4, "0")}`, {
           title,
           list: lists[index % lists.length],
           done: index % 4 === 0,
           due: `2026-12-${String((index % 28) + 1).padStart(2, "0")}`,
           tags: index % 3 === 0 ? ["quick"] : [],
           ...(index % 5 === 0 ? { notes: { text: "Ask before Friday", pinned: index % 2 === 0 } } : {}),
-        },
-      })),
-    ]);
+        });
+      });
+    });
     await db.update("todos", "t-0002", { done: true });
     await db.delete("todos", "t-0003");
     await db.insert("todos", "t-0099", { title: "Merge the phone's changes", list: "work", done: false, due: "2026-12-02", tags: [] });

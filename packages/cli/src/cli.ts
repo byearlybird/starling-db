@@ -4,11 +4,25 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { Db, diskFile, memoryFile } from "@starlingdb/core/node";
 import { recordDiff, recordFields } from "@starlingdb/core/wasm";
-import type { Json, Query, RecordDiff, Untyped, Write } from "@starlingdb/core/wasm";
+import type { Change, Changed, Json, Query, RecordDiff, Tx, Untyped } from "@starlingdb/core/wasm";
 import { HELP } from "./help";
 
 /** The device name for opening a file that the command never writes to. So this name never reaches a stamp. */
 const READER = "starlingdb-cli";
+
+/**
+ * The calls that the engine has besides its public ones, which apps do not use. The command line
+ * needs them to merge one way and to print every record as it is stored.
+ */
+type Engine = Db & {
+  mergeFrom(other: Db): (Changed & { before?: string; after: string })[];
+  changes(): Change[];
+};
+
+/** One write, as the `write` command takes it. */
+type Write =
+  | { op: "insert" | "update"; collection: string; id: string; values: Json }
+  | { op: "delete"; collection: string; id: string };
 
 /** A mistake in how the command was called. It exits 2. Any other error exits 1. */
 class Usage extends Error {}
@@ -209,13 +223,35 @@ function write(path: string, text: string): Json {
   if (parsed === null || typeof parsed !== "object") {
     throw new Error("the writes must be a JSON array of writes, or one write");
   }
-  const writes = (Array.isArray(parsed) ? parsed : [parsed]) as Write<Untyped>[];
+  const writes = (Array.isArray(parsed) ? parsed : [parsed]) as Write[];
   const created = !existsSync(path);
   // A name that no other run has used. So however a file is copied, two different writes never get the same stamp.
   const device = `cli-${randomBytes(8).toString("hex")}`;
   const db = openFile(path, device);
-  db.write(writes);
+  // One transaction, so that the writes happen all or none, in one commit.
+  db.transaction((tx) => writes.forEach((one) => apply(tx, one)));
   return { written: writes.length, root: root(db), device, created };
+}
+
+/** Makes one write in `tx`. */
+function apply(tx: Tx<Untyped>, write: Write) {
+  const { op, collection, id } = write ?? {};
+  if (typeof collection !== "string" || typeof id !== "string") {
+    throw Object.assign(
+      new Error(`a write needs a string \`collection\` and \`id\`: ${JSON.stringify(write)}`),
+      { code: "invalid" },
+    );
+  }
+  const values = (write as { values?: Untyped[string] }).values as Untyped[string];
+  if (op === "insert") tx.insert(collection, id, values);
+  else if (op === "update") tx.update(collection, id, values);
+  else if (op === "delete") tx.delete(collection, id);
+  else {
+    throw Object.assign(
+      new Error(`unknown write op ${JSON.stringify(op)}; it is insert, update or delete`),
+      { code: "invalid" },
+    );
+  }
 }
 
 function diff(path: string, other: string): Json {
@@ -240,7 +276,7 @@ function merge(
   const conflicts = base ? db.conflicts(other, base) : null;
   // A dry run merges into a copy of this file held in memory. So it runs the real merge, and shows only the records the merge would change.
   const merged = dryRun ? new Db(memoryFile(db.toBytes()), READER) : db;
-  const changed = merged.mergeFrom(other).map(difference);
+  const changed = (merged as Engine).mergeFrom(other).map(difference);
   if (dryRun) return { changed, conflicts, dryRun: true };
   // `sameRecords` is false when this file holds records that the other lacks. To make the two the same, merge the other way.
   return { changed, conflicts, root: root(db), sameRecords: db.root() === other.root() };
@@ -267,7 +303,7 @@ function verify(path: string): Json {
 function dump(path: string): Json[] {
   // Keys run by collection, then ID. But `a.b/x` sorts before `a/x`, so put the collections in order.
   const byCollection = new Map<string, Json[]>();
-  for (const { collection, id, record } of open(path).changes()) {
+  for (const { collection, id, record } of (open(path) as Engine).changes()) {
     const fields = recordFields(record);
     const line: Json = fields
       ? {

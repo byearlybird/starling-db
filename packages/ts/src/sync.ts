@@ -1,8 +1,10 @@
-// Joins the asking steps, `Db.askSync` and `Db.finishSync`, across the waits for each answer.
-// The sync rules live in the crate, in `sync.rs`.
-import type { Changed, Db, SyncReply, SyncRequest, SyncSession } from "./starlingdb.js";
+// Joins the asking steps, `askSync` and `finishSync`, across the waits for each answer, for a
+// database that is reached one call at a time. `Db.sync` does the same in the crate, in `wasm.rs`,
+// for a database that is held throughout. The sync rules live in the crate, in `sync.rs`.
+import type { Engine, SyncSession } from "./engine";
+import type { Changed, SyncReply, SyncRequest, Synced } from "./starlingdb.js";
 
-export type { SyncReply, SyncRequest, SyncSession } from "./starlingdb.js";
+export type { SyncReply, SyncRequest, Synced } from "./starlingdb.js";
 
 /**
  * How many times one sync compares the two copies before it leaves the rest to the next sync. A
@@ -10,15 +12,12 @@ export type { SyncReply, SyncRequest, SyncSession } from "./starlingdb.js";
  */
 const SYNC_ROUNDS = 4;
 
-/** What `db.sync` did. `changed` lists the records the answers changed here. `same` says whether the two copies ended with the same records. */
-export type Synced = { changed: Changed[]; same: boolean };
-
 /**
  * Syncs the database that `call` reaches with the copy that `exchange` reaches.
  * Returns the records the answers changed, and whether the copies ended the same.
  * `call` runs a function on the database with nothing else between its steps.
  */
-export async function askSync<D extends Db<any>>(
+export async function askSync<D extends Engine<any>>(
   call: <R>(run: (db: D) => R) => Promise<R>,
   exchange: (request: SyncRequest) => Promise<SyncReply>,
 ): Promise<Synced> {

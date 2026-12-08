@@ -29,18 +29,17 @@ that needs your code to change.
 ```ts
 open<Schema>(name, { device, secret? })           // a file in the browser, in a dedicated worker
 openInMemory<Schema>({ device, bytes?, secret? }) // in memory, anywhere
-new Db<Schema>(file, device)                      // on a server: a file from diskFile or durableFile
+new Db<Schema>(file, device)                      // on your own server: a file from diskFile
 ```
 
-| Option   | Required | What it is                                                                                                                                                |
-| -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device` | Yes      | The name of this copy in its writes. Your app makes it once and stores it. See [Choose a device name](/merging/#choose-a-device-name).                    |
-| `secret` | No       | 32 bytes from `generateSecret`, or a key from `importSecret` (`Secret`). Seals what the database syncs. See [End-to-end encryption](/guides/encryption/). |
-| `bytes`  | No       | For `openInMemory`: a database's file, or what `toBytes` gave, to start from.                                                                             |
+| Option   | Required | What it is                                                                                                                                              |
+| -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device` | Yes      | The name of this copy in its writes. Your app makes it once and stores it. See [Choose a device name](/merging/#choose-a-device-name).                  |
+| `secret` | No       | A key from `importSecret`, made from the 32 bytes of `generateSecret`. Seals what the database syncs. See [End-to-end encryption](/guides/encryption/). |
+| `bytes`  | No       | For `openInMemory`: a database's file, or what `toBytes` gave, to start from.                                                                           |
 
 `open` and `openInMemory` resolve to a `SharedDb`. It has the calls of `Db` below, and each returns
-a promise. With a `secret`, they resolve to a `SealedDb`, which leaves out `answerSync`, `askSync`
-and `finishSync`.
+a promise. With a `secret`, they resolve to a `SealedDb`, which leaves out `answerSync`.
 
 ## Calls on a database
 
@@ -54,7 +53,6 @@ transaction's `tx` has the calls in the first two tables.
 | `insert(collection, id, values)` | Creates a record. The values must be JSON.                                                                                     | `"exists"`, `"deleted"`, `"invalid"`                    |
 | `update(collection, id, values)` | Sets the fields you give. Keeps the others.                                                                                    | `"not-found"`, `"deleted"`                              |
 | `delete(collection, id)`         | Deletes a record and retires its ID. Does nothing if it is already deleted.                                                    | `"not-found"`                                           |
-| `write(writes)`                  | Makes many writes in one commit: all of them or none.                                                                          | As the three above                                      |
 | `transaction((tx) => ...)`       | Runs your function, and commits what it wrote as one commit. The function must not be async. If it throws, nothing is written. | What the function throws, or `"invalid"` if it is async |
 
 ### Read
@@ -76,19 +74,17 @@ transaction's `tx` has the calls in the first two tables.
 
 ### Merge and sync
 
-| Call                                  | What it does                                                                        |
-| ------------------------------------- | ----------------------------------------------------------------------------------- |
-| `sync(exchange)`                      | Syncs with another copy. `SharedDb` only. Returns `{ changed, same }`.              |
-| `answerSync(request)`                 | Answers one request of another copy's sync.                                         |
-| `askSync()`, `finishSync()`           | The steps that `sync` is made of, for a copy that drives its own sync.              |
-| `merge(changes)`                      | Merges records that `change` or `changes` gave on another copy.                     |
-| `change(collection, id)`, `changes()` | One record, or every record, in the form that `merge` takes.                        |
-| `root()`                              | The root hash. Two copies have equal roots exactly when they hold the same records. |
-| `mergeFrom(other)`                    | `Db` only. Merges in another open database.                                         |
-| `diff(other)`                         | `Db` only. Lists the records that two open databases hold differently.              |
-| `conflicts(other, base)`              | `Db` only. Lists the edits that a merge would drop.                                 |
+| Call                     | What it does                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `sync(exchange)`         | Syncs with another copy. Returns `{ changed, same }`.                               |
+| `answerSync(request)`    | Answers one request of another copy's sync.                                         |
+| `root()`                 | The root hash. Two copies have equal roots exactly when they hold the same records. |
+| `diff(other)`            | `Db` only. Lists the records that two open databases hold differently.              |
+| `conflicts(other, base)` | `Db` only. Lists the edits that a merge would drop.                                 |
 
-`recordDiff(before, after)` compares two versions of a record that `diff` or `mergeFrom` gave.
+To merge two copies, sync one with the other: `a.sync(async (request) => b.answerSync(request))`.
+
+`recordDiff(before, after)` compares two versions of a record that `diff` gave.
 `recordFields(record)` and `recordText(fields)` take a record's text apart and put it together.
 In the main entry, these three work once a database has been opened.
 
@@ -109,8 +105,6 @@ From `@starlingdb/core/http`:
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `httpExchange(url, headers?, send?)` | The `exchange` for `db.sync`. `headers` is an object, or a function that gives one before each request. `send` sends each request, and is `fetch` unless you pass another. |
 | `handleSync(request, db)`            | The server's half. Answers a `Request` with a `Response`.                                                                                                                  |
-| `SyncHttpError`                      | Thrown when the server does not answer with a success. Has the `status`, and the code `"http"`.                                                                            |
-| `SyncGoneError`                      | A `SyncHttpError` with status 410 and the code `"gone"`: the server no longer has the database.                                                                            |
 | `CHANGED`                            | `"changed"`: what a server sends on a live socket when its copy changed.                                                                                                   |
 | `GONE_CLOSE_CODE`                    | `4410`: the code a server closes a live socket with when the database is gone.                                                                                             |
 
@@ -132,7 +126,7 @@ your own code throws, such as in the function you pass to `sync`, reaches you as
 `"invalid"` · `"exists"` · `"not-found"` · `"deleted"` · `"version"` · `"damaged"` · `"busy"` ·
 `"unusable"` · `"io"` · `"closed"` · `"secret"` · `"network"` · `"http"` · `"gone"`
 
-`SyncHttpError` has the code `"http"`, and `SyncGoneError` has `"gone"`. `diskFile` fails with
+An error with the code `"http"` or `"gone"` also has the server's HTTP `status`. `diskFile` fails with
 `"not-found"` for a missing file when you pass `{ create: false }`, and with `"busy"` when another
 process has the file open.
 
@@ -140,14 +134,14 @@ process has the file open.
 
 These are set in the library. You cannot change them today.
 
-| Value                                                   | Is                                                                                                                                     |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| The size of a sync request or answer                    | At most 512 KB. A larger record travels alone.                                                                                         |
-| The sync protocol version                               | 1, sent as `v` in each request.                                                                                                        |
-| How often one `sync` compares the copies                | Up to 4 times. It compares again only if a copy was written to while it ran. Then `same` is `false`, and the next sync sends the rest. |
-| How long `open` waits for the file of a tab that closed | 2 seconds.                                                                                                                             |
-| The lock that `open` holds between tabs                 | A Web Lock and a `BroadcastChannel`, both named `starlingdb:<name>`.                                                                   |
-| The mirror of a sealed database                         | The file `<name>.sealed`, beside the database.                                                                                         |
-| The lock beside a file on disk                          | `<file>.lock`, and `<file>.lock.break` while a left-over lock is removed.                                                              |
-| The names `SyncedObject` stores under                   | The SQL tables `starling_file` and `starling_pages`, and the key `starling_destroyed`.                                                 |
-| The secret                                              | 32 bytes, or an HKDF `CryptoKey` with the usage `"deriveKey"`, as `importSecret` gives. `@starlingdb/worker` takes only the key.       |
+| Value                                                   | Is                                                                                                                                        |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| The size of a sync request or answer                    | At most 512 KB. A larger record travels alone.                                                                                            |
+| The sync protocol version                               | 1, sent as `v` in each request.                                                                                                           |
+| How often one `sync` compares the copies                | Up to 4 times. It compares again only if a copy was written to while it ran. Then `same` is `false`, and the next sync sends the rest.    |
+| How long `open` waits for the file of a tab that closed | 2 seconds.                                                                                                                                |
+| The lock that `open` holds between tabs                 | A Web Lock and a `BroadcastChannel`, both named `starlingdb:<name>`.                                                                      |
+| The mirror of a sealed database                         | The file `<name>.sealed`, beside the database.                                                                                            |
+| The lock beside a file on disk                          | `<file>.lock`, and `<file>.lock.break` while a left-over lock is removed.                                                                 |
+| The names `SyncedObject` stores under                   | The SQL tables `starling_file` and `starling_pages`, and the key `starling_destroyed`.                                                    |
+| The secret                                              | An HKDF `CryptoKey` with the usage `"deriveKey"`, as `importSecret` gives from 32 bytes. Core and `@starlingdb/worker` take only the key. |

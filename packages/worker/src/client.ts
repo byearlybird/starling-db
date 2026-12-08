@@ -1,5 +1,6 @@
 import type { SyncFetch } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
+import { dbError } from "./error";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
 /** A query or mutator as the page calls it: without the transaction, and returning a promise. */
@@ -30,7 +31,10 @@ export type Controls = {
    * Calls on the handle reject after it closes.
    */
   close(): Promise<void>;
-  /** Closes the database for everyone in this tab who opened it, and deletes its files from this browser. */
+  /**
+   * Closes the database for everyone in this tab who opened it, and deletes its files from this
+   * browser, sealed or not. To delete a database that isn't open, open it and destroy it.
+   */
   destroy(): Promise<void>;
 };
 
@@ -73,14 +77,6 @@ export type Client<
     ...arg: Parameters<Open[K]>
   ): Handle<Databases[K]>;
   /**
-   * Deletes a database's files from this browser, sealed or not.
-   * Closes the database first if it's open in this tab.
-   */
-  remove<K extends keyof Databases & string>(
-    database: K,
-    ...arg: Parameters<Open[K]>
-  ): Promise<void>;
-  /**
    * The name of the file a database is kept in, as its opener says.
    * Two openers that give the same name open one database.
    */
@@ -115,7 +111,8 @@ export function createClient<
 ): Client<Databases, Open> {
   const { device } = options;
   if (typeof device !== "string" || device === "") {
-    throw new TypeError(
+    throw dbError(
+      "invalid",
       "createClient needs a `device`: a name for this browser's copy, which the app stores",
     );
   }
@@ -192,9 +189,10 @@ export function createClient<
   }
 
   function optionsFor(database: string, arg: unknown[]): OpenOptions {
-    if (!databases[database]) throw new Error(`no database is named "${database}"`);
+    if (!databases[database]) throw dbError("invalid", `no database is named "${database}"`);
     const opener = options.open[database];
-    if (!opener) throw new Error(`createClient's \`open\` doesn't say how "${database}" is opened`);
+    if (!opener)
+      throw dbError("invalid", `createClient's \`open\` doesn't say how "${database}" is opened`);
     return opener(...arg);
   }
 
@@ -232,22 +230,17 @@ export function createClient<
 
     file: (database, ...arg) => optionsFor(database, arg).file,
 
-    async remove(database, ...arg) {
-      const { file } = optionsFor(database, arg);
-      await shared.get(`${database}\n${file}`)?.shut();
-      await request({ type: "remove", file });
-    },
-
     open(database, ...arg) {
       const kind = databases[database];
       const openOptions = optionsFor(database, arg);
       const pollMs = openOptions.sync?.pollMs;
       if (pollMs !== undefined && !(pollMs > 0)) {
-        throw new TypeError(`sync.pollMs must be more than 0, not ${pollMs}`);
+        throw dbError("invalid", `sync.pollMs must be more than 0, not ${pollMs}`);
       }
       if (ArrayBuffer.isView(openOptions.secret)) {
-        throw new TypeError(
-          "secret is a key, not bytes: pass the bytes to importSecret from @starlingdb/core",
+        throw dbError(
+          "invalid",
+          "a secret is a key, not bytes: pass the bytes to importSecret from @starlingdb/core",
         );
       }
       const sharedAs = `${database}\n${openOptions.file}`;
@@ -265,17 +258,28 @@ export function createClient<
       };
       handles.set(handle, state);
       updateOverall();
-      // Post `open` before any call, so every call reaches the worker after its database is opened.
-      post({
-        type: "open",
-        handle,
-        database,
-        device,
-        fetchOnPage: !!options.fetch,
-        ...openOptions,
-      });
+      // Posted before any message about this handle, so that each reaches the worker after its
+      // database is opened. A database destroyed before the end of this task, such as one opened
+      // only to be destroyed, is opened without syncing, so that it never reaches the server.
+      let posted = false;
+      const postOpen = (sync = true) => {
+        if (posted) return;
+        posted = true;
+        const { sync: syncOptions, ...rest } = openOptions;
+        post({
+          type: "open",
+          handle,
+          database,
+          device,
+          fetchOnPage: !!options.fetch,
+          ...rest,
+          ...(sync && { sync: syncOptions }),
+        });
+      };
+      queueMicrotask(() => postOpen());
       let shutting: Promise<void> | undefined;
       const shut = (destroy: boolean) => {
+        postOpen(!destroy);
         if (shared.get(sharedAs)?.db === db) shared.delete(sharedAs);
         shutting ??= (async () => {
           await request({ type: "close", handle, destroy });
@@ -297,7 +301,10 @@ export function createClient<
           state.statusListeners.add(listener);
           return () => state.statusListeners.delete(listener);
         },
-        sync: () => request({ type: "sync", handle }),
+        sync: () => {
+          postOpen();
+          return request({ type: "sync", handle });
+        },
         close: async () => {
           const open = shared.get(sharedAs);
           if (open?.db === db && --open.opens > 0) return;
@@ -309,7 +316,10 @@ export function createClient<
         Object.fromEntries(
           Object.keys(kind[group]).map((name) => [
             name,
-            (...args: unknown[]) => request({ type: "call", handle, group, name, args }),
+            (...args: unknown[]) => {
+              postOpen();
+              return request({ type: "call", handle, group, name, args });
+            },
           ]),
         );
       // Copies the property descriptors, so `status` stays a getter.

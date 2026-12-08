@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { memoryFile, openInMemory } from "@starlingdb/core";
-import { handleSync, httpExchange, SyncGoneError, SyncHttpError } from "@starlingdb/core/http";
-import type { SyncReply, SyncRequest } from "@starlingdb/core";
+import { handleSync, httpExchange } from "@starlingdb/core/http";
+import type { SyncReply, SyncRequest, Tx } from "@starlingdb/core";
 import init, { Db } from "@starlingdb/core/wasm";
 
 await init();
@@ -33,13 +33,12 @@ const sent = (request: SyncRequest) => request.changes?.length ?? 0;
 const received = (reply: SyncReply) => reply.changes?.length ?? 0;
 const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
 
-const todos = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({
-    op: "insert" as const,
-    collection: "todos" as const,
-    id: `t${String(i).padStart(4, "0")}`,
-    values: { title: `Todo ${i}`, done: false },
-  }));
+/** Writes `count` todos in one transaction. */
+const todos = (count: number) => (tx: Tx<Schema>) => {
+  for (let i = 0; i < count; i++) {
+    tx.insert("todos", `t${String(i).padStart(4, "0")}`, { title: `Todo ${i}`, done: false });
+  }
+};
 
 test("two devices sync through a server's copy", async () => {
   const { db, requests, replies, exchange } = server();
@@ -87,7 +86,7 @@ test("a sync moves what differs, within 512 KB a message", async () => {
     await openInMemory<Schema>({ device: "laptop" }),
     await openInMemory<Schema>({ device: "phone" }),
   ];
-  await laptop.write(todos(9000));
+  await laptop.transaction(todos(9000));
   await laptop.sync(exchange);
   // The phone holds nothing, so it takes every record, one page at a time.
   requests.length = replies.length = 0;
@@ -114,7 +113,7 @@ test("an answer that never arrives needs no making up for", async () => {
     await openInMemory<Schema>({ device: "laptop" }),
     await openInMemory<Schema>({ device: "phone" }),
   ];
-  await laptop.write(todos(2000));
+  await laptop.transaction(todos(2000));
   await laptop.sync(exchange);
   await phone.sync(exchange);
 
@@ -141,7 +140,7 @@ test("an answer that never arrives needs no making up for", async () => {
 test("a record written while a request is out goes with the same call", async () => {
   const { db, state, exchange } = server();
   const laptop = await openInMemory<Schema>({ device: "laptop" });
-  await laptop.write(todos(500));
+  await laptop.transaction(todos(500));
   await laptop.sync(exchange);
   db.update("todos", "t0100", { done: true });
 
@@ -176,36 +175,42 @@ test("a device that is always being written to stops asking, and loses nothing",
   expect(db.count("todos")).toBe(written);
 });
 
-test("a copy in a page answers, and its steps can be taken one at a time", async () => {
-  const [laptop, phone] = [
-    await openInMemory<Schema>({ device: "laptop" }),
-    await openInMemory<Schema>({ device: "phone" }),
-  ];
-  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
+test("a Db syncs on its own, with a copy in a page that answers", async () => {
+  const laptop = new Db<Schema>(memoryFile(), "laptop");
+  const phone = await openInMemory<Schema>({ device: "phone" });
+  laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
   // The phone's root differs, so it answers with its root's summary. From that, the laptop knows
   // which records differ. It asks for one and sends the other.
-  const session = await laptop.askSync();
-  const first = session.request();
-  expect(first).toEqual({ v: 1, root: (await laptop.root())! });
-  const { changed, next } = await laptop.finishSync(session, await phone.answerSync(first));
-  expect(changed).toEqual([]);
-  expect(next).toEqual({
-    v: 1,
-    keys: ["todos/b"],
-    changes: [expect.objectContaining({ id: "a" })],
+  const requests: SyncRequest[] = [];
+  const synced = await laptop.sync(async (request) => {
+    requests.push(request);
+    return phone.answerSync(request);
   });
-  const last = await laptop.finishSync(session, await phone.answerSync(next as SyncRequest));
-  expect(last).toEqual({ changed: [{ collection: "todos", id: "b" }], next: "same" });
-  session.free();
+  expect(synced).toEqual({ changed: [{ collection: "todos", id: "b" }], same: true });
+  expect(requests).toEqual([
+    { v: 1, root: expect.any(String) },
+    { v: 1, keys: ["todos/b"], changes: [expect.objectContaining({ id: "a" })] },
+  ]);
 
+  // Other calls run while the sync waits for an answer.
   await phone.insert("todos", "c", { title: "Water plants", done: false });
-  expect(await phone.sync((request) => laptop.answerSync(request))).toEqual({
-    changed: [],
+  const waiting = laptop.sync(async (request) => {
+    await Promise.resolve();
+    return phone.answerSync(request);
+  });
+  laptop.insert("todos", "d", { title: "Ship", done: false });
+  expect((await waiting).changed).toEqual([{ collection: "todos", id: "c" }]);
+
+  // An error that `exchange` throws reaches the caller as it is.
+  const lost = new Error("the answer was lost");
+  await expect(laptop.sync(() => Promise.reject(lost))).rejects.toBe(lost);
+
+  expect(await phone.sync(async (request) => laptop.answerSync(request))).toMatchObject({
     same: true,
   });
-  expect(await phone.root()).toBe(await laptop.root());
+  expect(await phone.root()).toBe(laptop.root());
 });
 
 test("a request that is not one changes nothing", async () => {
@@ -407,15 +412,15 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
 
     answer = async () => new Response("sign in again", { status: 401 });
     const refused = await laptop.sync(exchange).catch((error) => error);
-    expect(refused).toBeInstanceOf(SyncHttpError);
-    expect(refused).not.toBeInstanceOf(SyncGoneError);
-    expect([refused.status, refused.message]).toEqual([401, "sync failed: 401 sign in again"]);
+    expect([refused.code, refused.status, refused.message]).toEqual([
+      "http",
+      401,
+      "sync failed: 401 sign in again",
+    ]);
 
     answer = (request) => handleSync(request, undefined);
     const gone = await laptop.sync(exchange).catch((error) => error);
-    expect(gone).toBeInstanceOf(SyncGoneError);
-    expect(gone).toBeInstanceOf(SyncHttpError);
-    expect([gone.status, gone.name]).toEqual([410, "SyncGoneError"]);
+    expect([gone.code, gone.status]).toEqual(["gone", 410]);
   } finally {
     globalThis.fetch = realFetch;
   }

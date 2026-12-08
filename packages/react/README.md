@@ -19,8 +19,11 @@ export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
   device, // a name for this browser's copy, which your app makes once and stores
   open: {
-    tasks: () => ({ file: "tasks", sync: { url: "/api/sync" } }),
-    project: (id: string) => ({ file: `project-${id}`, sync: { url: `/api/projects/${id}/sync` } }),
+    tasks: () => ({ file: "tasks.starling", sync: { url: "/api/sync" } }),
+    project: (id: string) => ({
+      file: `project-${id}.starling`,
+      sync: { url: `/api/projects/${id}/sync` },
+    }),
   },
 });
 
@@ -189,8 +192,8 @@ that name the same file share one handle.
 A database syncs only while it's open. So keep a hook mounted for each database that should stay in
 step.
 
-Outside a component's lifetime, use the client itself. `client.open("project", id)` and
-`client.remove("project", id)` name a database the same way the hooks do.
+Outside a component's lifetime, use the client itself. `client.open("project", id)` names a database
+the same way the hooks do. To delete one, `client.open("project", id).destroy()`.
 
 ## How a query loads
 
@@ -226,7 +229,7 @@ memory. Pass it to `createHooks` in place of the real client:
 ```ts
 const client = createClientInMemory(databases, {
   device: "test",
-  open: { tasks: () => ({ file: "tasks" }) },
+  open: { tasks: () => ({ file: "tasks.starling" }) },
 });
 const { useDatabase, useQuery } = createHooks(client);
 ```

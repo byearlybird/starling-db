@@ -64,9 +64,9 @@ async function handle(request: DemoRequest): Promise<DemoState> {
     case "start":
       await closeAll();
       main = await openInMemory<Crm>({ device: "main" });
-      await main.write(
-        SEED.map(({ id, values }) => ({ op: "insert", collection: "contacts", id, values })),
-      );
+      await main.transaction((tx) => {
+        for (const { id, values } of SEED) tx.insert("contacts", id, values);
+      });
       break;
     case "run": {
       if (!main) throw new Error("the demo has not started");

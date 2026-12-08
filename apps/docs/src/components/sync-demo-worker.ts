@@ -32,14 +32,11 @@ async function sync(laptop: Db, phone: Db): Promise<void> {
 async function seed(laptop: Db): Promise<void> {
   const titles = ["Buy milk", "Ship the release", "Book flights"];
   const nowMs = Date.now();
-  await laptop.write(
-    titles.map((title, index) => ({
-      op: "insert",
-      collection: "todos",
-      id: crypto.randomUUID(),
-      values: { title, done: false, createdAtMs: nowMs + index },
-    })),
-  );
+  await laptop.transaction((tx) => {
+    titles.forEach((title, index) => {
+      tx.insert("todos", crypto.randomUUID(), { title, done: false, createdAtMs: nowMs + index });
+    });
+  });
 }
 
 async function deviceState(db: Db): Promise<DeviceState> {

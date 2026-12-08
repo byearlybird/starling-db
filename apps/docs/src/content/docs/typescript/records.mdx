@@ -121,7 +121,7 @@ function. In JavaScript, the call fails with the code `"invalid"`, and nothing i
 function throws an error, nothing is saved.
 :::
 
-To load many records at once, pass a list of writes to `write`. It saves them all together.
+To load many records at once, write them all in one transaction. It saves them all together.
 
 <Code code={region(source, "bulk")} lang="ts" />
 

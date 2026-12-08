@@ -36,18 +36,18 @@ write instead.
   mirror opened with another secret than it was sealed with also fails with `"secret"`. The mirror
   and the server's copy now hold a record `key/check`.
 - **A sync request must say its version in `v`.** One without it fails with `"invalid"`, and
-  `handleSync` answers it 400. Requests that `sync` and `askSync` make already hold it.
-- **`@starlingdb/worker` takes a `secret` only as a key from `importSecret`,** not as bytes. The
-  secret's bytes then never reach the page's code, the messages to the worker, or the worker.
-  Import the key once, keep it (IndexedDB stores it as it is), and open with it. `open` throws for
-  bytes, and a key of another kind fails the first call. Core's `open` and `openInMemory` still take either.
+  `handleSync` answers it 400. Requests that `sync` makes already hold it.
+- **`secret` is only a key from `importSecret`,** not bytes, in core's `open` and `openInMemory`
+  and in `@starlingdb/worker`. The secret's bytes then never reach the page's code, the messages to
+  the worker, or the worker. Import the key once, keep it (IndexedDB stores it as it is), and open
+  with it. Bytes fail with `"invalid"`, and so does a key of another kind.
 
   ```ts
   // Before
   tasks: () => ({ file: "tasks", secret: bytes }),
   // Now: before creating the client, because openers are synchronous
   const secret = await importSecret(bytes);
-  tasks: () => ({ file: "tasks", secret }),
+  tasks: () => ({ file: "tasks.starling", secret }),
   ```
 
 - **`open` and `openInMemory` take the device name in an options object.** The name is required.
@@ -72,7 +72,22 @@ write instead.
 - **`SyncedObject.close()` is now `destroy()`,** and its `closed` is now `destroyed`. The method
   deletes everything the object holds, which `close` did not say. The storage key is now
   `starling_destroyed`, so an object closed before this change no longer reads as destroyed.
-- **`SyncGone` is now `SyncGoneError`.** It extends the new `SyncHttpError`, and has `status` 410.
+- **`SyncGone` is gone: check the code.** `httpExchange` throws an error with the code `"gone"`
+  and `status` 410 when the server no longer has the database.
+
+  ```ts
+  // Before
+  if (error instanceof SyncGone) showAsGone();
+  // Now
+  if ((error as DbError).code === "gone") showAsGone();
+  ```
+
+- **`@starlingdb/worker` and `@starlingdb/react` give their errors a code,** as core does:
+  `"invalid"` for a call they can't make, such as an async query, a `pollMs` of 0 or a missing
+  `device`, and `"closed"` for a call on a closed database. Check the code, not the message.
+- **`@starlingdb/worker`'s `file` is the whole file name.** The library no longer adds
+  `.starling`. Write `file: "tasks.starling"` where you wrote `file: "tasks"`, to keep the same
+  file. The sealed mirror is `<file>.sealed`.
 - **`handleSync` answers 400 for a bad request,** including one that brings a record that is not
   one. Before, it threw, which most servers turn into a 500. The body holds the reason.
 - **`answerSync` fails with `"invalid"` for a request whose record is not one.** It was
@@ -101,15 +116,30 @@ write instead.
     secret,
   );
   // Now
-  const db = await open("app.starling", { device, secret });
+  const db = await open("app.starling", { device, secret: await importSecret(bytes) });
   ```
 
 - **The `answerSync(db, request)` function.** Call `db.answerSync(request)` instead.
+- **`write([...])`.** Write several records in one `transaction` instead. The command line's
+  `write` still takes a list of writes.
+
+  ```ts
+  // Before
+  await db.write([{ op: "insert", collection: "todos", id, values }]);
+  // Now
+  await db.transaction((tx) => tx.insert("todos", id, values));
+  ```
+
+- **`merge`, `change`, `changes`, `mergeFrom`, `askSync` and `finishSync`.** Merge two copies by
+  syncing one with the other, which every `Db` can now do:
+  `await a.sync(async (request) => b.answerSync(request))`.
+- **`client.remove` in `@starlingdb/worker`.** Open the database and destroy it:
+  `client.open("project", id).destroy()`. Opened and destroyed in one go, it never syncs.
 
 ### Added
 
-- **Error codes for sync over HTTP.** `SyncHttpError` has the code `"http"`, and `SyncGoneError`
-  has `"gone"`. A request that gets no answer fails with `"network"`, and an answer that is not JSON
+- **Error codes for sync over HTTP.** A server that does not answer with a success gives the code
+  `"http"`, and one that answers 410 gives `"gone"`. Both errors hold the HTTP `status`. A request that gets no answer fails with `"network"`, and an answer that is not JSON
   with `"invalid"`.
 - **`JsonLike` and `NotAsync`,** the types behind the two rules above.
 - **`createClient` takes a `fetch`.** The worker's sync requests are then
@@ -119,21 +149,18 @@ write instead.
   have a `live` socket.
 - **`httpExchange` takes a function that sends each request,** as its third argument. It is
   `fetch` unless you pass another.
-- **`importSecret(bytes)`** imports a secret's 32 bytes as a key. Web Crypto never lets the key
-  give its bytes back. Core's `secret` option takes the bytes or the key, which seal alike. The type
-  is `Secret`.
+- **`importSecret(bytes)`** imports a secret's 32 bytes as the key that the `secret` option takes.
+  Web Crypto never lets the key give its bytes back.
 - **Error codes.** Every error from the database has a `code`, of the type `ErrorCode`. Check it
   instead of the message.
-- **`SyncHttpError`.** `httpExchange` throws it when the server does not answer with a success. Its
-  `status` holds the HTTP status.
+- **`Db.sync(exchange)`,** on a server or under Node, as `SharedDb` has it in a browser.
 - **`httpExchange` takes a function for its headers,** called before each request. Use it for a
   token that is renewed.
 - **A version in the sync protocol.** Each request carries `v: 1`. A copy refuses a request of a
-  later version than it knows, with the code `"version"`. A request without `v` is version 1, so
-  copies from before this change still sync.
+  later version than it knows, with the code `"version"`.
 - **`SharedDb.deletedCount`.** It was on `Db` only.
 - **More exports from `@starlingdb/core`:** the types `Scalar`, `ScalarField`, `Json`, `Untyped`,
-  `Order`, `Conflict`, `Merged`, `RecordDiff`, `RecordChange` and `RecordField`, and the functions
+  `Order`, `Conflict`, `RecordDiff`, `RecordChange` and `RecordField`, and the functions
   `recordDiff`, `recordFields` and `recordText`.
 - **Rust: `starlingdb::api`,** the API that every language's binding sits on. Its `Database` can be
   shared between threads.

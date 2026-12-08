@@ -80,16 +80,18 @@ const bytes: Uint8Array = db.toBytes();
 const size: number = db.sizeBytes();
 db.insert("lists", "inbox", { name: "Inbox" });
 db.update("todos", "t1", { done: true });
-db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 } }]);
 
 const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", {
   where: { done: false },
 });
 const byList: Map<string | null | undefined, number> = db.countBy("todos", "listID");
 
-const changed: { collection: string; id: string }[] = db.merge([
-  { collection: "todos", id: "t1", record: "deleted" },
-]);
+// @ts-expect-error copies merge through `sync`, and writes go together in a transaction
+db.merge([{ collection: "todos", id: "t1", record: "deleted" }]);
+// @ts-expect-error the same
+db.mergeFrom(db);
+// @ts-expect-error the same
+db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 } }]);
 
 const title: string | undefined = db.transaction((tx) => {
   tx.update("todos", "t1", { done: true });
@@ -166,11 +168,11 @@ db.insert("lists", "inbox", {});
 db.update("todos", "t1", { done: 1 });
 // @ts-expect-error counting by a field that holds no scalar
 db.countBy("todos", "tags");
-// @ts-expect-error a write whose values belong to another collection
-db.write([{ op: "insert", collection: "lists", id: "l1", values: { title: "x" } }]);
 db.transaction((tx) => {
   // @ts-expect-error the same checks apply on a transaction
   tx.query("todos", { where: { done: 1 } });
+  // @ts-expect-error values that belong to another collection
+  tx.insert("lists", "l1", { title: "x" });
 });
 
 // ---- without a schema, anything JSON can hold ----
@@ -180,20 +182,20 @@ untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { at: "asc" } })
 
 export { open, byPriority, byList, title };
 
-// The steps of asking, and the answer between them.
-const session = db.askSync();
-const next = db.finishSync(session, db.answerSync(session.request())).next;
-const synced: boolean = next === "same" || (next !== "differ" && next.keys !== undefined);
+// Asking, and the answer.
+const synced: Promise<boolean> = db
+  .sync(async (request) => db.answerSync(request))
+  .then(({ same, changed }) => same && changed.every(({ id }) => id !== ""));
+// @ts-expect-error the exchange resolves to a reply
+void db.sync(async () => ({}));
 db.answerSync({ v: 1, nodes: "", keys: ["todos/t1"] });
-// @ts-expect-error the budget is fixed
-db.askSync(64 * 1024);
+// @ts-expect-error the steps of a sync are internal
+db.askSync();
 db.answerSync({ v: 1, changes: [] });
 // @ts-expect-error a request says its version
 db.answerSync({ changes: [] });
 // @ts-expect-error a request has no such part
 db.answerSync({ device: "laptop" });
-// @ts-expect-error a session is made by askSync, not by hand
-db.finishSync({ request: () => ({}) }, {});
 
 // @ts-expect-error a file must have all six methods
 new DbClass({ read: () => 0, write: () => 0 }, "server");

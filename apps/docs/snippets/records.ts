@@ -47,21 +47,14 @@ function toggleDone(id: string) {
 // #endregion
 
 // #region bulk
-await db.write([
-  {
-    op: "insert",
-    collection: "todos",
-    id: crypto.randomUUID(),
-    values: { title: "Ship", done: false, priority: 3, tags: [] },
-  },
-  {
-    op: "insert",
-    collection: "todos",
-    id: crypto.randomUUID(),
-    values: { title: "Book flights", done: false, priority: 1, tags: ["home"] },
-  },
-  { op: "update", collection: "lists", id: "home", values: { name: "At home" } },
-]);
+const toLoad: Todo[] = [
+  { title: "Ship", done: false, priority: 3, tags: [] },
+  { title: "Book flights", done: false, priority: 1, tags: ["home"] },
+];
+await db.transaction((tx) => {
+  for (const todo of toLoad) tx.insert("todos", crypto.randomUUID(), todo);
+  tx.update("lists", "home", { name: "At home" });
+});
 // #endregion
 
 // #region where

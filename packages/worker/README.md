@@ -51,7 +51,7 @@ export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
   device, // a name for this browser's copy: see below
   open: {
-    tasks: () => ({ file: "tasks" }), // how each database is opened, stated once
+    tasks: () => ({ file: "tasks.starling" }), // how each database is opened, stated once
   },
 });
 const db = client.open("tasks");
@@ -98,26 +98,25 @@ opener's name plus that argument everywhere:
 
 ```ts
 open: {
-  tasks: () => ({ file: "tasks", sync: { url: "/api/sync" } }),
-  project: (id: string) => ({ file: `project-${id}`, sync: { url: `/api/projects/${id}/sync` } }),
+  tasks: () => ({ file: "tasks.starling", sync: { url: "/api/sync" } }),
+  project: (id: string) => ({ file: `project-${id}.starling`, sync: { url: `/api/projects/${id}/sync` } }),
 }
 
 client.open("tasks");
 client.open("project", id);
-client.remove("project", id);
 ```
 
 An opener takes at most one argument. To pass several values, put them in an object. The options
 are:
 
-| Option         |                                                                                                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file`         | The file's name in this origin's OPFS, without an extension.                                                                                                                              |
-| `secret`       | A key from `importSecret` in `@starlingdb/core`, not bytes. Seals (encrypts) every record before it syncs, as core's `secret` option does. Keeps a second file, `<file>.starling.sealed`. |
-| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                                                                           |
-| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops.                                               |
-| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                                                                      |
-| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                                                                |
+| Option         |                                                                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`         | The file's name in this origin's OPFS, as you'd pass it to core's `open`, such as `tasks.starling`.                                                                              |
+| `secret`       | A key from `importSecret` in `@starlingdb/core`, not bytes. Seals (encrypts) every record before it syncs, as core's `secret` option does. Keeps a second file, `<file>.sealed`. |
+| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                                                                  |
+| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops.                                      |
+| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                                                             |
+| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                                                       |
 
 On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`. It
 answers at `url`, and it is the socket at `live`.
@@ -126,8 +125,9 @@ answers at `url`, and it is the socket at `live`.
   already open, you get the same handle. It closes once every `open` of it has closed.
 - **An opener is synchronous.** Some file names or keys take work to find, such as one derived from
   a secret. Work those out before you create the client, for example with a top-level `await`.
-- **`client.remove`** deletes a database's files from this browser, sealed or not. If the database
-  is open in this tab, it closes it first.
+- **`db.destroy()`** closes a database and deletes its files from this browser, sealed or not. To
+  delete one that isn't open, open it and destroy it at once: `client.open("project", id).destroy()`.
+  Opened and destroyed in one go, it never syncs.
 - **`client.file`** gives the name of the file that holds a database.
 
 `device` (an option of `createClient`) names this browser's copy in the records it writes. It is
@@ -155,7 +155,10 @@ const client = createClient(databases, {
   device,
   fetch, // each request goes from the worker to the page, and the answer back
   open: {
-    tasks: () => ({ file: "tasks", sync: { url: "https://sync.example.com/sync", pollMs: 5000 } }),
+    tasks: () => ({
+      file: "tasks.starling",
+      sync: { url: "https://sync.example.com/sync", pollMs: 5000 },
+    }),
   },
 });
 ```
@@ -164,7 +167,9 @@ const client = createClient(databases, {
 `sync.pollMs` so that other devices' changes arrive.
 
 A call rejects with the error its query or mutator threw in the worker. An error from the database
-keeps its `code`, such as `"exists"` or `"not-found"`. A sync that the server refused keeps its HTTP
+keeps its `code`, such as `"exists"` or `"not-found"`. So does every error this library throws:
+`"invalid"` for a call it can't make, such as an async query, and `"closed"` for a database that
+was closed. A sync that the server refused keeps its HTTP
 `status`.
 
 ## Status
@@ -181,8 +186,7 @@ keeps its `code`, such as `"exists"` or `"not-found"`. A sync that the server re
 
 ## What your app must handle
 
-- When a database opens, closes or is deleted. `client.remove` deletes any database, and
-  `db.destroy()` deletes one you have open.
+- When a database opens, closes or is deleted. `db.destroy()` deletes one.
 - Calls to its own server that aren't syncs, such as invites.
 - A read-then-write that spans two databases. Read from one, and pass the result to a mutator of the
   other.
@@ -201,7 +205,7 @@ import { createClientInMemory } from "@starlingdb/worker/memory";
 
 const client = createClientInMemory(
   { tasks: Tasks },
-  { device: "test", open: { tasks: () => ({ file: "tasks" }) } },
+  { device: "test", open: { tasks: () => ({ file: "tasks.starling" }) } },
 );
 const db = client.open("tasks");
 await db.mutate.add("Buy milk");

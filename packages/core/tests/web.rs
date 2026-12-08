@@ -123,11 +123,9 @@ fn a_database_opens_from_another_ones_bytes() -> Test {
 #[wasm_bindgen_test]
 async fn values_cross_as_plain_javascript() -> Test {
     let db = open("values.starling", "laptop", true).await?;
-    db.write(js(r#"[
-        {"op":"insert","collection":"todos","id":"t1","values":{"title":"Buy milk","list":"home","tags":["errand"],"note":null}},
-        {"op":"insert","collection":"todos","id":"t2","values":{"title":"Ship","list":"work","tags":[],"place":{"city":"Oslo"}}},
-        {"op":"insert","collection":"todos","id":"t3","values":{"title":"Call","tags":[]}}
-    ]"#))?;
+    db.insert("todos", "t1", js(r#"{"title":"Buy milk","list":"home","tags":["errand"],"note":null}"#))?;
+    db.insert("todos", "t2", js(r#"{"title":"Ship","list":"work","tags":[],"place":{"city":"Oslo"}}"#))?;
+    db.insert("todos", "t3", js(r#"{"title":"Call","tags":[]}"#))?;
 
     assert_eq!(
         json(&db.get("todos", "t2")?),

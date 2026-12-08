@@ -91,8 +91,8 @@ const secret = await importSecret(bytes);
 const db = await open("app.starling", { device, secret });
 ```
 
-Core's `open` takes the bytes or the key, and both seal alike. `@starlingdb/worker` takes only the
-key, so the bytes never reach the messages to its worker.
+`open` takes only the key, never the bytes, and so does `@starlingdb/worker`. So the bytes never
+reach the messages to its worker.
 
 ## What the server still sees
 

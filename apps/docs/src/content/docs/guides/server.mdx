@@ -31,11 +31,10 @@ When a sync fails, its error's `code` says why:
 
 - **`"network"`:** the request did not reach the server, or its answer did not come back. The
   device may be offline. Sync again later.
-- **`"http"`:** the server answered with an error status. The error is a `SyncHttpError`, and its
-  `status` is the HTTP status. So you can tell a sign-in that ran out (401) from a server that is
-  down (503).
+- **`"http"`:** the server answered with an error status. The error's `status` is the HTTP status.
+  So you can tell a sign-in that ran out (401) from a server that is down (503).
 - **`"gone"`:** the server answered 410. It no longer has the database, so syncing again will not
-  help. The error is a `SyncGoneError`, which is also a `SyncHttpError`.
+  help.
 
 <Code code={region(source, "errors")} lang="ts" />
 

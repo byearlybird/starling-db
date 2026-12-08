@@ -165,6 +165,25 @@ test("a query that writes is refused, and writes nothing", async () => {
   expect(await db.query.count()).toBe(0);
 });
 
+test("every error that the library throws has a code, as core's do", async () => {
+  const { starling } = setup();
+  const code = (promise: Promise<unknown>) => promise.catch((error) => error.code);
+  const db = starling.open("tasks", { file: "codes" });
+  expect(await code(db.query.late())).toBe("invalid");
+  expect(await code(db.query.sneak())).toBe("invalid");
+  expect(() => (starling.open as (name: string) => unknown)("nothing")).toThrow(
+    expect.objectContaining({ code: "invalid" }),
+  );
+  expect(() =>
+    starling.open("tasks", { file: "never-polls", sync: { url: "/api/sync", pollMs: -1 } }),
+  ).toThrow(expect.objectContaining({ code: "invalid" }));
+  expect(() =>
+    createClient(databases, { worker: () => null as never, device: "", open: {} as never }),
+  ).toThrow(expect.objectContaining({ code: "invalid" }));
+  await db.close();
+  expect(await code(db.query.all())).toBe("closed");
+});
+
 test("the client in memory needs no worker", async () => {
   const starling = createClientInMemory(databases, {
     device: "laptop",
@@ -181,11 +200,11 @@ test("a closed database's calls reject; destroy removes its files", async () => 
   const db = starling.open("tasks", { file: "gone" });
   await db.mutate.add("a", "One");
   await db.destroy();
-  expect(files.has("gone.starling") || closed.has("gone.starling")).toBe(false);
+  expect(files.has("gone") || closed.has("gone")).toBe(false);
   expect(await rejection(db.query.all())).toBe("that database was closed");
 });
 
-test("remove deletes a database's files, sealed or not, closing it first if it's open", async () => {
+test("destroy deletes a database's files, sealed or not, whether it was open or not", async () => {
   const { starling, files, closed } = setup();
   const left = () => [...files.keys(), ...closed.keys()].filter((file) => file.startsWith("old"));
   const db = starling.open("tasks", {
@@ -194,7 +213,7 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   });
   await db.mutate.add("a", "One");
   expect(left().length).toBeGreaterThan(0);
-  await starling.remove("tasks", { file: "old" }); // Removed while open, by its name alone, without its secret.
+  await db.destroy();
   expect(left()).toEqual([]);
   expect(await rejection(db.query.all())).toBe("that database was closed");
 
@@ -204,9 +223,25 @@ test("remove deletes a database's files, sealed or not, closing it first if it's
   });
   await again.mutate.add("a", "One");
   await again.close();
-  await starling.remove("tasks", { file: "old" }); // Removed while closed.
+  // Opened again only to destroy it, with another secret than it was sealed with: it can't be
+  // read, and is deleted all the same.
+  await starling
+    .open("tasks", { file: "old", secret: await importSecret(new Uint8Array(32)) })
+    .destroy();
   expect(left()).toEqual([]);
-  await starling.remove("tasks", { file: "never-there" }); // Nothing to delete is not an error.
+  await starling.open("tasks", { file: "never-there" }).destroy(); // Nothing to delete is not an error.
+});
+
+test("a database opened only to be destroyed never syncs", async () => {
+  let requests = 0;
+  globalThis.fetch = (async () => {
+    requests++;
+    return new Response("no", { status: 500 });
+  }) as unknown as typeof fetch;
+  const { starling } = setup();
+  await starling.open("tasks", { file: "left", sync: { url: "/api/sync" } }).destroy();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(requests).toBe(0);
 });
 
 test("a database opened with a key from importSecret syncs sealed, so the server cannot read it", async () => {
@@ -223,11 +258,11 @@ test("a database opened with a key from importSecret syncs sealed, so the server
   await db.mutate.add("a", "Hidden");
   await db.sync();
   expect(await server.collections()).toEqual(["key", "sealed"]); // "key" holds the key check
-  expect(JSON.stringify(await server.changes())).not.toContain("Hidden");
+  expect(JSON.stringify(await server.query("sealed"))).not.toContain("Hidden");
   expect(await db.query.all()).toEqual([{ id: "a", title: "Hidden", done: false }]);
 
   // A device that opens the same secret's bytes in core reads it.
-  const phone = await openInMemory({ device: "phone", secret: bytes });
+  const phone = await openInMemory({ device: "phone", secret: await importSecret(bytes) });
   await phone.sync(async (request) => server.answerSync(request));
   expect(await phone.get("tasks", "a")).toEqual({ title: "Hidden", done: false });
 });

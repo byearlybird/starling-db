@@ -35,9 +35,9 @@ export const client = createClient(databases, {
   device: deviceName(),
   // Files are named by person, so each person who uses this browser has their own set.
   open: {
-    home: () => ({ file: `${person}-home`, sync: syncAt("/api/home") }),
+    home: () => ({ file: `${person}-home.starling`, sync: syncAt("/api/home") }),
     project: (id: string) => ({
-      file: `${person}-project-${id}`,
+      file: `${person}-project-${id}.starling`,
       sync: syncAt(`/api/projects/${id}`),
     }),
   },
@@ -58,10 +58,10 @@ export function useProjects() {
   const left = ids(false);
   const names = useQueries("project", joined, "name"); // In the order of `joined`.
 
-  // Remove every left project, each time. This also catches a project left while this device was
-  // off. Removing a project that's already gone does nothing.
+  // Delete every left project, each time. This also catches a project left while this device was
+  // off. Deleting a project that's already gone does nothing.
   useEffect(() => {
-    for (const id of left) void client.remove("project", id);
+    for (const id of left) void client.open("project", id).destroy();
   }, [left.join()]);
 
   return (

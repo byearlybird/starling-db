@@ -1,14 +1,17 @@
 // `api` as JavaScript classes. `api` does the work, in JSON. This file only carries each value
 // between JavaScript and JSON, and gives JavaScript the names and shapes it expects: `undefined`
 // for nothing, a `Map` for counts, and an `Error` with a `code` for a failure.
+use std::collections::BTreeMap;
+
 use serde_json::Value as Json;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
 
 use crate::api::{self, Database, Operations, Transaction};
 use crate::db::Db;
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::query::Scalar;
-use crate::sync::SyncSession;
+use crate::sync::{ROUNDS, SyncSession};
 use crate::{Error, Result};
 
 type Thrown<T> = std::result::Result<T, JsValue>;
@@ -302,12 +305,6 @@ impl WasmDb {
         thrown(self.db.delete(collection, id))
     }
 
-    /// Makes many writes in one call and one commit, all or none. `writes` is an array of
-    /// `{ op: "insert" | "update", collection, id, values }` and `{ op: "delete", collection, id }`.
-    pub fn write(&self, writes: JsValue) -> Thrown<()> {
-        thrown(from_js(&writes, "writes").and_then(|writes| self.db.write(&writes)))
-    }
-
     /// The record's values, or `undefined` if it is missing or deleted.
     pub fn get(&self, collection: &str, id: &str) -> Thrown<JsValue> {
         thrown(self.db.get(collection, id)).map(optional_to_js)
@@ -427,6 +424,14 @@ impl WasmDb {
         Ok(to_js(&thrown(reply)?))
     }
 
+    /// Syncs with the copy that `exchange` reaches. `exchange` takes each request to that copy and
+    /// resolves to its `answerSync` reply. Resolves to `{ changed, same }`, as `api::Database::sync`
+    /// returns. An error that `exchange` throws reaches the caller as it is.
+    pub fn sync(&self, exchange: js_sys::Function) -> js_sys::Promise {
+        let db = self.db.clone();
+        wasm_bindgen_futures::future_to_promise(async move { sync_with(&db, &exchange).await.map(|synced| to_js(&synced)) })
+    }
+
     /// Starts a sync with another copy. Send `session.request()` there, and finish with its answer.
     #[wasm_bindgen(js_name = askSync)]
     pub fn ask_sync(&self) -> Thrown<WasmSyncSession> {
@@ -447,6 +452,34 @@ impl WasmDb {
     pub fn close(self) -> Thrown<()> {
         thrown(self.db.close())
     }
+}
+
+/// `api::Database::sync`, with an `exchange` that resolves later. The database is not held while
+/// `exchange` runs, so other calls can read and write it meanwhile.
+async fn sync_with(db: &Database, exchange: &js_sys::Function) -> Thrown<Json> {
+    let mut all = BTreeMap::new();
+    let mut same = false;
+    for _ in 0..ROUNDS {
+        let mut session = thrown(db.ask_sync())?;
+        let mut request = session.request().to_json();
+        let next = loop {
+            let answer = exchange.call1(&JsValue::UNDEFINED, &to_js(&request))?;
+            let reply = JsFuture::from(js_sys::Promise::resolve(&answer)).await?;
+            let mut finished = thrown(from_js(&reply, "a sync reply").and_then(|reply| db.finish_sync(&mut session, &reply)))?;
+            if let Json::Array(changed) = finished["changed"].take() {
+                all.extend(changed.into_iter().map(|record| (record.to_string(), record)));
+            }
+            match finished["next"].take() {
+                Json::String(next) => break next,
+                next => request = next,
+            }
+        };
+        same = next == "same";
+        if same {
+            break;
+        }
+    }
+    Ok(serde_json::json!({ "changed": all.into_values().collect::<Vec<_>>(), "same": same }))
 }
 
 #[wasm_bindgen(js_class = Tx)]

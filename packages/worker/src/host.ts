@@ -1,7 +1,8 @@
 import type { SealedDb, SharedDb } from "@starlingdb/core";
-import { GONE_CLOSE_CODE, httpExchange, SyncGoneError } from "@starlingdb/core/http";
+import { GONE_CLOSE_CODE, httpExchange } from "@starlingdb/core/http";
 import type { SyncFetch } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
+import { dbError } from "./error";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
 type Db = SharedDb | SealedDb;
@@ -67,14 +68,8 @@ export function host(port: Port, databases: Record<string, DatabaseDefinition>, 
       return;
     }
     try {
-      if (data.type === "remove") {
-        // Remove every file a database may have, whichever exist. Deleting needs no secret.
-        for (const file of filesOf(data.file)) await storage.remove(file);
-        post({ type: "result", id: data.id, value: undefined });
-        return;
-      }
       const database = opened.get(data.handle);
-      if (!database) throw new Error("that database was closed");
+      if (!database) throw dbError("closed", "that database was closed");
       post({ type: "result", id: data.id, value: await database.handle(data) });
       if (data.type === "close") opened.delete(data.handle);
     } catch (error) {
@@ -94,7 +89,7 @@ export function host(port: Port, databases: Record<string, DatabaseDefinition>, 
 
 /** Every file a database named `file` may have: the database and its sealed mirror. */
 function filesOf(file: string): string[] {
-  return [`${file}.starling`, `${file}.starling.sealed`];
+  return [file, `${file}.sealed`];
 }
 
 class Opened {
@@ -118,8 +113,9 @@ class Opened {
   ) {
     const { file, secret, device } = options;
     this.db = (async () => {
-      if (!kind) throw new Error(`no database is named "${options.database}": add it to serve()`);
-      return storage.open(`${file}.starling`, { device, secret });
+      if (!kind)
+        throw dbError("invalid", `no database is named "${options.database}": add it to serve()`);
+      return storage.open(file, { device, secret });
     })();
     this.db.catch(() => {}); // Not lost: the first call on it reports why it didn't open.
     this.tabs = new BroadcastChannel(`@starlingdb/worker:${file}`);
@@ -132,7 +128,7 @@ class Opened {
   }
 
   async handle(
-    message: Exclude<ToWorker, { type: "open" | "remove" | "fetched" | "fetch-failed" }>,
+    message: Exclude<ToWorker, { type: "open" | "fetched" | "fetch-failed" }>,
   ): Promise<unknown> {
     if (message.type === "sync") return this.sync();
     if (message.type === "close") return this.close(message.destroy);
@@ -140,17 +136,20 @@ class Opened {
     const { group, name } = message;
     const what = group === "queries" ? "query" : "mutator";
     const run = Object.hasOwn(this.kind![group], name) ? this.kind![group][name] : undefined;
-    if (!run) throw new Error(`"${name}" is not a ${what} of "${this.options.database}"`);
+    if (!run) throw dbError("invalid", `"${name}" is not a ${what} of "${this.options.database}"`);
     let wrote = false;
     const result = await db.transaction((tx) => {
       const noted = noting(tx, () => {
         // Thrown inside the transaction, so the write is rolled back.
-        if (group === "queries") throw new Error(`${name} is a query, so it can't write`);
+        if (group === "queries") throw dbError("invalid", `${name} is a query, so it can't write`);
         wrote = true;
       });
       const result = run(noted, ...message.args);
       if (result instanceof Promise)
-        throw new Error(`${name} is async: a ${what} runs in a transaction, which is synchronous`);
+        throw dbError(
+          "invalid",
+          `${name} is async: a ${what} runs in a transaction, which is synchronous`,
+        );
       return result;
     });
     if (wrote) {
@@ -199,7 +198,7 @@ class Opened {
       } while (this.again && !this.closed);
       this.status("synced");
     } catch (error) {
-      if (error instanceof SyncGoneError) this.stop();
+      if ((error as { code?: unknown } | undefined)?.code === "gone") this.stop();
       // Offline, or the server is down. What was written waits here and goes with the next sync.
       else this.status("offline");
       throw error;

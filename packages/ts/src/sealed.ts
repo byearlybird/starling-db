@@ -33,7 +33,8 @@
 //
 // An app reaches this through the `secret` option of `open` and `openInMemory`.
 import { dbError } from "./error";
-import type { SharedDb, Synced, SyncReply, SyncRequest } from "./index";
+import type { SharedEngine } from "./engine";
+import type { SharedDb, SyncRequest } from "./index";
 import { recordFields, recordText } from "./starlingdb.js";
 import type { Change, Changed, Collections, RecordField, Tx, Untyped } from "./starlingdb.js";
 
@@ -49,59 +50,57 @@ const CHECK_KEY = `${CHECK_COLLECTION}/${CHECK_ID}`;
 
 /**
  * What `open` and `openInMemory` give when they are passed a `secret`. It is `SharedDb`, with `sync`
- * syncing the sealed mirror. The separate sync steps are left out, because they would skip the
- * sealing.
+ * syncing the sealed mirror and merging what it brought into the app's database. `answerSync` is
+ * left out, because it would skip the sealing.
  */
 export type SealedDb<Schema extends Collections<Schema> = Untyped> = Omit<
   SharedDb<Schema>,
-  "answerSync" | "askSync" | "finishSync"
-> & {
-  /** Syncs the mirror with the server's copy, then merges what it brought into the app's database. Returns what changed there. */
-  sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
-};
+  "answerSync"
+>;
 
 /**
- * Makes a new secret for the `secret` option of `open`: 32 random bytes. Share it between a user's
- * devices, and keep it from the server. Whoever has it can read the data, and without it the
- * server's copy cannot be read.
+ * Makes a new secret: 32 random bytes. Share them between a user's devices, and keep them from the
+ * server. Whoever has them can read the data, and without them the server's copy cannot be read.
+ * `importSecret` turns them into the key that the `secret` option takes.
  *
  * @example
- * const secret = generateSecret();
- * const db = await open("app.starling", { device, secret });
+ * const bytes = generateSecret(); // to share with the user's other devices
+ * const db = await open("app.starling", { device, secret: await importSecret(bytes) });
  */
 export function generateSecret(): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(32));
 }
 
 /**
- * What the `secret` option takes: 32 bytes from `generateSecret`, or those bytes as a key from
- * `importSecret`. Both forms of one secret seal alike. `@starlingdb/worker` takes only the key.
- */
-export type Secret = Uint8Array | CryptoKey;
-
-/**
- * Imports a secret's 32 bytes as a key for the `secret` option: an HKDF key that can `deriveKey`.
- * Web Crypto never lets an HKDF key be extractable, so no script can read the bytes back out of it.
- * Keep the key, which IndexedDB stores as it is, and not the bytes.
+ * Imports a secret's 32 bytes as the key that the `secret` option takes: an HKDF key that can
+ * `deriveKey`. Web Crypto never lets an HKDF key be extractable, so no script can read the bytes
+ * back out of it. Keep the key, which IndexedDB stores as it is, and not the bytes.
+ *
+ * @throws {DbError} "invalid" if `bytes` is not 32 bytes.
  */
 export async function importSecret(bytes: Uint8Array): Promise<CryptoKey> {
-  checkSecret(bytes);
+  if (!ArrayBuffer.isView(bytes) || bytes.length !== 32) {
+    throw dbError("invalid", "a secret is 32 bytes: see generateSecret");
+  }
   return crypto.subtle.importKey("raw", bytes as Uint8Array<ArrayBuffer>, "HKDF", false, [
     "deriveKey",
   ]);
 }
 
-export function checkSecret(secret: Secret): void {
+/** Refuses anything but a key from `importSecret`. */
+export function checkSecret(secret: CryptoKey): void {
   if (ArrayBuffer.isView(secret)) {
-    if (secret.length !== 32) throw dbError("invalid", "a secret is 32 bytes: see generateSecret");
-    return;
+    throw dbError(
+      "invalid",
+      "a secret is a key, not bytes: pass the bytes to importSecret from @starlingdb/core",
+    );
   }
   // Checked by its fields, not by `instanceof`, so a key from another realm passes too.
   const key = secret as Partial<CryptoKey>;
   if (key.algorithm?.name !== "HKDF" || !key.usages?.includes("deriveKey")) {
     throw dbError(
       "invalid",
-      'a secret that is a CryptoKey is an HKDF key with the usage "deriveKey": see importSecret',
+      'a secret is an HKDF key with the usage "deriveKey": see importSecret',
     );
   }
 }
@@ -113,9 +112,9 @@ export function checkSecret(secret: Secret): void {
  * Resolves once every record agrees between the two databases.
  */
 export async function sealed<Schema extends Collections<Schema> = Untyped>(
-  app: SharedDb<Schema>,
-  mirror: SharedDb,
-  secret: Secret,
+  app: SharedEngine<Schema>,
+  mirror: SharedEngine,
+  secret: CryptoKey,
 ): Promise<SealedDb<Schema>> {
   checkSecret(secret);
   const keys = await deriveKeys(secret);
@@ -304,7 +303,7 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
     });
   }
 
-  const { answerSync: _a, askSync: _b, finishSync: _c, ...reads } = app;
+  const { answerSync: _a, change: _b, changes: _c, merge: _d, ...reads } = app;
   return {
     ...reads,
     insert: async (collection, id, values) => {
@@ -319,20 +318,11 @@ export async function sealed<Schema extends Collections<Schema> = Untyped>(
       await app.delete(collection, id);
       await sealAll([{ collection, id }]);
     },
-    write: async (writes) => {
-      await app.write(writes);
-      await sealAll(writes);
-    },
     transaction: async (run) => {
       const written: { collection: string; id: string }[] = [];
       const result = await app.transaction((tx) => run(noting(tx, written)));
       await sealAll(written);
       return result;
-    },
-    merge: async (changes) => {
-      const changed = await app.merge(changes);
-      await sealAll(changed);
-      return changed;
     },
     sync: async (exchange) => {
       // The first request of a sync sends no records, so it also asks for the server's key check.
@@ -385,8 +375,7 @@ function stampsOf(record: string): string {
   return stamps.sort().join(" ");
 }
 
-async function deriveKeys(secret: Secret) {
-  const base = ArrayBuffer.isView(secret) ? await importSecret(secret) : secret;
+async function deriveKeys(base: CryptoKey) {
   const derive = (
     info: string,
     algorithm: AesKeyGenParams | HmacImportParams,

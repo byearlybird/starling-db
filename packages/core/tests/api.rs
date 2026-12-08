@@ -70,7 +70,6 @@ fn every_error_has_a_code() {
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
     assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
-    assert_eq!(code(db.write(&json!({ "op": "insert" }))), "invalid");
     assert_eq!(code(db.merge(&json!([{ "collection": "todos" }]))), "invalid");
     assert_eq!(code(Database::from_bytes(b"not a database".to_vec(), "a")), "damaged");
 
@@ -141,11 +140,8 @@ fn a_transaction_commits_all_or_nothing() {
 #[test]
 fn copies_merge_diff_and_sync() {
     let ours = open("a");
-    ours.write(&json!([
-        { "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } },
-        { "op": "insert", "collection": "todos", "id": "t2", "values": { "title": "Ship", "done": false } },
-    ]))
-    .unwrap();
+    ours.insert("todos", "t1", &json!({ "title": "Buy milk", "done": false })).unwrap();
+    ours.insert("todos", "t2", &json!({ "title": "Ship", "done": false })).unwrap();
     let base = Database::from_bytes(ours.to_bytes().unwrap(), "base").unwrap();
     let theirs = Database::from_bytes(ours.to_bytes().unwrap(), "b").unwrap();
     assert_eq!(ours.size_bytes().unwrap(), ours.to_bytes().unwrap().len() as u64);
