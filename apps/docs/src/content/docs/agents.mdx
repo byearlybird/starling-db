@@ -1,44 +1,34 @@
 ---
-title: Parallel agents
-description: Give each agent its own copy of the database. All agents write at once, and you merge the copies back in any order. Do it with the starlingdb command line tool or with TypeScript.
+title: Run agents in parallel
+description: Give each agent its own copy of the database so they all write at once, then merge the copies back. Do it with the starlingdb command line tool or with TypeScript.
 ---
 
 import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
 import { region } from "../../snippet";
 import ts from "../../../snippets/agents.ts?raw";
 
-With StarlingDB, you give each agent its own copy of the database. The agents write at the same
-time. When they finish, you merge the copies back. Without copies, agents that share one database
-file must take turns, because a file has one writer.
+This guide lets several agents write to one database at the same time. Each agent gets its own
+copy, and you merge the copies back when they finish. Without copies, agents sharing one file must
+take turns.
 
-You can do this in two ways:
+Merges give the same result in any order, and a failed agent costs nothing: just don't merge its
+copy.
 
-- **With the command line.** The `starlingdb` tool reads, writes and merges database files. Any agent
-  that can run a shell command can use it, so it suits coding agents. Each copy is a file.
-- **With TypeScript.** Your program opens a copy for each agent in memory with `@starlingdb/core`,
-  and merges them itself.
+Choose how your agents work with the database:
 
-Each step below shows both ways. Choose a tab, and every step shows that way.
+- **Command line:** the `starlingdb` tool. Any agent that can run a shell command can use it, so it
+  suits coding agents.
+- **TypeScript:** your program opens a copy for each agent in memory with `@starlingdb/core`.
 
-## Why copies suit agents
-
-- **No agent waits for another.** Each copy has one writer: its agent.
-- **You can merge in any order.** The result is the same. You can also merge a copy twice.
-- **A failed agent costs nothing.** Do not merge its copy. There is nothing to undo.
-- **You can check an agent's work first.** A copy is a database, so you can read it before you
-  merge it.
-- **You can see what each agent changed.** A merge returns the records that it changed.
-
-## Give each agent a copy
+## 1. Give each agent a copy
 
 <Tabs syncKey="agents-tool">
 <TabItem label="Command line">
 
-Install the tool with `npm install -g @starlingdb/cli`, or run it with `npx @starlingdb/cli`. See
-[Command line](/cli/) for every command.
+Install the tool with `npm install -g @starlingdb/cli`.
 
-Copy the database file once for each agent. Keep one more copy as the base. It is the file as it was
-when the agents started, and a merge uses it to find edits that clash.
+Copy the database file once for each agent, plus one more as the base. The base is the file as it
+was when the agents started; a merge uses it to report clashing edits.
 
 ```sh
 for agent in formatter enricher deduper; do
@@ -47,24 +37,20 @@ done
 cp crm.starling base.starling
 ```
 
-Copy a file only while no command is writing to it. The copies need no device names: each
-`starlingdb write` stamps its fields with a name that only it uses.
+Copy a file only while no command is writing to it.
 
 </TabItem>
 <TabItem label="TypeScript">
 
-Get the main database as bytes. Then open one copy for each agent from those bytes.
+Get the main database as bytes, then open one copy for each agent from those bytes. Give each copy
+a different device name.
 
 <Code code={region(ts, "fork")} lang="ts" />
-
-:::caution
-Give each copy a different device name. See [Choose a device name](/merging/#choose-a-device-name).
-:::
 
 </TabItem>
 </Tabs>
 
-## Let the agents work
+## 2. Let the agents work
 
 <Tabs syncKey="agents-tool">
 <TabItem label="Command line">
@@ -76,7 +62,7 @@ Your database is enricher.starling. Run `starlingdb help` to learn the commands.
 Read and write only that file.
 ```
 
-The agents run at the same time. Each one writes only its own file:
+The agents run at the same time, each writing only its own file:
 
 ```sh
 starlingdb write formatter.starling '{ "op": "update", "collection": "contacts", "id": "a3f9c1", "values": { "name": "Ada Lindqvist" } }'
@@ -84,27 +70,24 @@ starlingdb write enricher.starling '{ "op": "update", "collection": "contacts", 
 starlingdb write deduper.starling '{ "op": "delete", "collection": "contacts", "id": "7be210" }'
 ```
 
-Every command prints JSON, so an agent can read the result. `starlingdb query` and
-`starlingdb describe` read a file.
-
 </TabItem>
 <TabItem label="TypeScript">
 
-Run the agents. They do not need to know about each other.
+Run the agents. They don't need to know about each other.
 
 <Code code={region(ts, "work")} lang="ts" />
 
 </TabItem>
 </Tabs>
 
-## Check a copy before you merge it
+## 3. Check a copy before you merge it
 
-You cannot undo a merge. If you do not trust an agent's work, read its copy first.
+You can't undo a merge, so if you don't trust an agent's work, read its copy first.
 
 <Tabs syncKey="agents-tool">
 <TabItem label="Command line">
 
-`diff` lists the records that the agent changed, field by field:
+`diff` lists the records the agent changed, field by field:
 
 ```sh
 starlingdb diff crm.starling enricher.starling
@@ -117,18 +100,10 @@ starlingdb diff crm.starling enricher.starling
     {
       "collection": "contacts",
       "id": "a3f9c1",
-      "before": "live",
-      "after": "live",
       "fields": { "title": { "before": null, "after": "Head of Data" } }
     }
   ]
 }
-```
-
-`merge --dry-run` shows what a merge would change and what it would drop. It writes nothing:
-
-```sh
-starlingdb merge crm.starling enricher.starling --dry-run --base=base.starling
 ```
 
 </TabItem>
@@ -141,12 +116,12 @@ A copy is a database, so you can query it. Merge it only if it looks right.
 </TabItem>
 </Tabs>
 
-## Merge the copies back
+## 4. Merge the copies back
 
 <Tabs syncKey="agents-tool">
 <TabItem label="Command line">
 
-Merge each copy into the main file. The order does not matter.
+Merge each copy into the main file, in any order:
 
 ```sh
 for agent in formatter enricher deduper; do
@@ -155,77 +130,36 @@ done
 ```
 
 Each merge prints the records it changed in `changed`, and the edits it dropped in `conflicts`.
-
-A merge writes only to the first file. To give an agent the merged records, merge the main file into
-its copy: `starlingdb merge enricher.starling crm.starling`. When you are done, delete the copies and
-the base.
-
-An agent can also work on another machine. Send it a copy of the file, and merge the file it sends
-back.
+When you're done, delete the copies and the base.
 
 </TabItem>
 <TabItem label="TypeScript">
 
-Sync the main database with each copy. A sync is an exchange that leaves both copies with the
-same records. It sends only the records that differ.
+Sync the main database with each copy. A sync sends only the records that differ.
 
 <Code code={region(ts, "merge")} lang="ts" />
-
-Each copy also receives what the main database holds. If an agent is still working, it can carry
-on. You can sync its copy again later.
-
-An agent can also run in another process or on another machine. Each request and answer of a sync
-is plain JSON, so you can send it any way you like. See
-[Sync with another copy](/merging/#sync-with-another-copy).
 
 </TabItem>
 </Tabs>
 
-## Design your records for agents
+## Avoid lost edits
 
-A record merges field by field. If two agents change different fields of the same record, both
-changes are kept. For example, if one agent fixes a contact's name and another sets its title, the
-merged contact has both changes.
-
-If two agents change the same field, only one change is kept. The merge never stops to ask you. A
-stamp is a note stored with each field. It holds a counter and the device name of the copy that
-last wrote the field. The write with the higher stamp wins. To avoid losing a change, follow these
-rules:
+Records merge field by field. If two agents change different fields of the same record, both
+changes are kept. If they change the same field, only one change is kept, and the merge doesn't ask
+you which. To avoid losing work:
 
 - **Give each agent its own fields or records to write.** For example, one agent sets titles and
-  another fixes names. No two agents write the same field.
-- **Put values that must agree in one field.** A merged record can take one field from each agent.
-- **Use random IDs for new records.** Then two agents never insert the same ID.
-- **Remember that a deletion always wins.** If one agent deletes a record, it is deleted after the
-  merge, even if another agent changed it.
-
-For example, many agents can add notes about one contact, because each note is a record of its own:
+  another fixes names.
+- **Use random IDs for new records,** so two agents never insert the same ID. For example, many
+  agents can add notes about one contact, because each note is its own record:
 
 <Code code={region(ts, "notes")} lang="ts" />
 
-To see the edits that a merge drops, use the command line with `--base`. Each one is listed in
-`conflicts`. Here two agents set the same contact's title:
+- **Remember that a deletion always wins,** even over another agent's change to the same record.
 
-```json
-{
-  "collection": "contacts",
-  "id": "c41d07",
-  "field": "title",
-  "base": null,
-  "ours": "CTO",
-  "theirs": "CEO",
-  "kept": "ours"
-}
-```
+To see the edits a merge drops, use the command line with `--base` and read `conflicts`.
 
-`ours` is the first file and `theirs` is the other. `kept` names the side that wins. In TypeScript,
-`sync` does not list dropped edits.
+## Next steps
 
-[Merging](/merging/) explains the rules in full.
-
-## Limits
-
-- **You cannot merge part of a copy.** A merge takes every record that differs.
-- **You cannot undo a merge.** To be able to go back, keep a copy of the main database from before
-  the merge.
-- **Each copy is a whole database.** StarlingDB copies every record for every agent.
+- [Command line](/cli/) covers the rest of the `starlingdb` tool.
+- [Merging](/merging/) explains which change wins.

@@ -7,44 +7,39 @@ import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
 import { region } from "../../../snippet";
 import source from "../../../../snippets/server.ts?raw";
 
-To sync a user's devices, give the server one more copy of the user's database. Each device syncs
-with that copy. The server has no merge logic of its own and keeps no record of the devices. It
-answers each request and forgets it.
+This guide keeps a user's devices in sync by giving your server one more copy of the user's
+database. Each device syncs with that copy. The server has no merge logic of its own: it answers
+each request and forgets it.
 
-You can run the server's copy in two places:
+You need a database open on the device, as in the [quickstart](/typescript/quickstart/). Then
+choose where the server's copy lives:
 
-- **On Cloudflare,** in a Durable Object for each user, with `@starlingdb/cloudflare`. A Durable
-  Object is a Cloudflare object with its own storage.
-- **On your own server,** in a file on disk, under Node or Bun, with `@starlingdb/core/node`.
+- **On Cloudflare,** in a Durable Object for each user, with `@starlingdb/cloudflare`.
+- **On your own server,** in a file on disk under Node or Bun, with `@starlingdb/core/node`.
 
-Both use the same protocol, so the code on the device is the same.
+The code on the device is the same either way.
 
-## On the device
+## 1. Sync from the device
 
-`httpExchange` sends each request of a sync to a URL as a POST. Pass it any headers that your
-server needs, such as a sign-in token. Pass a function instead when the headers can change, such as
-a token that you renew. It is called before each request.
+`httpExchange` sends each sync request to your server. Pass it any headers your server needs, such
+as a sign-in token.
 
 <Code code={region(source, "device")} lang="ts" />
 
-When a sync fails, its error's `code` says why:
+The sync returns the records it changed on the device. Read those again to update what the user
+sees. Good times to sync are when the app starts, after each write, and when the device comes back
+online.
 
-- **`"network"`:** the request did not reach the server, or its answer did not come back. The
-  device may be offline. Sync again later.
-- **`"http"`:** the server answered with an error status. The error's `status` is the HTTP status.
-  So you can tell a sign-in that ran out (401) from a server that is down (503).
-- **`"gone"`:** the server answered 410. It no longer has the database, so syncing again will not
-  help.
+When a sync fails, check the error's `code`. `"network"` means the device is probably offline, so
+sync again later. `"gone"` means the server no longer has the database, so syncing again won't
+help.
 
 <Code code={region(source, "errors")} lang="ts" />
 
-The sync returns the records it changed on the device. Read those again to update what the user
-sees. [Sync with another copy](/merging/#sync-with-another-copy) explains what a sync returns.
+## 2. Run the server's copy
 
-You decide when to sync. Good times are when the app starts, after each write, and when the device
-comes back online. A sync that has nothing to send is one small request.
-
-## On Cloudflare
+<Tabs syncKey="server-host">
+<TabItem label="Cloudflare">
 
 Install the package in your Worker:
 
@@ -52,13 +47,8 @@ Install the package in your Worker:
 npm install @starlingdb/cloudflare
 ```
 
-`SyncedObject` is a Durable Object that holds one database. It does three things:
-
-- It keeps the database's file in the object's own storage.
-- It answers each sync.
-- It tells devices on a WebSocket when another device changed the copy.
-
-Extend it, and send it each device's requests:
+`SyncedObject` is a Durable Object that holds one database, answers each sync, and tells devices on
+a WebSocket when another device changed it. Extend it, and send it each device's requests:
 
 ```ts
 import { SyncedObject } from "@starlingdb/cloudflare";
@@ -66,25 +56,24 @@ import { SyncedObject } from "@starlingdb/cloudflare";
 export class UserDb extends SyncedObject {}
 
 // In the Worker, once it knows whose object the request is for:
-return userDb.fetch(request); // a POST is one request of a sync; a WebSocket upgrade hears of changes
+return userDb.fetch(request);
 ```
 
 In the Worker, check who is asking before you pass the request on. Give each user their own
 object, for example with `env.USER_DB.idFromName(userId)`.
 
-To delete a user's data for good, call the object's `destroy()`. It then answers every sync with
-410, and each device shows the database as gone. Each device keeps its own copy.
+</TabItem>
+<TabItem label="Node or Bun">
 
-## On your own server
-
-`@starlingdb/core/node` keeps the copy in a file on disk, under Node or Bun. `handleSync` answers a
-device's request with a `Response`. It works in any runtime that has `Request` and `Response`.
+`handleSync` answers a device's request with a `Response`. Open one copy for each user and keep it
+open:
 
 <Code code={region(source, "server")} lang="ts" />
 
-Then serve `handle`. Bun's server gives it a `Request` directly. Node's own server does not, so the
-Node code turns Node's request into a `Request`, and the `Response` back. A framework that takes
-`Request`s, such as Hono, works the same way as Bun.
+Give the server's copy its own device name, such as `"server"`, that no device uses.
+
+Then serve `handle`. Bun's server passes it a `Request` directly. Node's own server doesn't, so the
+Node code converts the request and response:
 
 <Tabs syncKey="server-runtime">
   <TabItem label="Node">
@@ -95,25 +84,18 @@ Node code turns Node's request into a `Request`, and the `Response` back. A fram
   </TabItem>
 </Tabs>
 
-Close every copy when the server stops. A copy's last commit is safe from a power failure only
-after the next commit, or after `close`. See [When a write is safe](/files/#when-a-write-is-safe).
+Close every copy when the server stops. Otherwise the last write may be lost if the power fails.
 
 <Code code={region(source, "shutdown")} lang="ts" />
 
-`handleSync` answers 400, with the reason as text, when the request is not a sync request or
-speaks a newer protocol than the server knows. It answers 410 when you pass it no database.
+Open each user's file in one process only, so requests for the same user must reach the same
+server.
 
-While a database is open, a `<file>.lock` file sits beside it. The lock stops a second process on
-the machine from opening the same file.
+</TabItem>
+</Tabs>
 
-## Name the server's copy
+## Next steps
 
-Give the server's copy its own device name, such as `"server"`. No device may use that name.
-`SyncedObject` uses `"server"` for you. See [Choose a device name](/merging/#choose-a-device-name).
-
-## Limits
-
-- **The server can read the records.** To keep them from the server, add
-  [end-to-end encryption](/guides/encryption/). The server code stays the same.
-- **One open copy per database.** Open each user's file in one process only. Requests for the same
-  user must reach the same server.
+- [End-to-end encryption](/guides/encryption/) keeps the records hidden from the server, with no
+  change to the server code.
+- [Build a web app in JavaScript](/guides/web/javascript/) syncs with this server for you.

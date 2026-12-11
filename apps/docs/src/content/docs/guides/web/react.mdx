@@ -1,20 +1,19 @@
 ---
-title: React apps
-description: Build a React app on StarlingDB with @starlingdb/react. Its hooks load your queries, call your mutators and show sync status, and update when data changes.
+title: Build a React app
+description: Build a React app with @starlingdb/react, whose hooks load your queries, call your mutators and show sync status, and update when data changes.
 ---
 
 import { Code } from "@astrojs/starlight/components";
 import { region } from "../../../../snippet";
 import source from "../../../../../snippets/web.ts?raw";
 
-For a React app, use `@starlingdb/react` with `@starlingdb/worker`. The worker package runs your
-databases in a ready-made worker and syncs them with your server. The React package gives you hooks
-for it. A component that reads a query renders again when the data changes, in any tab or after a
-sync.
+This guide builds a React app on `@starlingdb/worker` and `@starlingdb/react`. The worker package
+runs your databases in a ready-made worker and syncs them with your server. The React package gives
+you hooks, so a component re-renders when its data changes, in any tab or after a sync. For a web
+app without React, see [Build a web app in JavaScript](/guides/web/javascript/).
 
-For a web app without React, see [JavaScript apps](/guides/web/javascript/).
-
-You write four files: your databases, the worker, the client, and your components.
+You need React 19 and a bundler that supports web workers, such as Vite. You'll write four files:
+your databases, the worker, the client, and your components.
 
 ## 1. Install the packages
 
@@ -22,21 +21,15 @@ You write four files: your databases, the worker, the client, and your component
 npm install @starlingdb/core @starlingdb/worker @starlingdb/react
 ```
 
-You need React 19, and a bundler that supports web workers, such as Vite.
-
 ## 2. Describe your databases
 
-Define each kind of database with `defineDatabase`. Its type argument is the schema. A query reads.
-A mutator is one transaction. All that it writes is saved together. If it throws an error, nothing
-is saved.
+Define each kind of database with `defineDatabase`. Its type argument is the schema. Queries read
+data. Each mutator runs as one transaction: if it throws, nothing it wrote is saved.
 
 <Code code={region(source, "db")} lang="ts" title="db.ts" />
 
-Queries and mutators run in the worker. This means:
-
-- They can't use the component's variables, and they can't be `async`.
-- What they take and return must be plain data.
-- A query can't write. Its `tx` has no methods that write.
+Queries and mutators run in the worker, so they can't use your components' variables or be
+`async`, and they take and return plain data only.
 
 ## 3. Serve them from a worker
 
@@ -44,31 +37,26 @@ Queries and mutators run in the worker. This means:
 
 ## 4. Make the client and its hooks
 
-The client starts the worker. It also says how each database is opened: its file name, and how it
-syncs. You can leave out the `sync` option for data that stays on this device.
-
-`createHooks` makes the hooks for the client. Call it once, next to the client. You don't need a
-provider component, because the hooks hold the client.
+The client starts the worker and says how to open each database. `createHooks` makes the hooks for
+it. Call it once, next to the client. You don't need a provider component.
 
 <Code
   code={`${region(source, "client")}
 
 import { createHooks } from "@starlingdb/react";
 
-export const { useDatabase, useQuery, useSuspenseQuery, useSyncStatus } = createHooks(client);`}
+export const { useDatabase, useQuery, useSyncStatus } = createHooks(client);`}
   lang="ts"
   title="client.ts"
 />
 
-- **`sync.url`** is where each request of a sync is sent. Your server answers it, as in
+- **`device`** names this browser's copy of the data. Make it once and keep it, as the code does
+  with `localStorage`.
+- **`sync.url`** is where sync requests go. Your server answers them, as in
   [Sync through a server](/guides/server/).
-- **`sync.live`** is a WebSocket. On it, the server says when another device changed the data. The
-  client syncs when it connects and on each message. It reconnects if the connection drops.
-- **`sync.headers`** are sent with each request, such as `Authorization`.
-- **`sync.pollMs`** syncs again this many milliseconds after each sync, for a server without a
-  `live` socket.
-- **`fetch`**, an option of the client, sends each request from the page instead of the worker.
-  Use it for a `fetch` that works only on the page, such as Tauri's HTTP plugin.
+- **`sync.live`** is a WebSocket where the server says when another device changed the data.
+
+Leave out `sync` for data that stays on this device.
 
 ## 5. Use a database in a component
 
@@ -82,30 +70,19 @@ function TaskList() {
 }
 ```
 
-- **`useQuery`** names a database, then one of its queries. It gives `status`, `data` and `error`.
-  They work like the ones in TanStack Query and SWR.
-- **`useSuspenseQuery`** is the same query, for a component inside `<Suspense>`. Its `data` is
-  always set.
-- **`useDatabase`** gives the database, to call its mutators and `sync`.
-- **`useSyncStatus`** gives the worst status across your open databases. Use it to show one status
-  badge for the whole app.
+- **`useQuery`** runs one of a database's queries. It returns `status`, `data` and `error`, like
+  TanStack Query and SWR.
+- **`useDatabase`** gives the database, to call its mutators.
+- **`useSyncStatus`** gives one status for the whole app: `syncing`, `synced` or `offline` (the
+  client will retry).
 
-A database syncs after each mutator, so you don't need to call `sync` yourself. To sync at once,
-call `db.sync()`.
+A database syncs after each mutator, so you don't need to call `sync` yourself.
 
-The status is one of:
+## Next steps
 
-- **`syncing`** and **`synced`**.
-- **`offline`**: the client could not reach the server. It will try again.
-- **`gone`**: the server no longer has the database, so syncing stops. `useSyncStatus("tasks")`
-  gives one database's own status, including `gone`.
-
-## More
-
-These work the same with React. The JavaScript apps guide covers them:
-
+- [Build a multi-database app](/guides/web/multiple-databases/) gives each project its own
+  database, so it can be shared on its own.
 - [Keep the data](/guides/web/javascript/#keep-the-data) asks the browser not to clear your site's
   storage.
-- [Test without a browser](/guides/web/javascript/#test-without-a-browser) runs the client in
-  memory, in Node, Bun or a test runner.
-- [Encrypt what syncs](/guides/web/javascript/#encrypt-what-syncs) hides your data from the server.
+- [Sync through a server](/guides/server/) sets up the server this client talks to.
+- [End-to-end encryption](/guides/encryption/) keeps your data hidden from the server.

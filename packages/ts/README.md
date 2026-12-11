@@ -72,8 +72,7 @@ try {
 ```
 
 The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, `"damaged"`,
-`"busy"`, `"unusable"`, `"io"`, `"closed"`, `"secret"`, `"network"`, `"http"` and `"gone"`. The
-[API reference](https://starlingdb.dev/reference/) says what each means.
+`"busy"`, `"unusable"`, `"io"`, `"closed"`, `"secret"`, `"network"`, `"http"` and `"gone"`.
 
 ## What is in the package
 
@@ -91,11 +90,10 @@ them yourself only for a runtime that no entry covers, and expect them to change
 ## Read more
 
 - [Quickstart](https://starlingdb.dev/typescript/quickstart/)
-- [Records and queries](https://starlingdb.dev/typescript/records/)
+- [Read and write records](https://starlingdb.dev/typescript/records/)
 - [How merging works](https://starlingdb.dev/merging/)
 - [Syncing through a server](https://starlingdb.dev/guides/server/)
 - [End-to-end encryption](https://starlingdb.dev/guides/encryption/)
-- [API reference](https://starlingdb.dev/reference/)
 - [The source, and what is not here yet](https://github.com/byearlybird/starlingdb#readme)
 
 For Cloudflare Durable Objects, see `@starlingdb/cloudflare`. For a shell, see `@starlingdb/cli`.

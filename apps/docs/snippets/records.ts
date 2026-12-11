@@ -31,11 +31,6 @@ try {
 }
 // #endregion
 
-// #region state
-await db.get("todos", id); // undefined, because the record was deleted
-await db.state("todos", id); // { kind: "deleted" }
-// #endregion
-
 // #region transaction
 function toggleDone(id: string) {
   return db.transaction((tx) => {
@@ -62,9 +57,7 @@ await db.transaction((tx) => {
 await db.query("todos", { where: { done: false, priority: { gte: 2 } } });
 
 await db.query("todos", { where: { priority: { in: [1, 2] } } });
-await db.query("todos", { where: { done: { not: true } } });
 await db.query("todos", { where: { title: { startsWith: "Buy" } } });
-await db.query("todos", { where: { title: { includes: "milk" } } });
 await db.query("todos", { where: { tags: { contains: "home" } } });
 // #endregion
 
@@ -73,24 +66,12 @@ await db.query("todos", { where: { tags: { contains: "home" } } });
 await db.query("todos", {
   where: { done: false, any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] },
 });
-
-// Use `all` for conditions that one object cannot hold, such as two `any`s.
-await db.query("todos", {
-  where: {
-    all: [
-      { any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] },
-      { any: [{ tags: { contains: "home" } }, { title: { startsWith: "Buy" } }] },
-    ],
-  },
-});
 // #endregion
 
 // #region order
 const query = { where: { done: false }, orderBy: { due: "desc" } } as const;
 const secondPage = await db.query("todos", { ...query, offset: 25, limit: 25 });
 const total = await db.count("todos", query); // all matches, ignoring offset and limit
-
-await db.query("todos", { orderBy: [{ priority: "desc" }, { due: "asc" }] });
 // #endregion
 
 // #region countBy

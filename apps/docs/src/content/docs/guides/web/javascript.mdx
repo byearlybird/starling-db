@@ -1,19 +1,18 @@
 ---
-title: JavaScript apps
-description: Build a web app in plain JavaScript or TypeScript on StarlingDB with @starlingdb/worker. It runs your databases in a worker, syncs them with your server and tells the page when data changes.
+title: Build a web app in JavaScript
+description: Build a web app in plain JavaScript or TypeScript with @starlingdb/worker, which runs your databases in a worker, syncs them with your server and tells the page when data changes.
 ---
 
 import { Code } from "@astrojs/starlight/components";
 import { region } from "../../../../snippet";
 import source from "../../../../../snippets/web.ts?raw";
 
-For a web app, use `@starlingdb/worker`. It gives you a ready-made worker, so you don't write one
-yourself. It also syncs each database with your server, and tells the page when data changes in
-any tab. The [quickstart](/typescript/quickstart/) shows the core API in a worker that you write.
+This guide builds a web app on `@starlingdb/worker`, with no framework. The package gives you a
+ready-made worker, syncs each database with your server, and tells the page when data changes in
+any tab. For React, see [Build a React app](/guides/web/react/).
 
-This guide uses the client directly, with no framework. For React, see [React apps](/guides/web/react/).
-
-You write three files: your databases, the worker, and the client that the page uses.
+You need a bundler that supports web workers, such as Vite. You'll write three files: your
+databases, the worker, and the client that the page uses.
 
 ## 1. Install the packages
 
@@ -21,21 +20,15 @@ You write three files: your databases, the worker, and the client that the page 
 npm install @starlingdb/core @starlingdb/worker
 ```
 
-You need a bundler that supports web workers, such as Vite.
-
 ## 2. Describe your databases
 
-Define each kind of database with `defineDatabase`. Its type argument is the schema. A query reads.
-A mutator is one transaction. All that it writes is saved together. If it throws an error, nothing
-is saved.
+Define each kind of database with `defineDatabase`. Its type argument is the schema. Queries read
+data. Each mutator runs as one transaction: if it throws, nothing it wrote is saved.
 
 <Code code={region(source, "db")} lang="ts" title="db.ts" />
 
-Queries and mutators run in the worker. This means:
-
-- They can't use the page's variables, and they can't be `async`.
-- What they take and return must be plain data.
-- A query can't write. Its `tx` has no methods that write.
+Queries and mutators run in the worker, so they can't use the page's variables or be `async`, and
+they take and return plain data only.
 
 ## 3. Serve them from a worker
 
@@ -43,24 +36,17 @@ Queries and mutators run in the worker. This means:
 
 ## 4. Make the client
 
-The client starts the worker. It also says how each database is opened: its file name, and how it
-syncs. You can leave out the `sync` option for data that stays on this device.
+The client starts the worker and says how to open each database.
 
 <Code code={region(source, "client")} lang="ts" title="client.ts" />
 
-- **`sync.url`** is where each request of a sync is sent. Your server answers it, as in
+- **`device`** names this browser's copy of the data. Make it once and keep it, as the code does
+  with `localStorage`.
+- **`sync.url`** is where sync requests go. Your server answers them, as in
   [Sync through a server](/guides/server/).
-- **`sync.live`** is a WebSocket. On it, the server says when another device changed the data. The
-  client syncs when it connects and on each message. It reconnects if the connection drops.
-- **`sync.headers`** are sent with each request, such as `Authorization`.
-- **`sync.pollMs`** syncs again this many milliseconds after each sync, for a server without a
-  `live` socket.
-- **`fetch`**, an option of the client, sends each request from the page instead of the worker.
-  Use it for a `fetch` that works only on the page, such as Tauri's HTTP plugin.
+- **`sync.live`** is a WebSocket where the server says when another device changed the data.
 
-- **`device`** names this browser's copy of the data in its writes. Your app makes the name once
-  and keeps it, as the code above does with `localStorage`. StarlingDB does not choose one for you.
-  [Choose a device name](/merging/#choose-a-device-name) explains why.
+Leave out `sync` for data that stays on this device.
 
 ## 5. Use a database
 
@@ -68,51 +54,22 @@ Call the queries and mutators from the page. Each returns a promise.
 
 <Code code={region(source, "use")} lang="ts" title="main.ts" />
 
-A database syncs after each mutator, so you don't need to call `sync` yourself. To
-sync at once, call `db.sync()`.
-
-The status of each database is one of:
-
-- **`syncing`** and **`synced`**.
-- **`offline`**: the client could not reach the server. It will try again.
-- **`gone`**: the server no longer has the database, so syncing stops.
-
-`client.status` is the worst status across your open databases. Use it to show one status badge
-for the whole app.
+A database syncs after each mutator, so you don't need to call `sync` yourself. `onStatus` reports
+`syncing`, `synced` or `offline`; when offline, the client retries on its own.
 
 ## Keep the data
 
-A browser can clear a site's storage when the device runs low on space. To ask the browser to keep
-your site's storage, call `persist`:
+A browser can clear a site's storage when the device runs low on space. Ask it to keep yours:
 
 ```ts
 await navigator.storage.persist(); // resolves to true if the browser agreed
 ```
 
-If the browser clears the storage anyway, a database that syncs gets every record back from the
-server on its next sync.
+If the browser clears it anyway, a database that syncs gets its records back from the server.
 
-## Test without a browser
+## Next steps
 
-`createClientInMemory` from `@starlingdb/worker/memory` is the same client without a worker. It
-keeps its databases in memory. It runs in Node, Bun or a test runner:
-
-```ts
-import { createClientInMemory } from "@starlingdb/worker/memory";
-
-const client = createClientInMemory(databases, {
-  device: "test",
-  open: { tasks: () => ({ file: "tasks.starling" }) },
-});
-```
-
-## Encrypt what syncs
-
-To encrypt what a database syncs, give it a `secret`: a key from `importSecret`, which takes the
-secret's 32 bytes. Import it before you create the client, since openers are synchronous. The
-database then syncs sealed, and the server can't read it. This is optional.
-[End-to-end encryption](/guides/encryption/) explains what it hides.
-
-```ts
-tasks: () => ({ file: "tasks.starling", secret, sync: { url: "/api/sync" } }),
-```
+- [Build a multi-database app](/guides/web/multiple-databases/) gives each project its own
+  database, so it can be shared on its own.
+- [Sync through a server](/guides/server/) sets up the server this client talks to.
+- [End-to-end encryption](/guides/encryption/) keeps your data hidden from the server.

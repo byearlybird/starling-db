@@ -1,6 +1,6 @@
 ---
 title: Files
-description: Where a StarlingDB database is stored, how to open it, when a write is safe, and how to copy and check it.
+description: Where a StarlingDB database is stored, when a write is safe, and how to copy and check it.
 ---
 
 import { Code } from "@astrojs/starlight/components";
@@ -17,50 +17,38 @@ You can keep a database in a file or in memory.
 <Code code={region(ts, "opens")} lang="ts" />
 
 **`open`** keeps the database in a file that the browser stores for your site. Use it for data
-that must last.
+that must last. It works only in a dedicated worker, and all tabs of your app share the file,
+taking turns to use it.
 
-- Call it in a dedicated worker: a script that one page starts and that runs in the background.
-  Browsers do not allow this kind of file access anywhere else.
-- All tabs of your app share the file. Only one tab can use the file at a time, so the tabs take
-  turns. This is why every call returns a promise.
-
-**`openInMemory`** keeps the database in memory. It works without a worker. The data is lost when
+**`openInMemory`** keeps the database in memory and works without a worker. The data is lost when
 the page closes, so use it for tests.
 
 ## When a write is safe
 
-Each call that writes, such as `insert` or `transaction`, saves its changes in one commit. A commit
-saves all of its changes or none of them. What you keep after a failure depends on what goes wrong:
-
-| What happens                                     | What you keep                                       |
-| ------------------------------------------------ | --------------------------------------------------- |
-| Your app crashes                                 | Every commit that finished.                         |
-| The operating system crashes, or the power fails | Every commit except, possibly, the most recent one. |
-
-The most recent commit becomes safe from a power failure when the next commit finishes, or when you
-close the database.
+Each call that writes, such as `insert` or `transaction`, saves all of its changes or none of them.
+If your app crashes, you keep every write that finished. If the power fails, you might lose the
+most recent one.
 
 :::tip
-Close the database when your app shuts down. This makes the last commit safe.
+Close the database when your app shuts down. This makes the last write safe.
 :::
 
 ## Copy a database
 
-To export, import or back up data, get the whole database as bytes. You can then open a database
-in memory from those bytes.
+To export or back up data, get the whole database as bytes. You can open a database in memory from
+those bytes.
 
 <Code code={region(ts, "bytes")} lang="ts" />
 
 :::caution
-You might write to both the original and the copy, and merge them later. If so, open the copy with
-a different device name. See [Choose a device name](/merging/#choose-a-device-name).
+If you'll write to both the original and the copy and merge them later, open the copy with a
+different device name.
 :::
 
 ## Check a file for damage
 
-StarlingDB stores a checksum with everything in the file. A checksum is a short value computed
-from the data, which changes if the data is damaged. An open database checks each part of the file
-the first time it reads that part. To check the whole file at once, call `verify`.
+StarlingDB checks each part of the file for damage the first time it reads it. To check the whole
+file at once, call `verify`.
 
 <Code code={region(ts, "verify")} lang="ts" />
 
@@ -68,5 +56,5 @@ You can also open a file in the [editor](/editor/) to see its contents and verif
 
 ## The file format can change
 
-StarlingDB is in alpha. A new version might not be able to read a file that an older version
-wrote. There is no tool to convert files yet.
+StarlingDB is in alpha. A new version might not read a file that an older version wrote, and there
+is no tool to convert files yet.

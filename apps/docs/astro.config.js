@@ -14,7 +14,10 @@ export default defineConfig({
       },
       customCss: ["./src/styles/starling-mono.css"],
       routeMiddleware: "./src/routeData.js",
-      components: { Hero: "./src/components/Hero.astro" },
+      components: {
+        Head: "./src/components/Head.astro",
+        Hero: "./src/components/Hero.astro",
+      },
       sidebar: [
         { label: "Start", items: ["typescript/quickstart", "typescript/records"] },
         {
@@ -22,6 +25,7 @@ export default defineConfig({
           items: [
             "guides/web/javascript",
             "guides/web/react",
+            "guides/web/multiple-databases",
             "agents",
             "guides/server",
             "guides/encryption",
@@ -29,7 +33,6 @@ export default defineConfig({
         },
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
         { label: "Tools", items: ["cli", "editor"] },
-        { label: "Reference", items: ["reference"] },
       ],
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starlingdb" },

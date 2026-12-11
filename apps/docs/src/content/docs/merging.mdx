@@ -7,70 +7,49 @@ import { Code } from "@astrojs/starlight/components";
 import { region } from "../../snippet";
 import ts from "../../../snippets/sync.ts?raw";
 
-When two copies of a database merge, they end up with the same records. You can merge copies in
-any order, and as many times as you like. The result is the same. Each copy works on its own, with
-or without a connection.
+Every device keeps its own copy of a database and works on it with or without a connection. When
+two copies merge, they end up with the same records. You can merge in any order, as often as you
+like, and the result is the same.
 
-## Key terms
-
-- **Copy:** one database file that holds your data. A user with a laptop and a phone has two copies.
-- **Device name:** the name you give a copy when you open it.
-- **Stamp:** a note stored with each field of a record. It holds a counter and the device name of
-  the copy that last wrote the field.
-- **Sync:** an exchange between two copies that leaves both with the same records. A sync is how
-  copies merge.
-- **Root:** a short code that sums up every record in a copy. Two copies with the same records
-  have the same root.
+A merge between two copies is called a sync.
 
 ## Which change wins
 
 StarlingDB applies three rules, in this order:
 
-1. **A deletion always wins.** If any copy deletes a record, the record is deleted on every copy
-   after they merge. This holds even if another copy changed the record later.
-2. **Different fields do not conflict.** If one copy changes a record's title and another copy
-   changes its due date, the merged record has both changes.
-3. **For the same field, the higher stamp wins.** The stamp with the higher counter wins. If the
-   counters are equal, the device name that sorts later wins.
-
-Each time a copy updates a record, it sets the counter of the changed fields to one more than the
-highest counter in that record.
+1. **A deletion always wins.** If any copy deletes a record, it is deleted everywhere after the
+   merge, even if another copy changed it.
+2. **Different fields don't conflict.** If one copy changes a record's title and another changes
+   its due date, the merged record has both changes.
+3. **For the same field, the copy that has written that record more often wins.** On a tie, the
+   device name that sorts later wins.
 
 :::caution
-A merged record can hold fields from different copies. So it can be a record that no copy wrote.
-For example, one copy sets `status` to `"shipped"`, and another copy clears `shippedAt`. The merged
-record has both changes. Put values that must agree in one field.
-:::
-
-:::caution
-The counter is not a clock. Two copies might change the same field while they are not connected.
-The winner is then the copy that has written to that record more times. It is not always the copy
-that wrote most recently.
+The winner isn't always the copy that wrote most recently. And because fields merge separately, a
+merged record can hold a mix that no single copy wrote. Put values that must agree in one field.
 :::
 
 ## Design your records for merging
 
-- **Put values that change together in one field.** A field that holds an object or an array merges
-  as one value. The whole value from one copy wins.
-- **Put values that change separately in separate fields.** Then two copies can change them without
-  a conflict.
-- **Use `null` to clear a field.** You cannot remove a field from a record.
-- **Do not rely on rules between records.** The only rule that survives a merge is that IDs are
-  unique. For example, a record can refer to another record that a different copy has deleted.
-- **Use random IDs for ordinary records.** If two copies insert a record with the same ID, the
-  records merge into one, field by field. Use a fixed ID only when you want that to happen.
+- **Put values that change together in one field.** An object or array in a field merges as one
+  value.
+- **Put values that change separately in separate fields,** so copies can change them without a
+  conflict.
+- **Use `null` to clear a field.** You can't remove one.
+- **Don't rely on rules between records.** For example, a record can refer to one that another
+  copy deleted.
+- **Use random IDs for ordinary records.** Two copies that insert the same ID get one merged record.
 
 ## Choose a device name
 
-You give each copy a device name when you open it. Follow these rules:
+You give each copy a device name when you open it:
 
-- Give each copy a different name. A random ID that you create once and store with the copy works
-  well.
+- Give each copy a different name, such as a random ID that you create once and store.
 - Use the same name every time you open that copy.
 - In a browser, use one name for all tabs of your app. They share one copy.
 
-StarlingDB does not make or store the name. A worker cannot read `localStorage`, so a web app
-usually makes the name on the page and passes it to its worker:
+A worker can't read `localStorage`, so a web app usually makes the name on the page and passes it
+to its worker:
 
 ```ts
 // On the page. Send `device` to the worker, which passes it to `open`.
@@ -81,76 +60,35 @@ if (!device) {
 }
 ```
 
-A name must not be empty or hold whitespace.
-
-If two copies use the same name, they still end up with the same records after a merge. But if
-their stamps for a field are equal, you cannot predict which change wins.
-
 ## Sync with another copy
 
-A sync runs between two copies. One copy asks and the other answers. Afterwards, both hold the
-same records. Follow these steps.
+One copy asks and the other answers. Requests and answers are plain JSON, so send them any way you
+like.
 
-1. **On the copy that asks, call sync.** Give it a function that sends a request to the other copy
-   and returns the answer. A request and an answer are plain JSON. Send them any way you like.
-2. **Update what the user sees.** The sync returns the records that it changed. Read those records
-   again. The sync also returns whether the two copies now hold the same records. They do, unless
-   one of them was written to during the sync. In that case, sync again to send the rest.
+1. **On the copy that asks, call `sync`.** Give it a function that sends a request to the other
+   copy and returns the answer. The sync returns the records it changed, so you can show them again.
 
 <Code code={region(ts, "sync")} lang="ts" />
 
-3. **On the copy that answers, answer each request.** Pass the request to the database, and send
-   back what it returns. A sync makes one request when nothing changed, and a few more otherwise.
+2. **On the copy that answers, pass each request to `answerSync`** and send back what it returns.
 
 <Code code={region(ts, "answer")} lang="ts" />
 
-Usually, each device asks and a server answers. Two devices can also sync with each other
-directly.
+Usually each device asks and a server answers, but two devices can also sync directly.
 
 ### What a sync sends
 
-Neither copy keeps a record of the other. Instead, each sync compares what the two copies hold.
-Each copy stores its records in a tree. The root sums up the whole tree, and each part of the tree
-has a short code of its own. The sync starts at the top of the tree:
-
-1. The copy that asks sends its root. If the other copy's root is the same, the two hold the same
-   records, and the sync is over.
-2. Otherwise, the copy that asks fetches the other copy's tree one level at a time. It fetches only
-   the parts that it does not hold itself. For each part, it gets a summary: the keys and the short
-   codes of the records. It never fetches a part that it holds, or anything below that part.
-3. From those summaries, it works out exactly which records differ. A record that only one copy
-   holds goes to the other copy. For a record that both copies hold, they compare the stamps of
-   its fields. Each copy sends only the fields that the other lacks.
-
-So a sync sends only the fields that changed. Say one record changed on each copy. The sync then
-takes five to seven requests and about 25 KB in all. This holds from 10,000 records to a million.
-
-Every request and every answer stays within 512 KB. Anything that does not fit is asked for in the
-next request. A single record larger than 512 KB travels alone, in a request or answer of its own
-size.
-
-Two cases skip the comparison:
-
-- A copy with no records takes every record from the other copy, 512 KB at a time.
-- A copy that finds the other copy has no records sends all of its own records the same way.
-
-Each request says which version of the protocol it speaks, as `v`. It is 1 today. A copy refuses a
-request of a later version than it knows, with the error code `"version"`, so that an old server
-never misreads a new device. Update the copy that refused.
-
-The copy that answers keeps nothing between requests. So a sync that fails partway does no harm:
-just sync again. A new copy, or a copy restored from a backup, syncs in the same way as any other.
+A sync sends only the fields that changed, so it stays small even for a large database. Neither
+copy remembers the other, so a sync that fails partway does no harm: just sync again.
 
 ## Check that two copies match
 
-Compare the roots of the two copies. If the roots are equal, the copies hold the same records.
-
-After a sync, the roots are equal unless one copy was written to during the sync. Those writes are
-sent with the next sync.
+Compare the copies' roots. A root is a short code that sums up every record in a copy, so two
+copies with the same records have the same root.
 
 ## Limits
 
-- **StarlingDB does not send data.** Your app sends each request and answer between devices.
+- **StarlingDB doesn't send data.** Your app carries each request and answer between devices.
 - **Deleted records are never fully removed.** The ID of a deleted record stays in the file.
-- **Tabs are not told about writes.** Tabs share one database, but a tab must read again to see
-  what another tab wrote.
+- **Tabs aren't told about each other's writes.** A tab must read again to see what another tab
+  wrote.

@@ -10,15 +10,15 @@ hero:
       link: /typescript/quickstart/
 ---
 
-import { Card, CardGrid, Code, LinkButton } from "@astrojs/starlight/components";
+import { Card, CardGrid, LinkButton } from "@astrojs/starlight/components";
 import HomeDemo from "../../components/HomeDemo.astro";
 
 <HomeDemo />
 
-## Every device gets a copy. Copies merge in any order.
+## Works offline on every device. Stays in sync on all of them.
 
 <CardGrid>
-  <Card title="You don't write merge code">
+  <Card title="No custom merge logic needed">
     When two copies change the same record, it merges field by field, and a deletion wins. You can
     merge in any order, as often as you like. The result is the same. [How merging works](/merging/)
   </Card>
@@ -26,19 +26,19 @@ import HomeDemo from "../../components/HomeDemo.astro";
     Give each agent its own copy. Check its work, then merge it back or drop it. No agent waits, and
     you never need to undo anything. [Parallel agents](/agents/)
   </Card>
-  <Card title="Optional: a server that can't read your data">
-    Sync works the same without it. When you need it, open with a `secret`. The server then holds
-    only encrypted values. [End-to-end encryption](/guides/encryption/)
+  <Card title="Works with end-to-end encryption">
+    Open with a `secret`, and your sync server holds only encrypted values. Sync works the same
+    either way. [End-to-end encryption](/guides/encryption/)
   </Card>
 </CardGrid>
 
-## The numbers
+## And it's quick, too
 
 <div class="proof not-content">
   <div>
     <p class="proof-number">~25 KB</p>
     <p>
-      of JSON to sync one change each way. This holds from 10,000 records to a million. [What a sync
+      of JSON to sync one change each way, from 10,000 records to a million. [What a sync
       sends](/merging/#what-a-sync-sends)
     </p>
   </div>
@@ -47,16 +47,11 @@ import HomeDemo from "../../components/HomeDemo.astro";
     <p>for 10,000 gets by ID. SQLite takes 53 ms. [Compared with SQLite](/compared-with-sqlite/)</p>
   </div>
   <div>
-    <p class="proof-number">Simulated</p>
+    <p class="proof-number">108 ms</p>
     <p>
-      Tests replay crashes, disk failures and damaged files from a seed. Every copy must end with
-      the same records. [The
-      simulation](https://github.com/byearlybird/starlingdb/blob/main/packages/core/tests/simulation.rs)
+      for 1,000 inserts, each in its own commit that waits for the disk. SQLite takes 246 ms.
+      [Compared with SQLite](/compared-with-sqlite/)
     </p>
-  </div>
-  <div>
-    <p class="proof-number">MPL-2.0</p>
-    <p>Open source. [The code](https://github.com/byearlybird/starlingdb)</p>
   </div>
 </div>
 
@@ -65,20 +60,20 @@ import HomeDemo from "../../components/HomeDemo.astro";
 <details>
 <summary>Is it ready for production?</summary>
 
-Not yet. StarlingDB is in alpha. The file format and the API can still change. There is no tool
-to convert files between versions.
+StarlingDB is in alpha, and the file format and the API can still change. We want it to
+be robust and stable, so it is tested with [deterministic
+simulation](https://github.com/byearlybird/starlingdb/blob/main/packages/core/tests/simulation.rs):
+seeded runs of crashes, disk failures and damaged files, after which every copy must hold the same
+records. [Contributions](https://github.com/byearlybird/starlingdb) that fix bugs and fill gaps are
+welcome.
 
 </details>
 
 <details>
 <summary>Where does it run?</summary>
 
-It runs in two places:
-
-- In [browsers](/guides/web/javascript/). It runs in a dedicated worker and keeps its file in the origin
-  private file system, the storage that a browser gives each site.
-- On servers under Node and Bun, and in Cloudflare Durable Objects. See
-  [Sync through a server](/guides/server/).
+Today, anywhere that runs WebAssembly: [browsers](/guides/web/javascript/), Node, Bun and
+Cloudflare Durable Objects. See [Sync through a server](/guides/server/) for the server side.
 
 </details>
 
@@ -107,24 +102,8 @@ read your data.
 
 </details>
 
-<details>
-<summary>What doesn't it do?</summary>
-
-It has no SQL, joins, indexes, sums or averages. Each copy has one writer at a time. Every query
-reads its whole collection. [Compared with SQLite](/compared-with-sqlite/) lists the differences.
-
-</details>
-
-<details>
-<summary>How do I get my data out?</summary>
-
-Every record is JSON. Read them all with `query`, or get the whole file as bytes with `toBytes`.
-
-</details>
-
 ## Start building
 
 <div class="closing not-content">
-  <Code code="npm install @starlingdb/core" lang="bash" />
   <LinkButton href="/typescript/quickstart/">Start in TypeScript</LinkButton>
 </div>

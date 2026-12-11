@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Add StarlingDB to a web app. Open a database, write and read records, and merge two copies.
+description: Add StarlingDB to a web app. Open a database, write and read records, and sync two copies.
 ---
 
 import { Code } from "@astrojs/starlight/components";
@@ -8,15 +8,13 @@ import { region } from "../../../snippet";
 import source from "../../../../snippets/quickstart.ts?raw";
 import page from "../../../../snippets/page.ts?raw";
 
-This page shows you how to use StarlingDB in a web app. You will open a database, write and read
-records, and merge two copies of the data.
+By the end of this page, you will have a StarlingDB database in a web app, with records you wrote
+and read, synced with a second copy.
 
 ## Before you start
 
-You need a web app built with a bundler that supports web workers, such as Vite.
-
-The worker on this page uses `await` at the top of its file. Vite builds workers in a format that
-can't do that, so its production build fails. Tell Vite to build workers as ES modules:
+- A web app built with a bundler that supports web workers, such as Vite.
+- If you use Vite, set it to build workers as ES modules. Without this, the production build fails:
 
 ```ts title="vite.config.ts"
 import { defineConfig } from "vite";
@@ -26,8 +24,6 @@ export default defineConfig({
 });
 ```
 
-StarlingDB is in alpha. Its file format and its API can still change.
-
 ## 1. Install the package
 
 ```bash
@@ -36,9 +32,8 @@ npm install @starlingdb/core
 
 ## 2. Start a worker
 
-Your database code must run in a dedicated worker. A dedicated worker is a script that one page
-starts and that runs in the background. Browsers allow the file access that StarlingDB needs only
-in a dedicated worker.
+Browsers only give StarlingDB the file access it needs inside a dedicated worker. Start one from
+your page:
 
 <Code code={region(page, "worker")} lang="ts" title="main.ts" />
 
@@ -48,26 +43,17 @@ Put the rest of the code on this page in the worker.
 
 <Code code={region(source, "open")} lang="ts" title="db-worker.ts" />
 
-`open` takes two names:
+`open` takes a file name and a device name. The device name identifies this copy of the data. Use a
+different one on each device, and the same one every time you open that copy.
+[Choose a device name](/merging/#choose-a-device-name) shows one way to make and store it.
 
-- **The file name.** The browser keeps the file in storage that is private to your site. All tabs
-  of your app that open the same file name share one database.
-- **The device name,** as `device` in the options. It identifies this copy of the data when copies
-  merge. Your app makes it and keeps it: StarlingDB does not choose one for you. Use a different
-  name on each device, such as a random ID that you create once and store. Use the same name every
-  time you open this copy. [Merging](/merging/#choose-a-device-name) explains why and shows one
-  way to store it.
-
-The type in angle brackets is your schema. It lists each collection and the type of its records.
-TypeScript uses it to check your collection names, records and queries.
+The type in angle brackets is your schema. TypeScript uses it to check your collection names,
+records and queries.
 
 ## 4. Write records
 
-A record is a JSON object. Each record has an ID that you choose. Each record belongs to a named
-collection. You do not need to create a collection first.
-
-For most records, use a random ID. [Choose an ID](/typescript/records/#choose-an-id) explains when
-to use a fixed one.
+A record is a JSON object with an ID that you choose. It belongs to a named collection, which you
+don't need to create first. Use a random ID for most records.
 
 <Code code={region(source, "write")} lang="ts" />
 
@@ -77,24 +63,20 @@ Read one record by its ID with `get`. Find records with `query`.
 
 <Code code={region(source, "read")} lang="ts" />
 
+The loop prints the ID and title of the one to-do that isn't done, `Ship the release`.
+
 ## 6. Sync two copies
 
-Any two copies of a database can sync. A sync is an exchange that leaves both copies with the same
-records. In this example, the second copy is a database in memory. In your app, it would be on
-another device or a server. Each request and answer would travel between them as JSON.
+A sync leaves two copies with the same records. Here the second copy is in memory. In your app, it
+would be on another device or a server.
 
 <Code code={region(source, "merge")} lang="ts" />
 
-The code checks the result with `root`. A root is a short code that sums up every record in a
-copy. Two copies with the same records have the same root.
-
-Neither copy remembers the other after a sync. So any two copies can sync at any time.
+The last line prints `true`. Two copies with the same records have the same root.
 
 ## Next steps
 
-- [Records and queries](/typescript/records/) lists every way to write, filter and sort records.
-- [JavaScript](/guides/web/javascript/) and [React](/guides/web/react/) build a web app on this.
-  They give you a ready-made worker and sync with a server.
+- [Read and write records](/typescript/records/) covers filtering, sorting and transactions.
+- [JavaScript](/guides/web/javascript/) and [React](/guides/web/react/) build a web app with a
+  ready-made worker.
 - [Sync through a server](/guides/server/) keeps a user's devices in sync.
-- [Merging](/merging/) explains how copies merge and how to keep them in sync.
-- [Files](/files/) explains where the data is stored and when a write is safe.

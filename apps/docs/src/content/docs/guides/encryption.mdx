@@ -1,115 +1,70 @@
 ---
-title: End-to-end encryption
-description: Optionally sync through a server that holds only encrypted values and cannot read your users' records.
+title: Encrypt data end to end
+description: Sync through a server that holds only encrypted values and can't read your users' records.
 ---
 
 import { Code } from "@astrojs/starlight/components";
 import { region } from "../../../snippet";
 import source from "../../../../snippets/encryption.ts?raw";
 
-Add end-to-end encryption when whoever runs the server must not be able to read your users'
-records. It is optional, and sync works the same without it.
+This guide encrypts what a database syncs, so whoever runs the server can't read your users'
+records. It's optional; sync works the same without it. You need a server set up as in
+[Sync through a server](/guides/server/). The server code doesn't change.
 
-With a `secret`, the server holds each field's value encrypted with AES-GCM. The server needs no key.
-It is the [same server](/guides/server/) as without encryption. This works because a merge compares
-only the stamp of each field, never its value. (A stamp is a note stored with each field. It holds
-a counter and the device name of the copy that last wrote the field.) So encrypted records still
-merge field by field.
+Encrypted records still merge field by field, because a merge never needs to read a field's value.
 
-## Seal a database
+## 1. Seal a database
 
-Pass a `secret` when you open the database. The device then keeps two files:
-
-- **The app's database** holds the records in plain text. Your queries read it.
-- **The mirror** holds the same records sealed. It is the copy that syncs. Its file has the
-  database's name with `.sealed` added.
+Pass a `secret` when you open the database. Use it as you would any other database.
 
 <Code code={region(source, "sealed")} lang="ts" />
 
-Use the sealed database as you would any other. A write goes to both the app's database and the
-mirror. A sync brings the server's changes back into both.
+The device keeps two files: the records in plain text for your queries, and a sealed copy that
+syncs. Pass the same secret every time you open the database.
 
-Pass the same secret every time you open the database. `openInMemory` takes a `secret` the same
-way.
+With `@starlingdb/worker`, pass the secret in the database's opener. Import it before you create
+the client, since openers are synchronous:
 
-## Share the secret
+```ts
+tasks: () => ({ file: "tasks.starling", secret, sync: { url: "/api/sync" } }),
+```
 
-Every device of a user needs the same secret. The server must never see it. StarlingDB does not
-move the secret between devices for you. Two common ways to do it:
+## 2. Share the secret between devices
 
-- **The user types a passphrase on each device.** A passphrase is not a secret of 32 bytes. Turn
-  it into one with a slow key-derivation function, such as PBKDF2 with SHA-256 and at least
-  600,000 iterations. Never use the passphrase's bytes directly.
+Every device of a user needs the same secret, and the server must never see it. StarlingDB doesn't
+move the secret for you. Two common ways:
+
+- **The user types a passphrase on each device.** Turn it into a secret with a slow key-derivation
+  function, never by using its bytes directly.
 - **One device shows the secret as a QR code or a link, and another device reads it.**
 
 <Code code={region(source, "passphrase")} lang="ts" />
 
 :::caution
-Whoever holds the server's copy can try to guess a passphrase, as many times as they like, without
-asking the server. A slow function makes each guess cost time, but a short or common passphrase
-can still be guessed. Ask for a long passphrase, or use a random secret from `generateSecret`.
+Whoever holds the server's copy can guess at a passphrase as often as they like. A short or common
+passphrase can still be guessed. Ask for a long one, or use a random secret from `generateSecret`.
 :::
 
-To put a secret in a QR code or a link, turn it into text. To keep it on a device, keep it as a
-key instead: see [Keep the secret as a key](#keep-the-secret-as-a-key).
+To put a secret in a QR code or a link, turn it into text:
 
 <Code code={region(source, "store")} lang="ts" />
 
-If a user loses the secret, the server cannot help. It holds nothing it can decrypt.
+If a user loses the secret, the server can't help. It holds nothing it can decrypt.
 
-## Use the same secret on every device
+## 3. Handle a wrong secret
 
-A device with a different secret, such as from a mistyped passphrase, could not read the server's
-records. And no other device could read what it sent. So StarlingDB stops it before it sends
-anything:
-
-- **Each copy holds a key check.** It is a keyed hash of a fixed text, made with the secret. It is
-  the same on every device with the same secret, and it tells the server nothing about the secret.
-- **Each sync starts by reading the server's key check.** If it differs from this device's, the
-  sync fails with the code `"secret"`. The server is left as it was, and the user's other devices
-  go on syncing.
-- **Opening checks it too.** If the database was sealed with a different secret, `open` fails with
-  the code `"secret"`.
+If a device has a different secret, such as from a mistyped passphrase, its sync fails with the
+code `"secret"` before it sends anything. The server and the user's other devices are unaffected.
 
 <Code code={region(source, "wrong-secret")} lang="ts" />
 
-:::caution
-The check cannot stop two devices with different secrets that both sync to an empty server at the
-same moment. Then the first key check to arrive wins, and the other device's next sync fails with
-`"secret"`. A server copy that devices filled before this check existed has no key check until a
-device with this version syncs to it.
-:::
-
-## Keep the secret as a key
-
-`importSecret` turns the secret's 32 bytes into a `CryptoKey`. Web Crypto never lets that key give
-its bytes back, so no script can read them out of it. Keep the key in IndexedDB, which stores it as
-it is. The app then holds the bytes only once, when they're made, unlocked or received in an invite.
-
-```ts
-const secret = await importSecret(bytes);
-const db = await open("app.starling", { device, secret });
-```
-
-`open` takes only the key, never the bytes, and so does `@starlingdb/worker`. So the bytes never
-reach the messages to its worker.
-
 ## What the server still sees
 
-The server cannot read collection names, IDs, field names or values. Each of these is either
-encrypted or replaced by a keyed hash. A keyed hash is a code made from the original text and the
-secret, and it cannot be turned back into the text. The server can still see:
+The server can't read collection names, IDs, field names or values. It can still see how many
+records and fields there are, their sizes, and when they change. Use a random ID as each device
+name, so a device name tells the server nothing.
 
-- How many records there are, and which are deleted.
-- How many fields each record has, and their sizes.
-- Each field's stamp: its counter, and the device name of the copy that last wrote it.
-- When any of these change.
+## Next steps
 
-Use a random ID as each device name, so that a device name tells the server nothing.
-
-## Limits
-
-- **Two files on each device.** The device keeps every record twice: once in plain text, and once
-  sealed.
-- **Opening reads both files whole.** When it opens, a sealed database compares every record of
-  the two files. So a large database takes longer to open.
+- [Build a web app in JavaScript](/guides/web/javascript/) runs your databases in a worker.
+- [Merging](/merging/) explains how copies merge.

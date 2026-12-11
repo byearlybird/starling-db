@@ -1,0 +1,12 @@
+---
+// Starlight's own head, plus a preload for each font used above the fold. Without the preloads,
+// the browser finds the fonts only once it has read the CSS, so the page draws in a fallback font
+// first. The ?url imports give the same hashed files that the CSS's @font-face rules point at.
+import Default from "@astrojs/starlight/components/Head.astro";
+import geist from "../fonts/Geist-Variable.woff2?url";
+import geistPixel from "../fonts/GeistPixel-Regular.woff2?url";
+---
+
+<link rel="preload" href={geist} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={geistPixel} as="font" type="font/woff2" crossorigin />
+<Default />

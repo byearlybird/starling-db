@@ -1,204 +1,119 @@
 ---
-title: Records and queries
-description: How to write, read, filter, sort and count records with StarlingDB in TypeScript.
+title: Read and write records
+description: Write, filter, sort and count records with StarlingDB in TypeScript.
 ---
 
 import { Code } from "@astrojs/starlight/components";
 import { region } from "../../../snippet";
 import source from "../../../../snippets/records.ts?raw";
 
-This page lists every way to write and read records in TypeScript. If you have not opened a
-database yet, start with the [quickstart](/typescript/quickstart/).
+This guide shows how to write, find and count the records in a database. You need an open
+database; if you don't have one yet, start with the [quickstart](/typescript/quickstart/).
 
 ## Describe your records
 
-A schema is a TypeScript type. It lists each collection and the type of its records.
+A schema is a TypeScript type that lists each collection and the type of its records. TypeScript
+checks your code against it.
 
 <Code code={region(source, "schema")} lang="ts" />
 
-TypeScript checks your code against the schema. The schema is optional. Without it, you can use
-any collection name and any fields.
-
-A record holds JSON: strings, numbers, `true` and `false`, `null`, arrays and plain objects. Other
-values would read back as something else, so they are refused:
-
-- TypeScript refuses a schema with a `Date`, `Map`, `Set` or function in it, at any depth.
-- At run time, a write fails with the code `"invalid"` if a value holds one of these, or `NaN` or
-  `Infinity`. The error says where the value is.
-
-Store a date as a string, such as `date.toISOString()`, or as a number, such as `date.getTime()`.
-A field whose value is `undefined` is left out, as JSON leaves it out.
+Records hold JSON only. Store a date as a string, such as `date.toISOString()`, not as a `Date`.
 
 :::caution
-The database does not check stored records against the schema. A record that came from an older
-version of your app can lack a field or hold a different type. Check the records you read if your
-schema has changed.
+The database doesn't check stored records against the schema. If your schema changes, records from
+an older version of your app can lack a field or hold a different type.
 :::
 
 ## Choose an ID
 
-You choose the ID of each record. The kind of ID to use depends on the record:
+You choose each record's ID:
 
-- **Use a random ID for an ordinary record,** such as a to-do or a note. Then two copies never
-  create the same ID. Browsers have `crypto.randomUUID()` built in.
-- **Use a fixed ID for a record that every copy must share,** such as your app's settings. Also use
-  one for a record that already has an ID in another system. If two copies each create the record,
-  the two merge into one, field by field.
+- **Use a random ID for an ordinary record,** such as a to-do. Then two copies never create the
+  same ID.
+- **Use a fixed ID for a record that every copy shares,** such as your app's settings. If two
+  copies each create it, they merge into one record.
 
 <Code code={region(source, "ids")} lang="ts" />
 
 ## Write records
 
+`insert` creates a record, `update` changes only the fields you give, and `delete` removes the
+record.
+
 <Code code={region(source, "writes")} lang="ts" />
 
-| Call     | What it does                                                              |
-| -------- | ------------------------------------------------------------------------- |
-| `insert` | Creates a record. It fails if the ID is in use or was deleted.            |
-| `update` | Changes the fields you give and keeps the others. It can add a new field. |
-| `delete` | Deletes the record. Deleting a deleted record does nothing.               |
-
-`update` and `delete` fail if no record has ever had the ID. So a mistyped ID is an error, and
-does not retire an ID that you never used.
+To clear a field, set it to `null`. You can't remove a field.
 
 :::caution
-You cannot reuse the ID of a deleted record, on this copy or on any other copy.
+You can't reuse the ID of a deleted record, on this copy or any other.
 :::
-
-You cannot remove a field from a record. Set the field to `null` instead. An `update` that sets a
-field to `undefined` leaves the field as it was.
-
-Names have these limits:
-
-- A field name must not be empty and must not contain spaces or other whitespace.
-- A collection name and an ID must not be empty and must not contain `/`.
 
 ## Handle an error
 
-Every error that StarlingDB throws has a `code`. Check the code, not the message. A code never
-changes its meaning, but later versions may add codes. An error that your own code throws, such as
-in a transaction or in the function you pass to `sync`, reaches you as you threw it.
+Every error that StarlingDB throws has a `code`. Check the code, not the message. For example,
+`insert` fails with `"exists"` if a record already has the ID:
 
 <Code code={region(source, "errors")} lang="ts" />
 
-| Code          | What happened                                                                                                                           |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `"exists"`    | `insert` was given an ID that a live record has.                                                                                        |
-| `"not-found"` | `update` or `delete` was given an ID that no record has ever had.                                                                       |
-| `"deleted"`   | `insert` or `update` was given the ID of a deleted record.                                                                              |
-| `"invalid"`   | The call asked for something else the database cannot do, such as a query it cannot read or a value that is not JSON.                   |
-| `"version"`   | The other copy speaks a newer sync protocol. Update this copy.                                                                          |
-| `"damaged"`   | The file, or a record from another copy, does not hold what it should.                                                                  |
-| `"busy"`      | The file is open elsewhere.                                                                                                             |
-| `"unusable"`  | A write failed earlier. Open the database again.                                                                                        |
-| `"io"`        | The file could not be read or written.                                                                                                  |
-| `"closed"`    | The database was closed. Open it again.                                                                                                 |
-| `"secret"`    | The records are sealed with a different `secret`. See [End-to-end encryption](/guides/encryption/#use-the-same-secret-on-every-device). |
-| `"network"`   | A sync request did not reach the server, or its answer did not come back.                                                               |
-| `"http"`      | The server answered a sync request with an error status. The error's `status` says which.                                               |
-| `"gone"`      | The server answered 410: it no longer has the database.                                                                                 |
-
-## Check whether a record exists
-
-`get` returns `undefined` in two cases: the record was never created, or it was deleted. Use
-`state` to tell these apart. The `kind` of a state is `"live"`, `"deleted"` or `"absent"`.
-
-<Code code={region(source, "state")} lang="ts" />
-
 ## Group writes into one transaction
 
-Each call in the sections above saves its change on its own. To save several changes together, use
-`transaction`. Either all of its changes are saved, or none are. While it runs, no other tab can
-write.
+To save several changes together, use `transaction`. Either all of its changes are saved, or none
+are.
 
 <Code code={region(source, "transaction")} lang="ts" />
 
-Inside the function, `tx` has the same calls as `db`. They return their results directly, not as
-promises.
+Inside the function, `tx` has the same calls as `db`, but they return results directly, not
+promises. The function must not be `async`.
 
-:::caution
-The function you pass to `transaction` must not be `async`. TypeScript refuses an `async`
-function. In JavaScript, the call fails with the code `"invalid"`, and nothing is saved. If the
-function throws an error, nothing is saved.
-:::
-
-To load many records at once, write them all in one transaction. It saves them all together.
+To load many records at once, write them in one transaction:
 
 <Code code={region(source, "bulk")} lang="ts" />
 
 ## Filter records
 
-Pass a `where` to `query` to choose which records you get. A `where` can test only the top-level
-fields of a record. It cannot test fields nested inside an object.
+Pass a `where` to `query` to choose which records you get. A record must meet every condition in
+it. Besides plain values, you can test ranges, lists, text and arrays:
 
 <Code code={region(source, "where")} lang="ts" />
 
-| Test                                 | Records it matches                                                                                 |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| A value                              | The field equals the value.                                                                        |
-| `not`                                | The field holds a different value. Records without the field do not match.                         |
-| `in`                                 | The field equals any value in the list.                                                            |
-| `lt`, `lte`, `gt`, `gte`             | The field is a number or a string within the limits.                                               |
-| `startsWith`, `endsWith`, `includes` | The field is a string that starts with, ends with or holds the text. The tests are case-sensitive. |
-| `contains`                           | The field is an array that includes the value.                                                     |
-
-To combine conditions in other ways, put a list of `where`s under `any` or `all`. Place it next to
-the other conditions in an object:
-
-- A record matches `any` when it matches at least one `where` in the list.
-- A record matches `all` when it matches every `where` in the list.
-
-You can nest `any` and `all` as deep as you need.
+To match records that meet any one of several conditions, list them under `any`:
 
 <Code code={region(source, "nested")} lang="ts" />
 
-A record can still have fields named `any` or `all`. In a `where`, a list under one of these names
-always combines conditions. Any other value under these names tests the field.
+A `where` can only test top-level fields, not fields nested inside an object.
 
 ## Sort and page results
 
-Without `orderBy`, records come back in order of their IDs.
-
-With `orderBy`, records are sorted by the field you name, then by ID. Give the field its direction,
-`"asc"` or `"desc"`. A record is left out if the field is missing or holds an array or an object.
-
-To sort by several fields, give `orderBy` an array with one object for each field. Records are
-sorted by the first field. Records with equal values in that field are sorted by the next field,
-and so on. Each field has its own direction. IDs are sorted in the direction of the last field. A record is left out if any of the
-fields is missing or holds an array or an object.
-
-Use `offset` and `limit` to get one page of results. Use `count` to get the total number of
-matches.
+Use `orderBy` to sort by a field, and `offset` and `limit` to get one page. `count` gives the total
+number of matches.
 
 <Code code={region(source, "order")} lang="ts" />
 
+Records that lack the sort field are left out of a sorted query.
+
 ## Count records by a field
 
-`countBy` groups the records by the value of one field. It returns the count for each group. To
-count only some records, pass a `where`.
+`countBy` groups records by the value of one field and counts each group.
 
 <Code code={region(source, "countBy")} lang="ts" />
 
-## Performance
+## Performance and design
 
-StarlingDB has no indexes. So the speed of each call depends on how much it reads:
+StarlingDB aims to stay simple, so it has no indexes. For app data, it doesn't need them. A query
+scans the whole collection, and in our benchmark, a filtered query over a 100,000-record collection
+took about 25 ms. That's faster than SQLite on the same JSON data without an index. `get` reads one
+record directly, so it stays fast at any size.
 
-- `get` is fast at any size, because it reads one record directly.
-- `query`, `count` and `countBy` read every record in the collection.
-- A `query` with a `limit` and no `orderBy` stops reading when it has enough records.
+Query time grows with the collection: at a million records, a filtered query took about half a
+second. If a collection could grow that large, split it, for example with
+[one database per project](/guides/web/multiple-databases/).
 
-[Compared with SQLite](/compared-with-sqlite/#speed) shows timings for 100,000 records.
+StarlingDB is document-oriented: each record is simply a JSON object. There are no joins, and no
+foreign-key constraints. Two copies could each make a valid change that breaks such a rule once
+they merge.
 
-## Limits
+## Next steps
 
-StarlingDB does not have:
-
-- joins
-- sums, averages, minimums or maximums
-- full-text search, `like` patterns or filters that ignore case
-- filters on fields inside nested objects
-- sorting by fields inside nested objects, or by expressions
-- unique constraints or foreign-key constraints
-- a single call that inserts or updates
-
-There are no constraints because a constraint could not survive a merge. Two copies could each
-make a change that is valid on its own. Combined, the two changes could break the rule.
+- [JavaScript](/guides/web/javascript/) and [React](/guides/web/react/) build a web app on these
+  calls.
+- [Merging](/merging/) explains what happens when two copies change the same record.
