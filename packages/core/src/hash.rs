@@ -1,18 +1,24 @@
-use sha2::{Digest, Sha256};
+use xxhash_rust::xxh3::xxh3_128;
 
-/// The first 128 bits of a SHA-256 digest. In text, it is written as 32 lowercase hex characters.
+/// 128 bits that name contents: `hash_of` for what copies share, `checksum` for what only one file
+/// holds. In text, it is written as 32 lowercase hex characters.
 pub type Hash = [u8; 16];
 
-/// Hashes `parts` joined with nothing between them. Callers that hash different kinds of thing
-/// start with a tag (`"N "`, `"B "`, `"F "`), so no two kinds can share a hash.
+/// Hashes `parts` joined with nothing between them, with BLAKE3. Sync takes equal hashes to mean
+/// equal contents, so this hash must resist made-up collisions. Callers that hash different kinds
+/// of thing start with a tag (`"N "`, `"B "`), so no two kinds can share a hash.
 pub fn hash_of(parts: &[&[u8]]) -> Hash {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     for part in parts {
         hasher.update(part);
     }
-    let mut hash = [0; 16];
-    hash.copy_from_slice(&hasher.finalize()[..16]);
-    hash
+    hasher.finalize().as_bytes()[..16].try_into().expect("a digest has 32 bytes")
+}
+
+/// Names what only this file holds, such as its metas and its free list. It only has to find
+/// damage, so a fast checksum does.
+pub fn checksum(bytes: &[u8]) -> Hash {
+    xxh3_128(bytes).to_le_bytes()
 }
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -53,14 +59,6 @@ const BITS_PER_LEVEL: u32 = 5;
 
 /// A key's height in the tree. It depends only on the key's hash.
 pub fn key_level(key: &str) -> u32 {
-    let digest = Sha256::digest(key.as_bytes());
-    let mut leading_zero_bits = 0;
-    for byte in digest {
-        if byte != 0 {
-            leading_zero_bits += byte.leading_zeros();
-            break;
-        }
-        leading_zero_bits += 8;
-    }
-    leading_zero_bits / BITS_PER_LEVEL
+    let hash = hash_of(&[key.as_bytes()]);
+    u64::from_be_bytes(hash[..8].try_into().expect("a hash has 16 bytes")).leading_zeros() / BITS_PER_LEVEL
 }

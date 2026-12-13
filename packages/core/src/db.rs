@@ -12,6 +12,7 @@ use crate::mst::{self, Node, Pointer};
 use crate::query::{self, Direction, Filter, Query, Scalar};
 use crate::records::{self, Record, Stamp, Values};
 use crate::slots::{SlotStore, Suspended, Transaction};
+use crate::text::Text;
 use crate::{Error, Result};
 
 /// A database: collections of records in one file, or in memory. One `Db` has a file open at a
@@ -536,7 +537,7 @@ impl Db {
     }
 
     /// Checks the whole file against its hashes. If the file is damaged, the error says where. Other
-    /// calls check only what they read, the first time they read it.
+    /// calls check only what they read, against a cheaper checksum.
     pub fn verify(&self) -> Result<()> {
         self.store.verify()
     }
@@ -555,13 +556,11 @@ struct Scan {
     id_start: usize,
 }
 
-impl Scan {
-    fn found(&self, key: &str, text: &str) -> Result<Found> {
-        Ok(Found {
-            id: key[self.id_start..].into(),
-            values: records::stored_values(text)?,
-        })
-    }
+/// The records a query selected, in its order: each record's key and stored text. `id_start` is
+/// where the ID starts in each key.
+struct Selected {
+    rows: Vec<(Text, Text)>,
+    id_start: usize,
 }
 
 fn selects(filter: Option<&Filter>, text: &str) -> bool {
@@ -647,6 +646,22 @@ impl Tx<'_> {
         })
     }
 
+    /// `get`, with the values as the JSON text of an object, copied from the record as it is
+    /// stored. For `api`.
+    #[doc(hidden)]
+    pub fn get_json(&mut self, collection: &str, id: &str) -> Result<Option<String>> {
+        match self.tx.get(&records::record_key(collection, id)?)? {
+            Some(text) if !records::is_deleted(&text) => {
+                let mut out = Vec::with_capacity(text.len() + 16);
+                records::write_values_json(&text, &mut out)?;
+                Ok(Some(
+                    String::from_utf8(out).expect("a record's text and the JSON around it are UTF-8"),
+                ))
+            }
+            _ => Ok(None),
+        }
+    }
+
     /// Says whether a record is live, deleted, or was never here.
     pub fn state(&mut self, collection: &str, id: &str) -> Result<State> {
         Ok(match self.tx.get(&records::record_key(collection, id)?)? {
@@ -692,13 +707,47 @@ impl Tx<'_> {
     /// Runs a query over the whole collection. It parses only the fields the query names and builds
     /// only the records it returns. Without an order, the scan stops at the limit.
     pub fn query(&mut self, collection: &str, query: &Query) -> Result<Vec<Found>> {
+        let Selected { rows, id_start } = self.select(collection, query)?;
+        rows.into_iter()
+            .map(|(key, text)| {
+                Ok(Found {
+                    id: key[id_start..].into(),
+                    values: records::stored_values(&text)?,
+                })
+            })
+            .collect()
+    }
+
+    /// `query`, as the JSON text of `[{ "id": …, "values": { … } }]`. Each field's JSON is copied
+    /// from the record as it is stored, so no value is parsed. For `api`.
+    #[doc(hidden)]
+    pub fn query_json(&mut self, collection: &str, query: &Query) -> Result<String> {
+        let Selected { rows, id_start } = self.select(collection, query)?;
+        let mut out = Vec::with_capacity(rows.iter().map(|(_, text)| text.len() + 32).sum::<usize>() + 2);
+        out.push(b'[');
+        for (i, (key, text)) in rows.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"id\":");
+            records::write_json_string(&key[id_start..], &mut out);
+            out.extend_from_slice(b",\"values\":");
+            records::write_values_json(text, &mut out)?;
+            out.push(b'}');
+        }
+        out.push(b']');
+        Ok(String::from_utf8(out).expect("the record texts and the JSON around them are UTF-8"))
+    }
+
+    /// The records `query` gives, in its order, left as stored.
+    fn select(&mut self, collection: &str, query: &Query) -> Result<Selected> {
         let mut scan = self.scan(collection)?;
         let limit = query.limit.unwrap_or(usize::MAX);
-        let mut found = Vec::new();
         let orders = &query.order_by;
-        if orders.is_empty() {
+        let rows = if orders.is_empty() {
+            let mut rows = Vec::new();
             let mut to_skip = query.offset;
-            while found.len() < limit
+            while rows.len() < limit
                 && let Some((key, text)) = self.tx.next(&mut scan.cursor)?
             {
                 if !selects(query.filter.as_ref(), &text) {
@@ -708,27 +757,41 @@ impl Tx<'_> {
                     to_skip -= 1;
                     continue;
                 }
-                found.push(scan.found(&key, &text)?);
+                rows.push((key, text));
             }
-            return Ok(found);
-        }
-        // Within a collection, keys sort as IDs do.
-        let mut sortable = Vec::new();
-        while let Some((key, text)) = self.tx.next(&mut scan.cursor)? {
-            if selects(query.filter.as_ref(), &text)
-                && let Some(values) = query::sort_values(orders, &|field| records::stored_field(&text, field))
-            {
-                sortable.push((values, key, text));
+            rows
+        } else {
+            // Within a collection, keys sort as IDs do.
+            let mut sortable = Vec::new();
+            while let Some((key, text)) = self.tx.next(&mut scan.cursor)? {
+                if selects(query.filter.as_ref(), &text)
+                    && let Some(values) = query::sort_values(orders, &|field| records::stored_field(&text, field))
+                {
+                    sortable.push((values, key, text));
+                }
             }
-        }
-        let by_id = orders.last().map_or(Direction::Asc, |order| order.direction);
-        sortable.sort_unstable_by(|(a, key_a, _), (b, key_b, _)| {
-            query::compare_sort_values(orders, a, b).then_with(|| by_id.apply(key_a.cmp(key_b)))
-        });
-        for (_, key, text) in sortable.into_iter().skip(query.offset).take(limit) {
-            found.push(scan.found(&key, &text)?);
-        }
-        Ok(found)
+            let by_id = orders.last().map_or(Direction::Asc, |order| order.direction);
+            let compare = |(a, key_a, _): &(Vec<Scalar>, Text, Text), (b, key_b, _): &(Vec<Scalar>, Text, Text)| {
+                query::compare_sort_values(orders, a, b).then_with(|| by_id.apply(key_a.cmp(key_b)))
+            };
+            // Only `offset..offset + limit` of the order is returned. So split that page from the
+            // rows before and after it, and sort only the page.
+            let end = query.offset.saturating_add(limit).min(sortable.len());
+            let start = query.offset.min(end);
+            if end < sortable.len() {
+                sortable.select_nth_unstable_by(end, compare);
+                sortable.truncate(end);
+            }
+            if 0 < start && start < end {
+                sortable.select_nth_unstable_by(start, compare);
+            }
+            sortable[start..].sort_unstable_by(compare);
+            sortable.drain(start..).map(|(_, key, text)| (key, text)).collect()
+        };
+        Ok(Selected {
+            rows,
+            id_start: scan.id_start,
+        })
     }
 
     /// Counts the records that match `query`, ignoring its offset and limit. Like `query`, an order

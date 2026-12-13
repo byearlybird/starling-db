@@ -161,6 +161,12 @@ fn optional_to_js(value: Option<Json>) -> JsValue {
     value.map_or(JsValue::UNDEFINED, |value| to_js(&value))
 }
 
+/// Parses the JSON text that `api` builds from stored records. Text that does not parse can only
+/// come from a damaged record, so it throws a "damaged" error rather than panic.
+fn records_to_js(text: &str) -> Thrown<JsValue> {
+    js_sys::JSON::parse(text).map_err(|_| Error::Damaged("a stored record does not hold JSON".into()).into())
+}
+
 // The operations, on a `Database` or a `Transaction`. `Db` and `Tx` each call these.
 
 fn insert(on: &impl Operations, collection: &str, id: &str, values: &JsValue) -> Thrown<()> {
@@ -171,9 +177,13 @@ fn update(on: &impl Operations, collection: &str, id: &str, values: &JsValue) ->
     thrown(from_js(values, "a record's values").and_then(|values| on.update(collection, id, &values)))
 }
 
+fn get(on: &impl Operations, collection: &str, id: &str) -> Thrown<JsValue> {
+    thrown(on.get(collection, id))?.map_or(Ok(JsValue::UNDEFINED), |text| records_to_js(&text))
+}
+
 fn query(on: &impl Operations, collection: &str, options: &JsValue) -> Thrown<JsValue> {
     let found = optional_from_js(options, "query options").and_then(|options| on.query(collection, options.as_ref()));
-    Ok(to_js(&thrown(found)?))
+    records_to_js(&thrown(found)?)
 }
 
 fn count(on: &impl Operations, collection: &str, options: &JsValue) -> Thrown<usize> {
@@ -306,7 +316,7 @@ impl WasmDb {
 
     /// The record's values, or `undefined` if it is missing or deleted.
     pub fn get(&self, collection: &str, id: &str) -> Thrown<JsValue> {
-        thrown(self.db.get(collection, id)).map(optional_to_js)
+        get(&self.db, collection, id)
     }
 
     /// `{ kind: "live", values }`, `{ kind: "deleted" }` or `{ kind: "absent" }`.
@@ -487,7 +497,7 @@ impl WasmTx {
     }
 
     pub fn get(&self, collection: &str, id: &str) -> Thrown<JsValue> {
-        thrown(self.tx.get(collection, id)).map(optional_to_js)
+        get(&self.tx, collection, id)
     }
 
     pub fn state(&self, collection: &str, id: &str) -> Thrown<JsValue> {

@@ -2,9 +2,10 @@
 // 7 bits per byte, low bits first.
 //
 //   "starlingdb 1\n"
-//   meta, 128 bytes, twice:  <body length u8> <body> <first 16 bytes of sha256(body)>, zero padded
+//   meta, 128 bytes, twice:  <body length u8> <body> <xxh3-128(body), little-endian>, zero padded
 //     body:                  seq, root, free list, end
-//   slot:                    <kind: N, B or F as ASCII> <hash: 16 bytes> <payload length> <payload>, zero padded
+//   slot:                    <checksum: 8 bytes> <kind: N, B or F as ASCII> <hash: 16 bytes> <payload length> <payload>, zero padded
+//     checksum:              xxh3-64 of the bytes from the kind to the payload's end, little-endian
 //     node payload:          level, entry count, child, then per entry: key, value, child
 //     value:                 0 <text>  inline   |  1 <pointer>  blob
 //     blob payload:          the value's UTF-8 bytes
@@ -17,13 +18,15 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use crate::hash::{Hash, hash_of};
-use crate::mst::{BlobRef, Entry, Node, Placed, Pointer, Ref, Value, stored_node_hash, value_hash};
+use crate::hash::{Hash, checksum};
+use crate::mst::{BlobRef, Entry, Node, Placed, Pointer, Probe, Ref, Value, stored_node_hash, value_hash};
 use crate::slots::{Batch, Check, Content, FreeLists, Meta, Stored, add_ready};
 use crate::text::Text;
 use crate::{Error, Result};
+use xxhash_rust::xxh3::xxh3_64;
 
 pub const HEADER: &[u8] = b"starlingdb 1\n";
+const CHECKSUM_BYTES: usize = 8;
 pub const META_BYTES: usize = 128;
 
 fn varint(out: &mut Vec<u8>, mut value: u64) {
@@ -86,6 +89,13 @@ impl<'a> Reader<'a> {
     fn hash(&mut self) -> Option<Hash> {
         self.raw(16)?.try_into().ok()
     }
+    fn value(&mut self) -> Option<RawValue> {
+        match self.byte()? {
+            0 => Some(RawValue::Inline(self.text_range()?)),
+            1 => Some(RawValue::Blob(self.pointer()??)),
+            _ => None,
+        }
+    }
     fn pointer(&mut self) -> Option<Option<Pointer>> {
         match self.byte()? {
             0 => Some(None),
@@ -100,6 +110,21 @@ impl<'a> Reader<'a> {
             }
             _ => None,
         }
+    }
+}
+
+/// A node entry's value, read but not yet checked as UTF-8: where its inline text is, or its blob.
+enum RawValue {
+    Inline(Range<usize>),
+    Blob(Pointer),
+}
+
+impl RawValue {
+    fn decode(self, slot: &Arc<[u8]>) -> Option<Value> {
+        Some(match self {
+            RawValue::Inline(range) => Value::Inline(Text::slice(slot, range)?, OnceLock::new()),
+            RawValue::Blob(blob) => Value::Blob(BlobRef::Stored(blob)),
+        })
     }
 }
 
@@ -144,11 +169,7 @@ fn read_node(input: &mut Reader, slot: &Arc<[u8]>) -> Option<Node> {
         if entries.last().is_some_and(|previous| *previous.key >= *key) {
             return None;
         }
-        let value = match input.byte()? {
-            0 => Value::Inline(Text::slice(slot, input.text_range()?)?, OnceLock::new()),
-            1 => Value::Blob(BlobRef::Stored(input.pointer()??)),
-            _ => return None,
-        };
+        let value = input.value()?.decode(slot)?;
         entries.push(Entry { key, value });
         children.push(input.pointer()?.map(Ref::Stored));
     }
@@ -227,7 +248,7 @@ pub fn encode_meta(meta: &Meta) -> Result<Vec<u8>> {
     let mut slot = vec![0; META_BYTES];
     slot[0] = body.len() as u8;
     slot[1..1 + body.len()].copy_from_slice(&body);
-    slot[1 + body.len()..1 + body.len() + 16].copy_from_slice(&hash_of(&[&body]));
+    slot[1 + body.len()..1 + body.len() + 16].copy_from_slice(&checksum(&body));
     Ok(slot)
 }
 
@@ -237,7 +258,7 @@ pub fn decode_meta(bytes: &[u8]) -> Option<Meta> {
         return None;
     }
     let body = &bytes[1..1 + length];
-    if hash_of(&[body]) != bytes[1 + length..1 + length + 16] {
+    if checksum(body) != bytes[1 + length..1 + length + 16] {
         return None;
     }
     let mut input = Reader { bytes: body, at: 0 };
@@ -250,27 +271,67 @@ pub fn decode_meta(bytes: &[u8]) -> Option<Meta> {
     (input.at == body.len()).then_some(meta)
 }
 
-pub fn free_list_hash(free: &FreeLists) -> Hash {
-    hash_of(&[b"F ", &free_list_bytes(free)])
-}
-
 /// Encodes `content` without padding. `pad` stretches it to fill a slot.
 pub fn encode_slot(content: &Content) -> Vec<u8> {
-    let payload = match content {
-        Content::Node(_, node) => {
-            let mut out = Vec::with_capacity(512);
-            write_node(&mut out, node);
-            out
+    match content {
+        Content::Node(hash, node) => {
+            let mut payload = Vec::with_capacity(512);
+            write_node(&mut payload, node);
+            slot_bytes(b'N', hash, &payload)
         }
-        Content::Blob(_, value) => value.as_bytes().to_vec(),
-        Content::Free(_, free) => free_list_bytes(free),
-    };
-    let mut out = Vec::with_capacity(payload.len() + 24);
-    out.push(content.kind());
-    out.extend_from_slice(content.hash());
+        Content::Blob(hash, value) => slot_bytes(b'B', hash, value.as_bytes()),
+    }
+}
+
+/// Encodes a free list's slot without padding, and returns the checksum that names it.
+pub fn encode_free_slot(free: &FreeLists) -> (Hash, Vec<u8>) {
+    let payload = free_list_bytes(free);
+    let hash = checksum(&payload);
+    (hash, slot_bytes(b'F', &hash, &payload))
+}
+
+fn slot_bytes(kind: u8, hash: &Hash, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 32);
+    out.extend_from_slice(&[0; CHECKSUM_BYTES]);
+    out.push(kind);
+    out.extend_from_slice(hash);
     varint(&mut out, payload.len() as u64);
-    out.extend_from_slice(&payload);
+    out.extend_from_slice(payload);
+    let checksum = xxh3_64(&out[CHECKSUM_BYTES..]);
+    out[..CHECKSUM_BYTES].copy_from_slice(&checksum.to_le_bytes());
     out
+}
+
+/// Looks for `key` in a node's slot, reading the slot's bytes only up to where `key` belongs, and
+/// decoding nothing else. Only the value it returns is checked as UTF-8. The slot's checksum must
+/// have been checked when it was read. `None` for a slot that is not a well-formed node.
+pub fn probe_node(slot: &Arc<[u8]>, key: &str) -> Option<Probe> {
+    let (_, kind, _, payload) = header(slot)?;
+    if kind != b'N' {
+        return None;
+    }
+    let mut input = Reader {
+        bytes: &slot[..payload.end],
+        at: payload.start,
+    };
+    input.byte()?; // the level
+    let count = input.varint()?;
+    if count == 0 {
+        return None;
+    }
+    let mut below = input.pointer()?;
+    for _ in 0..count {
+        let order = slot[input.text_range()?].cmp(key.as_bytes());
+        if order == std::cmp::Ordering::Greater {
+            break; // `key` sorts before this entry, so it is under the child before it
+        }
+        let value = input.value()?;
+        if order == std::cmp::Ordering::Equal {
+            return Some(Probe::Found(value.decode(slot)?));
+        }
+        below = input.pointer()?;
+    }
+    Some(Probe::Below(below.map(Ref::Stored)))
 }
 
 pub fn pad(bytes: &[u8], size_bytes: u64) -> Result<Vec<u8>> {
@@ -285,33 +346,49 @@ pub fn pad(bytes: &[u8], size_bytes: u64) -> Result<Vec<u8>> {
     Ok(padded)
 }
 
-/// Decodes what `slot` holds. A node's keys and values, and a blob's value, share `slot` rather
-/// than copy out of it. Under `Check::Contents`, it returns `None` unless the contents hash to the
-/// hash that the slot names. `Check::Name` skips that hashing and returns any well-formed contents.
-pub fn decode_slot(slot: &Arc<[u8]>, check: Check) -> Option<Stored> {
-    let hashed = check == Check::Contents;
+/// A slot's checksum, kind and hash, and where its payload is. It does not check the checksum.
+fn header(slot: &[u8]) -> Option<(u64, u8, Hash, Range<usize>)> {
     let mut input = Reader { bytes: slot, at: 0 };
+    let checksum = u64::from_le_bytes(input.raw(CHECKSUM_BYTES)?.try_into().ok()?);
     let kind = input.byte()?;
     let hash = input.hash()?;
     let length = input.varint()? as usize;
     let start = input.at;
-    let payload = input.raw(length)?;
+    input.raw(length)?;
+    Some((checksum, kind, hash, start..start + length))
+}
+
+/// Returns the kind and hash that `slot` names, or `None` unless its checksum matches its bytes.
+pub fn check_slot(slot: &[u8]) -> Option<(u8, Hash)> {
+    let (checksum, kind, hash, payload) = header(slot)?;
+    (xxh3_64(&slot[CHECKSUM_BYTES..payload.end]) == checksum).then_some((kind, hash))
+}
+
+/// Decodes what `slot` holds. A node's keys and values, and a blob's value, share `slot` rather
+/// than copy out of it. It does not check the slot's checksum, which `check_slot` checked when the
+/// slot was read. Under `Check::Contents`, it returns `None` unless the contents hash to the hash
+/// that the slot names.
+pub fn decode_slot(slot: &Arc<[u8]>, check: Check) -> Option<Stored> {
+    let hashed = check == Check::Contents;
+    let (_, kind, hash, payload) = header(slot)?;
     match kind {
         b'N' => {
-            // Keep reading from `start` in the slot itself, so positions are positions in `slot`.
+            // Keep reading from the payload's start in the slot itself, so positions are positions in `slot`.
             let mut body = Reader {
-                bytes: &slot[..start + length],
-                at: start,
+                bytes: &slot[..payload.end],
+                at: payload.start,
             };
             let node = read_node(&mut body, slot)?;
             (body.at == body.bytes.len() && (!hashed || stored_node_hash(&node) == hash)).then_some(Stored::Node(hash, node))
         }
         b'B' => {
-            let value = Text::slice(slot, start..start + length)?;
+            let value = Text::slice(slot, payload)?;
             (!hashed || value_hash(&value) == hash).then_some(Stored::Blob(hash, value))
         }
-        b'F' if !hashed || hash_of(&[b"F ", payload]) == hash => {
-            Some(Stored::Free(hash, read_free_lists(&mut Reader { bytes: payload, at: 0 })?))
+        b'F' => {
+            let bytes = &slot[payload];
+            let free = read_free_lists(&mut Reader { bytes, at: 0 })?;
+            (!hashed || checksum(bytes) == hash).then_some(Stored::Free(hash, free))
         }
         _ => None,
     }

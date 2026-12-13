@@ -13,16 +13,18 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-sha2 = "0.10"
+# Hashes what copies of a database share: its nodes, its values and each key's level in the tree.
+# Sync takes two equal hashes to mean equal contents, so the hash must resist made-up collisions.
+# BLAKE3 does, and is much faster than SHA-256 in WebAssembly, which has no SHA instructions.
+blake3 = "1"
 
 # Records rely on serde_json's default map, which keeps keys sorted. That gives each record one
 # encoding. Do not turn on "preserve_order" or "arbitrary_precision".
 serde_json = "1"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# "asm" turns on the ARMv8 SHA-256 instructions. Without it, the crate hashes in software, which is
-# 5.6x slower. It does not build for wasm.
-sha2 = { version = "0.10", features = ["asm"] }
+# Finds damage in the file: each slot's checksum, which every read checks, and the checksums that
+# name the metas and the free list. Damage is not made up to collide, so a fast checksum finds it.
+xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The JavaScript API (src/wasm.rs) and the browser's file handle (src/file.rs).

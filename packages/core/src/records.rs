@@ -455,18 +455,46 @@ fn json_of(rest: &str) -> &str {
 }
 
 /// Reads the values of a live record this store holds, and leaves the stamps unread. Everything a
-/// store holds was written here or passed `check`. Its slot is also checked against its hash. So the
-/// spelling of the text is not checked again.
+/// store holds was written here or passed `check`. Its slot is also checked against its checksum.
+/// So the spelling of the text is not checked again.
 pub fn stored_values(text: &str) -> Result<Values> {
     let mut values = Values::new();
-    for row in text.split('\n').skip(1) {
-        let (name, rest) = row.split_once(' ').ok_or_else(|| damaged(text, "bad field line"))?;
-        values.insert(
-            name.to_owned(),
-            serde_json::from_str(json_of(rest)).map_err(|_| damaged(text, "bad JSON"))?,
-        );
+    for field in stored_fields(text) {
+        let (name, json) = field?;
+        values.insert(name.to_owned(), serde_json::from_str(json).map_err(|_| damaged(text, "bad JSON"))?);
     }
     Ok(values)
+}
+
+/// The name and JSON of each field of a record this store holds.
+fn stored_fields(text: &str) -> impl Iterator<Item = Result<(&str, &str)>> {
+    text.split('\n').skip(1).map(move |row| {
+        let (name, rest) = row.split_once(' ').ok_or_else(|| damaged(text, "bad field line"))?;
+        Ok((name, json_of(rest)))
+    })
+}
+
+/// Writes the values of a live record this store holds as a JSON object, `{"<name>":<value>,…}`,
+/// in name order, as `stored_values` reads them. Each value's JSON is copied as it is stored, and
+/// none is parsed: it trusts the stored JSON, as `stored_values` does.
+pub fn write_values_json(text: &str, out: &mut Vec<u8>) -> Result<()> {
+    out.push(b'{');
+    for (i, field) in stored_fields(text).enumerate() {
+        let (name, json) = field?;
+        if i > 0 {
+            out.push(b',');
+        }
+        write_json_string(name, out);
+        out.push(b':');
+        out.extend_from_slice(json.as_bytes());
+    }
+    out.push(b'}');
+    Ok(())
+}
+
+/// Writes `text` as a JSON string.
+pub fn write_json_string(text: &str, out: &mut Vec<u8>) {
+    serde_json::to_writer(out, text).expect("writing a string to memory cannot fail");
 }
 
 /// Returns the JSON text of one field of a record this store holds, and leaves the other fields

@@ -4,6 +4,8 @@
 //! A binding differs from a Rust program in three ways, and this module handles each one once:
 //! - Values cross as JSON. So every call here takes and returns `serde_json` values, in the shapes
 //!   that packages/core/src/wasm.d.ts describes. A binding only converts them to its own language.
+//!   `get` and `query` return records as JSON text instead, copied from the stored records without
+//!   parsing them. A binding parses that text once, in its own language.
 //! - The other language cannot hold a Rust borrow between calls. So a `Database` is a handle that
 //!   can be shared, and a transaction is set aside between the calls on its `Transaction`.
 //! - The other language may call from any thread. So a `Database` locks itself for each call. On
@@ -124,9 +126,9 @@ pub trait Operations {
         self.writing(|tx| tx.delete(collection, id))
     }
 
-    /// The record's values, or `None` if it is missing or deleted.
-    fn get(&self, collection: &str, id: &str) -> Result<Option<Json>> {
-        self.reading(|tx| Ok(tx.get(collection, id)?.map(Json::Object)))
+    /// The JSON text of the record's values, an object. `None` if it is missing or deleted.
+    fn get(&self, collection: &str, id: &str) -> Result<Option<String>> {
+        self.reading(|tx| tx.get_json(collection, id))
     }
 
     /// `{ kind: "live", values }`, `{ kind: "deleted" }` or `{ kind: "absent" }`.
@@ -140,15 +142,11 @@ pub trait Operations {
         })
     }
 
-    /// The matching live records as `[{ id, values }]`. `options` is
+    /// The JSON text of the matching live records, `[{ id, values }]`. `options` is
     /// `{ where, orderBy, offset, limit }`, each optional. Without `options`, it gives every
     /// record in ID order.
-    fn query(&self, collection: &str, options: Option<&Json>) -> Result<Json> {
-        self.reading(|tx| {
-            let found = tx.query(collection, &query_options(options)?)?;
-            let found = found.into_iter().map(|record| json!({ "id": record.id, "values": record.values }));
-            Ok(Json::Array(found.collect()))
-        })
+    fn query(&self, collection: &str, options: Option<&Json>) -> Result<String> {
+        self.reading(|tx| tx.query_json(collection, &query_options(options)?))
     }
 
     /// How many records `query` would give for the same `options` without their offset and limit.

@@ -14,6 +14,10 @@ fn code<T: std::fmt::Debug>(result: Result<T, Error>) -> &'static str {
     result.unwrap_err().code()
 }
 
+fn parsed(text: &str) -> Json {
+    serde_json::from_str(text).unwrap()
+}
+
 #[test]
 fn reads_and_writes_cross_as_json() {
     let db = open("a");
@@ -21,18 +25,23 @@ fn reads_and_writes_cross_as_json() {
     db.insert("todos", "t2", &json!({ "title": "Ship", "done": true })).unwrap();
     db.update("todos", "t1", &json!({ "done": true })).unwrap();
 
-    assert_eq!(db.get("todos", "t1").unwrap(), Some(json!({ "title": "Buy milk", "done": true })));
+    assert_eq!(
+        db.get("todos", "t1").unwrap().as_deref().map(parsed),
+        Some(json!({ "title": "Buy milk", "done": true }))
+    );
     assert_eq!(db.get("todos", "none").unwrap(), None);
     assert_eq!(
         db.state("todos", "t2").unwrap(),
         json!({ "kind": "live", "values": { "title": "Ship", "done": true } })
     );
     assert_eq!(
-        db.query("todos", Some(&json!({ "where": { "title": { "startsWith": "S" } } })))
-            .unwrap(),
+        parsed(
+            &db.query("todos", Some(&json!({ "where": { "title": { "startsWith": "S" } } })))
+                .unwrap()
+        ),
         json!([{ "id": "t2", "values": { "title": "Ship", "done": true } }])
     );
-    assert_eq!(db.query("todos", None).unwrap().as_array().unwrap().len(), 2);
+    assert_eq!(parsed(&db.query("todos", None).unwrap()).as_array().unwrap().len(), 2);
     assert_eq!(
         db.count("todos", Some(&json!({ "where": { "done": true }, "limit": 1 }))).unwrap(),
         2
@@ -198,7 +207,10 @@ fn copies_merge_diff_and_sync() {
         }
     };
     assert_eq!(synced["same"], json!(true));
-    assert_eq!(ours.get("todos", "t3").unwrap(), Some(json!({ "title": "More" })));
+    assert_eq!(
+        ours.get("todos", "t3").unwrap().as_deref().map(parsed),
+        Some(json!({ "title": "More" }))
+    );
 
     // One record, by hand.
     let change = ours.change("todos", "t1").unwrap().unwrap();
@@ -327,4 +339,46 @@ fn a_transaction_that_fails_or_panics_lets_the_next_call_through() {
     }));
     assert!(panicked.is_err());
     assert_eq!(db.count("todos", None).unwrap(), 0);
+}
+
+#[test]
+fn records_cross_as_the_json_they_were_written_as() {
+    let db = open("a");
+    // Names and IDs that JSON must escape, and values of every kind.
+    let tricky =
+        json!({ "quote\"d": "say \"hi\"\n", "back\\slash": [1, 2.5, null], "ünï": { "nested": true }, "big": 18446744073709551615u64 });
+    db.insert("todos", "id\"1", &tricky).unwrap();
+    assert_eq!(db.get("todos", "id\"1").unwrap().as_deref().map(parsed), Some(tricky.clone()));
+    let found = parsed(&db.query("todos", None).unwrap());
+    assert_eq!(found, json!([{ "id": "id\"1", "values": tricky }]));
+    db.insert("todos", "empty", &json!({})).unwrap();
+    assert_eq!(db.get("todos", "empty").unwrap().as_deref().map(parsed), Some(json!({})));
+}
+
+#[test]
+fn a_sorted_query_takes_its_page_from_the_whole_order() {
+    let db = open("a");
+    for i in 0..50 {
+        // Ranks repeat, so the ID settles ties.
+        db.insert("todos", &format!("t{i:02}"), &json!({ "rank": (i * 7) % 10 })).unwrap();
+    }
+    let page = |options: Json| -> Vec<String> {
+        let found = parsed(&db.query("todos", Some(&options)).unwrap());
+        found
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let all = page(json!({ "orderBy": [{ "rank": "desc" }] }));
+    assert_eq!(all.len(), 50);
+    for (offset, limit) in [(0, 1), (0, 7), (3, 7), (45, 10), (49, 1), (50, 5), (0, 50)] {
+        let expected: Vec<String> = all.iter().skip(offset).take(limit).cloned().collect();
+        assert_eq!(
+            page(json!({ "orderBy": [{ "rank": "desc" }], "offset": offset, "limit": limit })),
+            expected,
+            "offset {offset}, limit {limit}"
+        );
+    }
 }

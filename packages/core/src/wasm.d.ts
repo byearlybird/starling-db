@@ -503,7 +503,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   sizeBytes(): number;
   /**
    * Reads everything in the file and checks it against its hashes. Throws where the file is
-   * damaged. Other calls check only what they read, the first time they read it. So damage
+   * damaged. Other calls check only what they read, against a cheaper checksum. So damage
    * elsewhere goes unfound until something reads it.
    */
   verify(): void;

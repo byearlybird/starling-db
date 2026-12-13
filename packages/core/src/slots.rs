@@ -11,11 +11,10 @@
 // same records give the same root hash in every file. Opening reads the header, the two metas,
 // their free lists and the root. A lookup reads the slots on its path.
 //
-// The first time an open store reads a slot, it hashes the contents and checks them against the
-// pointer. Hashing is most of the cost of reading a slot. So when the cache has dropped a slot, a
-// later read of the same pointer checks only that the slot still names that hash. Damage that
-// reaches a slot after its first read is found by `verify`, which always hashes, or by the next
-// store to open the file.
+// Each slot starts with a checksum of its bytes, and every read checks it. A read also checks that
+// the slot names the hash its pointer expects. A checksum is much cheaper than the hash, and finds
+// the same damage, because a slot that holds the bytes written there also holds contents that
+// match their hash. Only `verify` hashes the contents again.
 //
 // Slots are copied on write. A commit writes new slots for the nodes it changed. The slots of the
 // nodes they replace go to the free list, tagged with the commit that replaced them. A slot born in
@@ -45,7 +44,9 @@ use crate::mst::{self, BlobRef, Node, NodeIo, Placed, Pointer, Ref, Value, value
 use crate::text::Text;
 use crate::{Error, Result, slot_format};
 
-const DEFAULT_CACHE_SIZE: usize = 10_000;
+/// How much memory the cache of nodes and values may hold. It is what SQLite's page cache holds
+/// by default.
+const DEFAULT_CACHE_BYTES: usize = 2_048_000;
 /// Larger values get a blob slot of their own, so a node stays small enough to rewrite cheaply.
 const INLINE_VALUE_MAX_BYTES: usize = 512;
 
@@ -78,31 +79,22 @@ pub fn add_ready(free: &mut FreeLists, offset_bytes: u64, size_bytes: u64) {
 pub enum Content<'a> {
     Node(Hash, &'a Node),
     Blob(Hash, &'a str),
-    Free(Hash, &'a FreeLists),
 }
 
 impl Content<'_> {
-    pub fn kind(&self) -> u8 {
-        match self {
-            Content::Node(..) => b'N',
-            Content::Blob(..) => b'B',
-            Content::Free(..) => b'F',
-        }
-    }
     pub fn hash(&self) -> &Hash {
         match self {
-            Content::Node(hash, _) | Content::Blob(hash, _) | Content::Free(hash, _) => hash,
+            Content::Node(hash, _) | Content::Blob(hash, _) => hash,
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Check {
-    /// The slot's contents hash to the hash that the slot names.
+    /// The slot's checksum matches its bytes, and its contents are well formed.
+    Checksum,
+    /// As well, the slot's contents hash to the hash that the slot names.
     Contents,
-    /// The slot names a hash and its contents are well formed. Use it for a slot whose contents
-    /// were hashed earlier.
-    Name,
 }
 
 pub enum Stored {
@@ -139,40 +131,40 @@ fn read_at(file: &File, offset_bytes: u64, length_bytes: u64) -> Result<Vec<u8>>
     Ok(bytes)
 }
 
-/// Reads the slot that `pointer` points at, and checks that it holds what `pointer` names, as far
-/// as `check` asks. The slot is read into one buffer. The keys and values it returns share that
-/// buffer.
-fn read_slot(file: &File, pointer: &Pointer, kind: &str, check: Check) -> Result<Stored> {
+/// Reads the slot that `pointer` points at, and checks it as `check` asks. The keys and values it
+/// returns share the slot's buffer.
+fn read_slot(file: &File, pointer: &Pointer, kind: u8, check: Check) -> Result<Stored> {
+    let bytes = read_checked_bytes(file, pointer, kind)?;
+    slot_format::decode_slot(&bytes, check).ok_or_else(|| not_held(file, pointer, kind))
+}
+
+/// Reads the slot that `pointer` points at into one buffer, and checks its checksum and that it
+/// names the kind and hash that `pointer` expects.
+fn read_checked_bytes(file: &File, pointer: &Pointer, kind: u8) -> Result<Arc<[u8]>> {
     let mut bytes: Arc<[u8]> = std::iter::repeat_n(0, pointer.at.size_bytes as usize).collect();
     let buffer = Arc::get_mut(&mut bytes).expect("nothing else holds the new buffer");
     let read = file.read_at(buffer, pointer.at.offset_bytes)?;
-    let stored = if read as u64 == pointer.at.size_bytes {
-        slot_format::decode_slot(&bytes, check)
-    } else {
-        None
-    };
-    let matches = match &stored {
-        Some(Stored::Node(hash, _)) => kind == "N" && *hash == pointer.hash,
-        Some(Stored::Blob(hash, _)) => kind == "B" && *hash == pointer.hash,
-        Some(Stored::Free(hash, _)) => kind == "F" && *hash == pointer.hash,
-        None => false,
-    };
-    match stored {
-        Some(stored) if matches => Ok(stored),
-        _ => Err(Error::Damaged(format!(
-            "{} byte {}: the slot does not hold {kind} {}. The file is damaged, or a transaction read a slot that later commits reused.",
-            file.name(),
-            pointer.at.offset_bytes,
-            hex(&pointer.hash),
-        ))),
+    match slot_format::check_slot(&bytes) {
+        Some((named_kind, hash)) if read as u64 == pointer.at.size_bytes && named_kind == kind && hash == pointer.hash => Ok(bytes),
+        _ => Err(not_held(file, pointer, kind)),
     }
+}
+
+fn not_held(file: &File, pointer: &Pointer, kind: u8) -> Error {
+    Error::Damaged(format!(
+        "{} byte {}: the slot does not hold {} {}. The file is damaged, or a transaction read a slot that later commits reused.",
+        file.name(),
+        pointer.at.offset_bytes,
+        kind as char,
+        hex(&pointer.hash),
+    ))
 }
 
 fn read_free(file: &File, pointer: Option<&Pointer>) -> Result<FreeLists> {
     let Some(pointer) = pointer else {
         return Ok(FreeLists::default());
     };
-    match read_slot(file, pointer, "F", Check::Contents)? {
+    match read_slot(file, pointer, b'F', Check::Checksum)? {
         Stored::Free(_, free) => Ok(free),
         _ => unreachable!("read_slot checked the kind"),
     }
@@ -212,7 +204,7 @@ fn newest_intact_commit(file: &File, file_bytes: u64) -> Result<([Option<Meta>; 
             }
             let free = read_free(file, meta.free.as_ref())?;
             if let Some(root) = &meta.root {
-                read_slot(file, root, "N", Check::Contents)?;
+                read_slot(file, root, b'N', Check::Checksum)?;
             }
             Ok(free)
         })();
@@ -231,34 +223,102 @@ fn newest_intact_commit(file: &File, file_bytes: u64) -> Result<([Option<Meta>; 
 #[derive(Clone)]
 enum Cached {
     Node(Arc<Node>),
+    /// A node's slot, read but not decoded. Gets search it as it is. It is decoded only when the
+    /// whole node is needed.
+    Slot(Arc<[u8]>),
     Blob(Text),
 }
 
-/// Keeps at most `capacity` entries. When full, it drops the least recently used entries until three
-/// quarters remain. So the cost of finding them is paid once per quarter of `capacity` inserts.
+impl Cached {
+    /// About how much memory this keeps alive. A key or value read from the file keeps its whole
+    /// slot alive, so each buffer the entry points into counts in full, once.
+    fn memory_bytes(&self) -> usize {
+        const PER_BUFFER_BYTES: usize = 32;
+        let own = size_of::<(Pointer, CacheEntry)>();
+        match self {
+            Cached::Blob(value) => own + value.buffer().1 + PER_BUFFER_BYTES,
+            Cached::Slot(slot) => own + slot.len() + PER_BUFFER_BYTES,
+            Cached::Node(node) => {
+                let mut buffers: Vec<(usize, usize)> = Vec::new();
+                let mut count = |text: &Text| {
+                    let buffer = text.buffer();
+                    if !buffers.contains(&buffer) {
+                        buffers.push(buffer);
+                    }
+                };
+                for entry in &node.entries {
+                    count(&entry.key);
+                    if let Value::Inline(text, _) = &entry.value {
+                        count(text);
+                    }
+                }
+                own + size_of::<Node>()
+                    + node.entries.capacity() * size_of::<mst::Entry>()
+                    + node.children.capacity() * size_of::<Option<Ref>>()
+                    + buffers.iter().map(|(_, bytes)| bytes + PER_BUFFER_BYTES).sum::<usize>()
+            }
+        }
+    }
+}
+
+struct CacheEntry {
+    cached: Cached,
+    used_at: u64,
+    memory_bytes: usize,
+}
+
+/// Keeps entries that take at most `capacity_bytes` of memory. When full, it drops the least
+/// recently used entries until three quarters of that remain. So the cost of finding them is paid
+/// once per quarter of `capacity_bytes` inserted.
 struct Cache {
-    capacity: usize,
+    capacity_bytes: usize,
+    used_bytes: usize,
     clock: u64,
-    entries: HashMap<Pointer, (Cached, u64)>,
+    entries: HashMap<Pointer, CacheEntry>,
 }
 
 impl Cache {
     fn get(&mut self, pointer: &Pointer) -> Option<Cached> {
         self.clock += 1;
-        let (cached, used_at) = self.entries.get_mut(pointer)?;
-        *used_at = self.clock;
-        Some(cached.clone())
+        let entry = self.entries.get_mut(pointer)?;
+        entry.used_at = self.clock;
+        Some(entry.cached.clone())
     }
     fn insert(&mut self, pointer: Pointer, cached: Cached) {
-        self.clock += 1;
-        self.entries.insert(pointer, (cached, self.clock));
-        if self.entries.len() <= self.capacity {
+        self.remove(&pointer);
+        let memory_bytes = cached.memory_bytes();
+        if memory_bytes > self.capacity_bytes {
             return;
         }
-        let mut used: Vec<u64> = self.entries.values().map(|(_, used_at)| *used_at).collect();
-        let dropped = used.len() - self.capacity * 3 / 4;
-        let (_, &mut oldest_kept, _) = used.select_nth_unstable(dropped);
-        self.entries.retain(|_, (_, used_at)| *used_at >= oldest_kept);
+        self.clock += 1;
+        self.used_bytes += memory_bytes;
+        self.entries.insert(
+            pointer,
+            CacheEntry {
+                cached,
+                used_at: self.clock,
+                memory_bytes,
+            },
+        );
+        if self.used_bytes <= self.capacity_bytes {
+            return;
+        }
+        let mut oldest_first: Vec<(u64, usize)> = self.entries.values().map(|entry| (entry.used_at, entry.memory_bytes)).collect();
+        oldest_first.sort_unstable();
+        let mut newest_dropped = 0;
+        for (used_at, memory_bytes) in oldest_first {
+            if self.used_bytes <= self.capacity_bytes / 4 * 3 {
+                break;
+            }
+            self.used_bytes -= memory_bytes;
+            newest_dropped = used_at;
+        }
+        self.entries.retain(|_, entry| entry.used_at > newest_dropped);
+    }
+    fn remove(&mut self, pointer: &Pointer) {
+        if let Some(entry) = self.entries.remove(pointer) {
+            self.used_bytes -= entry.memory_bytes;
+        }
     }
 }
 
@@ -283,9 +343,6 @@ pub struct SlotStore {
     /// Slot writes of the commit in progress. They are made in one pass before the commit syncs.
     pending: Vec<(u64, Vec<u8>)>,
     cache: Cache,
-    /// The slots whose contents this store has hashed and found to match, so a later read need not
-    /// hash them again. A slot leaves this set when it is replaced or written anew.
-    checked: HashSet<Pointer>,
     /// Why a commit failed. After a failure, the free list and `end_bytes` no longer match the
     /// file. So every later commit is refused until the file is reopened.
     failure: Option<String>,
@@ -348,11 +405,11 @@ impl SlotStore {
             free,
             pending: Vec::new(),
             cache: Cache {
-                capacity: DEFAULT_CACHE_SIZE,
+                capacity_bytes: DEFAULT_CACHE_BYTES,
+                used_bytes: 0,
                 clock: 0,
                 entries: HashMap::new(),
             },
-            checked: HashSet::new(),
             failure: None,
             closed: false,
         })
@@ -462,16 +519,16 @@ impl SlotStore {
         )
     }
 
-    /// Reads and hashes every slot that the current commit reaches. Other reads check only the
-    /// slots on their path, and each slot only the first time. So this is what finds damage
-    /// anywhere else.
+    /// Reads every slot that the current commit reaches, and checks each against its hash as well as
+    /// its checksum. Other reads check only the slots on their path, and only their checksums. So
+    /// this is what finds damage anywhere else.
     pub fn verify(&self) -> Result<()> {
         if let Some(free) = &self.current.free {
-            read_slot(&self.file, free, "F", Check::Contents)?;
+            read_slot(&self.file, free, b'F', Check::Contents)?;
         }
         let mut stack: Vec<Pointer> = self.current.root.into_iter().collect();
         while let Some(pointer) = stack.pop() {
-            let Stored::Node(_, node) = read_slot(&self.file, &pointer, "N", Check::Contents)? else {
+            let Stored::Node(_, node) = read_slot(&self.file, &pointer, b'N', Check::Contents)? else {
                 unreachable!("read_slot checked the kind")
             };
             stack.extend(node.children.iter().flatten().map(|child| match child {
@@ -480,7 +537,7 @@ impl SlotStore {
             }));
             for entry in &node.entries {
                 if let Value::Blob(BlobRef::Stored(blob)) = entry.value {
-                    read_slot(&self.file, &blob, "B", Check::Contents)?;
+                    read_slot(&self.file, &blob, b'B', Check::Contents)?;
                 }
             }
         }
@@ -503,33 +560,40 @@ impl SlotStore {
         Ok(())
     }
 
-    /// Reads a slot, hashing its contents only if this store has not done so before.
-    fn read_checked_once(&mut self, pointer: &Pointer, kind: &str) -> Result<Stored> {
-        if self.checked.contains(pointer) {
-            return read_slot(&self.file, pointer, kind, Check::Name);
-        }
-        let stored = read_slot(&self.file, pointer, kind, Check::Contents)?;
-        self.checked.insert(*pointer);
-        Ok(stored)
-    }
-
     fn load_node(&mut self, pointer: &Pointer) -> Result<Arc<Node>> {
-        if let Some(Cached::Node(node)) = self.cache.get(pointer) {
-            return Ok(node);
-        }
-        let Stored::Node(_, node) = self.read_checked_once(pointer, "N")? else {
-            unreachable!("read_slot checked the kind")
+        let slot = match self.cache.get(pointer) {
+            Some(Cached::Node(node)) => return Ok(node),
+            Some(Cached::Slot(slot)) => slot,
+            _ => read_checked_bytes(&self.file, pointer, b'N')?,
+        };
+        let Some(Stored::Node(_, node)) = slot_format::decode_slot(&slot, Check::Checksum) else {
+            return Err(not_held(&self.file, pointer, b'N'));
         };
         let node = Arc::new(node);
         self.cache.insert(*pointer, Cached::Node(node.clone()));
         Ok(node)
     }
 
+    /// Says what the node at `pointer` holds of `key`. A node not cached whole is searched in its
+    /// slot's bytes, which are then cached.
+    fn probe(&mut self, pointer: &Pointer, key: &str) -> Result<mst::Probe> {
+        let slot = match self.cache.get(pointer) {
+            Some(Cached::Node(node)) => return Ok(mst::probe(&node, key)),
+            Some(Cached::Slot(slot)) => slot,
+            _ => {
+                let slot = read_checked_bytes(&self.file, pointer, b'N')?;
+                self.cache.insert(*pointer, Cached::Slot(slot.clone()));
+                slot
+            }
+        };
+        slot_format::probe_node(&slot, key).ok_or_else(|| not_held(&self.file, pointer, b'N'))
+    }
+
     fn load_blob(&mut self, pointer: &Pointer) -> Result<Text> {
         if let Some(Cached::Blob(value)) = self.cache.get(pointer) {
             return Ok(value);
         }
-        let Stored::Blob(_, value) = self.read_checked_once(pointer, "B")? else {
+        let Stored::Blob(_, value) = read_slot(&self.file, pointer, b'B', Check::Checksum)? else {
             unreachable!("read_slot checked the kind")
         };
         self.cache.insert(*pointer, Cached::Blob(value.clone()));
@@ -564,21 +628,18 @@ impl SlotStore {
         let at = self.allocate(bytes.len() as u64, seq);
         self.pending.push((at.offset_bytes, slot_format::pad(&bytes, at.size_bytes)?));
         // A slot can be reused for an object with the same hash whose children now live elsewhere.
-        // The pointer is the same, but the pointers inside differ, so drop the cached entry. The
-        // new bytes in the file there have not been read back, so they have not been checked either.
+        // The pointer is the same, but the pointers inside differ, so drop the cached entry.
         let pointer = Pointer { hash: *content.hash(), at };
-        self.cache.entries.remove(&pointer);
-        self.checked.remove(&pointer);
+        self.cache.remove(&pointer);
         Ok(pointer)
     }
 
     fn write_free_lists(&mut self, seq: u64) -> Result<Pointer> {
         // Size the slot before allocating it. Taking the free list's own slot from `ready` only
         // shortens the list, so this size is enough.
-        let estimate = slot_format::encode_slot(&Content::Free([0; 16], &self.free)).len();
+        let estimate = slot_format::encode_free_slot(&self.free).1.len();
         let at = self.allocate(estimate as u64, seq);
-        let hash = slot_format::free_list_hash(&self.free);
-        let bytes = slot_format::encode_slot(&Content::Free(hash, &self.free));
+        let (hash, bytes) = slot_format::encode_free_slot(&self.free);
         self.pending.push((at.offset_bytes, slot_format::pad(&bytes, at.size_bytes)?));
         Ok(Pointer { hash, at })
     }
@@ -617,8 +678,6 @@ impl SlotStore {
             }
             slots.push(pointer.at);
             let node = self.load_node(&pointer)?;
-            // Nothing reaches a replaced slot, and whatever lands in it next has not been checked.
-            self.checked.remove(&pointer);
             stack.extend(node.children.iter().flatten().map(|child| match child {
                 Ref::Stored(child) => *child,
                 Ref::New(_) => unreachable!("stored nodes point only at stored nodes"),
@@ -627,7 +686,6 @@ impl SlotStore {
                 if let Value::Blob(BlobRef::Stored(blob)) = entry.value
                     && !reused.contains(&blob)
                 {
-                    self.checked.remove(&blob);
                     slots.push(blob.at);
                 }
             }
@@ -737,6 +795,12 @@ impl NodeIo for Transaction<'_> {
         match node {
             Ref::New(index) => Ok(self.nodes[index].clone().expect("a replaced node is never loaded again")),
             Ref::Stored(pointer) => self.store.load_node(&pointer),
+        }
+    }
+    fn probe(&mut self, node: Ref, key: &str) -> Result<mst::Probe> {
+        match node {
+            Ref::Stored(pointer) => self.store.probe(&pointer, key),
+            Ref::New(_) => Ok(mst::probe(&*self.load(node)?, key)),
         }
     }
     fn edit(&mut self, at: Ref, node: Arc<Node>) -> Node {

@@ -350,7 +350,7 @@ fn damage(bytes: &mut [u8], rng: &mut Rng) -> String {
 }
 
 /// Damage to bytes already on disk, which no crash explains. A database checks every slot against
-/// its hash the first time it reads it. So a damaged file must refuse to open, refuse to be read, or
+/// its checksum each time it reads it. So a damaged file must refuse to open, refuse to be read, or
 /// give back exactly the records it held. Those may be the records as of the commit before the last.
 /// Opening falls back to the older meta when the newer one, or a slot it points at, is damaged.
 fn check_damage_is_noticed(world: &mut World) {
