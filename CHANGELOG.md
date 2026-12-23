@@ -6,6 +6,17 @@ write instead.
 
 ## Unreleased
 
+### Added
+
+- **`open` can keep its file somewhere other than OPFS.** Pass a `FileAdapter` as `adapter`. There are
+  two: `opfs()`, the default, and `memory()`, which keeps each file's bytes while the adapter lives.
+  With `memory()`, `open` works outside a worker. `memory({ [name]: bytes })` starts with files.
+
+  ```ts
+  const adapter = memory();
+  const db = await open("app.starling", { device, adapter });
+  ```
+
 ### Changed
 
 - **Every sync now works the same way.** A sync with a copy that has no records no longer has a path
@@ -29,6 +40,18 @@ write instead.
   records of a long first download as they arrive, and those of a sync that failed partway.
 
 ### Removed
+
+- **`openInMemory`.** Use `open` with `adapter: memory()`. Inside a worker, an `open` without `adapter`
+  keeps its file in OPFS.
+
+  ```ts
+  // Before
+  await openInMemory({ device: "test" });
+  await openInMemory({ device: "test", bytes });
+  // Now
+  await open("test", { device: "test", adapter: memory() });
+  await open("test", { device: "test", adapter: memory({ test: bytes }) });
+  ```
 
 - **End-to-end encryption.** The `secret` option of core's `open` and `openInMemory` and of a worker's
   opener is gone, with `generateSecret`, `importSecret`, `SealedDb` and the error code `"secret"`.

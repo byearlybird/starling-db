@@ -1,6 +1,6 @@
 // Checks the types of the main entry. Nothing here runs. `tsc` passes it when it finds no error.
 // Each `@ts-expect-error` line marks code the compiler must refuse.
-import { open, openInMemory } from "../src/index";
+import { memory, open } from "../src/index";
 import type {
   Conflict,
   Json,
@@ -35,13 +35,11 @@ void shared.get("lists", "l1");
 // ---- opening ----
 
 const plain: Promise<SharedDb<Schema>> = open<Schema>("app.starling", { device: "laptop" });
-void openInMemory<Schema>({ device: "test", bytes: new Uint8Array(0) });
+void open<Schema>("test", { device: "test", adapter: memory({ test: new Uint8Array(0) }) });
 // @ts-expect-error the device name is required
 void open<Schema>("app.starling", {});
 // @ts-expect-error the device name goes in the options
 void open<Schema>("app.starling", "laptop");
-// @ts-expect-error the same, in memory
-void openInMemory<Schema>("laptop");
 void plain.then((db) =>
   db.sync(httpExchange("/sync", async () => ({ Authorization: "Bearer token" }))),
 );
@@ -49,18 +47,18 @@ void plain.then((db) =>
 // ---- a schema's records hold JSON ----
 
 // @ts-expect-error a Date would be stored as a string, and read back as one
-void openInMemory<{ events: { at: Date } }>({ device: "test" });
+void open<{ events: { at: Date } }>("test", { device: "test" });
 // @ts-expect-error a Set would be stored as {}
-void openInMemory<{ todos: { tags: Set<string> } }>({ device: "test" });
+void open<{ todos: { tags: Set<string> } }>("test", { device: "test" });
 // @ts-expect-error at any depth
-void openInMemory<{ todos: { meta: { byId: Map<string, number> } } }>({ device: "test" });
+void open<{ todos: { meta: { byId: Map<string, number> } } }>("test", { device: "test" });
 interface Note {
   body: string;
   tags: readonly string[];
   meta?: { pinned: boolean | null };
   extra: unknown;
 }
-void openInMemory<{ notes: Note }>({ device: "test" });
+void open<{ notes: Note }>("test", { device: "test" });
 
 // ---- one way to merge, and one way to write several records ----
 

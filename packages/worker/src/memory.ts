@@ -1,4 +1,4 @@
-import { openInMemory } from "@starlingdb/core";
+import { memory } from "@starlingdb/core";
 import { createClient, type Client, type Openers } from "./client";
 import type { DatabaseDefinition } from "./database";
 import { host } from "./host";
@@ -13,23 +13,8 @@ export function createClientInMemory<
   Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases>,
 >(databases: Databases, options: { open: Open; device: string }): Client<Databases, Open> {
-  const closed = new Map<string, Uint8Array>();
   const channel = new MessageChannel();
-  host(channel.port1 as unknown as Port, databases, {
-    async open(file, options) {
-      const db = await openInMemory({ ...options, bytes: closed.get(file) });
-      return {
-        ...db,
-        async close() {
-          closed.set(file, await db.toBytes());
-          await db.close();
-        },
-      };
-    },
-    async remove(file) {
-      closed.delete(file);
-    },
-  });
+  host(channel.port1 as unknown as Port, databases, memory());
   return createClient(databases, {
     worker: () => channel.port2 as unknown as Port,
     device: options.device,

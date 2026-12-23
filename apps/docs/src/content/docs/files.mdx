@@ -16,12 +16,12 @@ You can keep a database in a file or in memory.
 
 <Code code={region(ts, "opens")} lang="ts" />
 
-**`open`** keeps the database in a file that the browser stores for your site. Use it for data
-that must last. It works only in a dedicated worker, and all tabs of your app share the file,
-taking turns to use it.
+**`open`** on its own keeps the database in a file that the browser stores for your site. Use it
+for data that must last. It works only in a dedicated worker, and all tabs of your app share the
+file, taking turns to use it.
 
-**`openInMemory`** keeps the database in memory and works without a worker. The data is lost when
-the page closes, so use it for tests.
+**`adapter: memory()`** keeps the file in memory instead, and works without a worker. The data is lost
+when the page closes, so use it for tests.
 
 ## When a write is safe
 

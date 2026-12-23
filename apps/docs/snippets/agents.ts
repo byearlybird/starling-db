@@ -1,5 +1,5 @@
 // The Parallel agents page shows the regions of this file. `pnpm --filter docs check` checks their types.
-import { open, openInMemory } from "@starlingdb/core";
+import { memory, open } from "@starlingdb/core";
 import type { SharedDb } from "@starlingdb/core";
 
 type Contact = { name: string; phone: string; title: string | null };
@@ -14,7 +14,9 @@ const main = await open<Crm>("crm.starling", { device: "main" });
 const bytes = await main.toBytes();
 
 const names = ["deduper", "enricher", "formatter", "importer"];
-const copies = await Promise.all(names.map((name) => openInMemory<Crm>({ device: name, bytes })));
+const copies = await Promise.all(
+  names.map((name) => open<Crm>(name, { device: name, adapter: memory({ [name]: bytes }) })),
+);
 // #endregion
 
 // #region work

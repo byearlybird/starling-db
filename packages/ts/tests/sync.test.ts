@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { memoryFile, openInMemory } from "@starlingdb/core";
+import { memory, memoryFile, open } from "@starlingdb/core";
 import { handleSync, httpExchange } from "@starlingdb/core/http";
 import type { Changed, SharedDb, SyncReply, SyncRequest, Tx } from "@starlingdb/core";
 import init, { Db } from "@starlingdb/core/wasm";
@@ -9,6 +9,8 @@ await init();
 type Todo = { title: string; done: boolean };
 type Schema = { todos: Todo };
 type Exchange = (request: SyncRequest) => Promise<SyncReply>;
+
+const inMemory = (device: string) => open<Schema>(device, { device, adapter: memory() });
 
 /** A server's copy, and a record of what was asked of it. `lose` drops the next answer on its way back. */
 function server() {
@@ -50,10 +52,7 @@ async function syncAll(db: Pick<SharedDb<Schema>, "sync">, exchange: Exchange) {
 
 test("two devices sync through a server's copy", async () => {
   const { db, requests, replies, exchange } = server();
-  const [laptop, phone] = [
-    await openInMemory<Schema>({ device: "laptop" }),
-    await openInMemory<Schema>({ device: "phone" }),
-  ];
+  const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
@@ -90,10 +89,7 @@ test("two devices sync through a server's copy", async () => {
 
 test("a sync moves what differs, within 512 KB a message", async () => {
   const { db, requests, replies, exchange } = server();
-  const [laptop, phone] = [
-    await openInMemory<Schema>({ device: "laptop" }),
-    await openInMemory<Schema>({ device: "phone" }),
-  ];
+  const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
   await laptop.transaction(todos(9000));
   await laptop.sync(exchange);
   // The phone holds nothing, so it takes every record, as many at a time as fit.
@@ -117,10 +113,7 @@ test("a sync moves what differs, within 512 KB a message", async () => {
 
 test("an answer that never arrives needs no making up for", async () => {
   const { db, requests, replies, state, exchange } = server();
-  const [laptop, phone] = [
-    await openInMemory<Schema>({ device: "laptop" }),
-    await openInMemory<Schema>({ device: "phone" }),
-  ];
+  const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
   await laptop.transaction(todos(2000));
   await laptop.sync(exchange);
   await phone.sync(exchange);
@@ -148,7 +141,7 @@ test("an answer that never arrives needs no making up for", async () => {
 test("onChange hears of what arrived before a sync failed", async () => {
   const { db, exchange } = server();
   db.transaction(todos(9000));
-  const phone = await openInMemory<Schema>({ device: "phone" });
+  const phone = await inMemory("phone");
   const lists: Changed[][] = [];
   const failsOnceSomeArrived: Exchange = (request) =>
     lists.length === 2 ? Promise.reject(new Error("offline")) : exchange(request);
@@ -161,7 +154,7 @@ test("onChange hears of what arrived before a sync failed", async () => {
 
 test("a record written while a request is out goes with the same call", async () => {
   const { db, state, exchange } = server();
-  const laptop = await openInMemory<Schema>({ device: "laptop" });
+  const laptop = await inMemory("laptop");
   await laptop.transaction(todos(500));
   await laptop.sync(exchange);
   db.update("todos", "t0100", { done: true });
@@ -182,7 +175,7 @@ test("a record written while a request is out goes with the same call", async ()
 
 test("a device that is always being written to stops asking, and loses nothing", async () => {
   const { db, requests, state, exchange } = server();
-  const laptop = await openInMemory<Schema>({ device: "laptop" });
+  const laptop = await inMemory("laptop");
   let written = 0;
   state.beforeReply = async () => {
     await laptop.insert("todos", `t${written++}`, { title: "More", done: false });
@@ -199,7 +192,7 @@ test("a device that is always being written to stops asking, and loses nothing",
 
 test("a Db syncs on its own, with a copy in a page that answers", async () => {
   const laptop = new Db<Schema>(memoryFile(), "laptop");
-  const phone = await openInMemory<Schema>({ device: "phone" });
+  const phone = await inMemory("phone");
   laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
 
@@ -284,25 +277,26 @@ test("an error says what kind it is in its code", async () => {
       throw mine;
     }),
   ).toThrow(mine);
-  // The database behind `openInMemory` rejects with them too.
-  const phone = await openInMemory<Schema>({ device: "phone" });
+  // The database behind `open` rejects with them too.
+  const phone = await inMemory("phone");
   await expect(phone.update("todos", "none", {})).rejects.toMatchObject({ code: "not-found" });
   await expect(phone.query("todos", { limit: 0 })).rejects.toMatchObject({ code: "invalid" });
 });
 
 test("every error StarlingDB throws has a code", async () => {
-  await expect(openInMemory({ device: "" })).rejects.toMatchObject({ code: "invalid" });
-  const phone = await openInMemory<Schema>({ device: "phone" });
+  await expect(open("app.starling", { device: "", adapter: memory() })).rejects.toMatchObject({
+    code: "invalid",
+  });
+  const phone = await inMemory("phone");
   await phone.close();
   await expect(phone.get("todos", "a")).rejects.toMatchObject({ code: "closed" });
   // `open` needs a dedicated worker's file storage, which Node has not.
-  const { open } = await import("@starlingdb/core");
   await expect(open("app.starling", { device: "laptop" })).rejects.toMatchObject({
     code: "invalid",
     message: expect.stringContaining("dedicated worker"),
   });
   // A request that never reaches a server.
-  const unreachable = await openInMemory<Schema>({ device: "laptop" });
+  const unreachable = await inMemory("laptop");
   await expect(unreachable.sync(httpExchange("http://127.0.0.1:1/sync"))).rejects.toMatchObject({
     code: "network",
   });
@@ -317,7 +311,10 @@ test("every error StarlingDB throws has a code", async () => {
 
 test("a value that JSON cannot hold is refused, where it would read back as another", async () => {
   // `unknown` fields let anything through the types, so the run-time check is what refuses these.
-  const db = await openInMemory<{ things: Record<string, unknown> }>({ device: "laptop" });
+  const db = await open<{ things: Record<string, unknown> }>("laptop", {
+    device: "laptop",
+    adapter: memory(),
+  });
   const refused = (values: object) => expect(db.insert("things", "a", values as never)).rejects;
   await refused({ at: new Date(0) }).toMatchObject({
     code: "invalid",
@@ -361,7 +358,7 @@ test("a value that JSON cannot hold is refused, where it would read back as anot
 });
 
 test("an async transaction is refused, and what it does afterwards fails quietly", async () => {
-  const db = await openInMemory<Schema>({ device: "laptop" });
+  const db = await inMemory("laptop");
   const unhandled: unknown[] = [];
   const note = (error: unknown) => unhandled.push(error);
   process.on("unhandledRejection", note);
@@ -399,7 +396,7 @@ test("a delete fails for an ID that was never used, and does nothing for a delet
 
 test("a request says which protocol it speaks, and a newer one is refused", async () => {
   const { db, requests, exchange } = server();
-  const laptop = await openInMemory<Schema>({ device: "laptop" });
+  const laptop = await inMemory("laptop");
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await laptop.sync(exchange);
   expect(requests.every((request) => request.v === 1)).toBe(true);
@@ -440,7 +437,7 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
     return answer(request);
   };
   try {
-    const laptop = await openInMemory<Schema>({ device: "laptop" });
+    const laptop = await inMemory("laptop");
     await laptop.insert("todos", "a", { title: "Buy milk", done: false });
     // A function gives the headers anew for each request.
     let token = 0;
@@ -471,7 +468,7 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
 });
 
 test("an answer that is not one is refused, not taken for a copy with no records", async () => {
-  const laptop = await openInMemory<Schema>({ device: "laptop" });
+  const laptop = await inMemory("laptop");
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   // For example, the body of a server's error, passed on without checking its status.
   const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
@@ -482,7 +479,7 @@ test("an answer that is not one is refused, not taken for a copy with no records
 test("an answer that brings nothing asked for ends the sync, where it would have asked again without end", async () => {
   const { db, exchange } = server();
   db.insert("todos", "b", { title: "Call home", done: false });
-  const laptop = await openInMemory<Schema>({ device: "laptop" });
+  const laptop = await inMemory("laptop");
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   const withoutRecords = async (request: SyncRequest) => ({
     ...(await exchange(request)),

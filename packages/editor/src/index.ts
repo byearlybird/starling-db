@@ -3,7 +3,7 @@
 // the device name that the file was opened with.
 // It shows what was there when it last read. Every action reads again, and so does Refresh.
 // "Merge a copy" syncs with the copy in memory, and leaves the copy's file unchanged.
-import { openInMemory, type SharedDb } from "@starlingdb/core";
+import { memory, open, type SharedDb } from "@starlingdb/core";
 import type { Query, Untyped } from "@starlingdb/core/wasm";
 import { mergeReport, parseEdit, parseRecord } from "./edit";
 import { parseQuery } from "./query";
@@ -106,6 +106,12 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     showNotice(`${name} is verified. Nothing in it is damaged.`);
   }
 
+  /** Opens a copy of `file` in memory. */
+  async function openCopy(file: File): Promise<SharedDb> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return open(file.name, { device: FILE_DEVICE, adapter: memory({ [file.name]: bytes }) });
+  }
+
   async function openFile(file: File): Promise<void> {
     if (
       source.kind === "file" &&
@@ -116,10 +122,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     }
     let opened: SharedDb;
     try {
-      opened = await openInMemory({
-        device: FILE_DEVICE,
-        bytes: new Uint8Array(await file.arrayBuffer()),
-      });
+      opened = await openCopy(file);
     } catch (failure) {
       return showError(`${file.name} could not be opened: ${messageOf(failure)}`);
     }
@@ -133,10 +136,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   async function mergeCopy(file: File): Promise<void> {
     let copy: SharedDb;
     try {
-      copy = await openInMemory({
-        device: FILE_DEVICE,
-        bytes: new Uint8Array(await file.arrayBuffer()),
-      });
+      copy = await openCopy(file);
     } catch (failure) {
       return showError(`${file.name} could not be opened: ${messageOf(failure)}`);
     }

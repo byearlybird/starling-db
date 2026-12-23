@@ -1,9 +1,6 @@
-// One database for every tab of an origin, with no tab in charge. The README's "In a browser"
-// section says why the tabs pass the file between them.
-// A tab keeps the file open until another tab asks for it. It then closes the file between two of
-// its own calls, and takes it back the next time it is called.
-// A Web Lock records which tab has the file, and frees it if that tab goes away.
-// A BroadcastChannel carries "want" from a waiting tab to the tab that has the file.
+// One database for everyone who opens its file, such as every tab of an origin.
+// A database keeps the file open until someone else asks its adapter for it. It then closes the
+// file between two of its own calls, and takes it back the next time it is called.
 import { Db } from "./starlingdb.js";
 import type {
   Collections,
@@ -16,17 +13,22 @@ import type {
   State,
   SyncCallOptions,
   Synced,
+  SyncFile,
   Tx,
   Untyped,
   Where,
 } from "./starlingdb.js";
+import type { FileAdapter } from "./adapter";
 import { dbError } from "./error";
 import { load } from "./load";
-import { memoryFile } from "./memory-file";
+import { opfs } from "./opfs";
 import { engine, syncStepwise } from "./sync";
 import type { Engine, SyncReply, SyncRequest } from "./sync";
 
+export type { FileAdapter } from "./adapter";
+export { memory } from "./memory";
 export { memoryFile } from "./memory-file";
+export { opfs } from "./opfs";
 // These read a record's text. They work once a database has been opened.
 export { recordDiff, recordFields } from "./starlingdb.js";
 export type { SyncReply, SyncRequest } from "./sync";
@@ -59,10 +61,10 @@ export type {
 } from "./starlingdb.js";
 
 /**
- * A database that `open` or `openInMemory` gives. It has every call of `Db`, and each returns a
- * promise. A call rejects where the same call on `Db` throws. With `open`, each call waits for
- * this tab's turn with the file, which every tab of the app shares. It leaves out `diff` and
- * `conflicts`, which take a second open database.
+ * A database that `open` gives. It has every call of `Db`, and each returns a promise. A call
+ * rejects where the same call on `Db` throws. Each call waits for its turn with the file, which
+ * others may share, such as the app's other tabs. It leaves out `diff` and `conflicts`, which take
+ * a second open database.
  *
  * @example
  * type Todo = { title: string; done: boolean };
@@ -184,7 +186,7 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
    */
   root(): Promise<string | undefined>;
   /**
-   * Runs `run` with the file held for all of its reads and writes, so that no other tab's calls
+   * Runs `run` with the file held for all of its reads and writes, so that no one else's calls
    * come between them. Everything `run` writes is one commit. If `run` throws, nothing is written,
    * and the call rejects with what `run` threw. `run` must not be async: the types refuse an async
    * function, and at run time it is refused with "invalid".
@@ -196,7 +198,7 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
    * });
    */
   transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): Promise<R>;
-  /** The database's whole file. Use it to save the database elsewhere, or to open it with `openInMemory({ device, bytes })`. */
+  /** The database's whole file. Use it to save the database elsewhere, or to open a copy with `adapter: memory({ [name]: bytes })`. */
   toBytes(): Promise<Uint8Array<ArrayBuffer>>;
   /** How large the database's file is, in bytes. */
   sizeBytes(): Promise<number>;
@@ -238,36 +240,11 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   close(): Promise<void>;
 };
 
-/** How long to wait for the file handle of a tab that has gone away. Browsers free the handle within a few milliseconds. */
-const HANDLE_WAIT_MS = 2000;
-
-/**
- * Opens the file's one handle, for the tab that has the lock.
- * A tab that closes or crashes while it has the file loses its lock before the browser frees its
- * handle. So the handle can still be taken for a moment after the lock is granted. This function
- * waits for the handle to be freed.
- */
-async function fileHandle(file: FileSystemFileHandle): Promise<FileSystemSyncAccessHandle> {
-  const giveUpAtMs = performance.now() + HANDLE_WAIT_MS;
-  for (;;) {
-    try {
-      return await file.createSyncAccessHandle();
-    } catch (error) {
-      const taken = error instanceof DOMException && error.name === "NoModificationAllowedError";
-      if (!taken) throw dbError("io", `${file.name} could not be opened`, error);
-      if (performance.now() > giveUpAtMs) {
-        throw dbError("busy", `${file.name} is open elsewhere, outside this app's tabs`, error);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-  }
-}
-
 type Hold<Schema extends Collections<Schema>> =
   | { kind: "released" }
-  /** `wanted` is set when another tab asks for the file during acquiring. That tab gets the file after the calls waiting here. */
+  /** `wanted` is set when someone else asks for the file during acquiring. They get it after the calls waiting here. */
   | { kind: "acquiring"; db: Promise<Db<Schema>>; wanted: boolean }
-  | { kind: "held"; db: Db<Schema>; release: () => void }
+  | { kind: "held"; db: Db<Schema>; file: SyncFile }
   | { kind: "closed" };
 
 /** What `open` takes. */
@@ -279,17 +256,17 @@ export type OpenOptions = {
    * whitespace.
    */
   device: string;
-};
-
-/** What `openInMemory` takes. */
-export type OpenInMemoryOptions = OpenOptions & {
-  /** The bytes of a database's file, or of `toBytes`, to start from. When left out, it starts empty. */
-  bytes?: Uint8Array;
+  /**
+   * Where the file is kept. When left out, it is the browser's OPFS. Pass `memory()` for tests, demos
+   * and copies that need not last.
+   */
+  adapter?: FileAdapter;
 };
 
 /**
- * Opens the database in the OPFS file `name`, shared with every other tab that opens it.
- * Must be called in a dedicated worker.
+ * Opens the database in the file `name`, shared with everyone who opens it through the same `adapter`.
+ * By default that is every tab, in the browser's OPFS, and `open` must be called in a dedicated
+ * worker.
  *
  * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is not a
  * device name.
@@ -300,88 +277,51 @@ export type OpenInMemoryOptions = OpenOptions & {
  */
 export async function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
-  { device }: OpenOptions,
+  { device, adapter = opfs() }: OpenOptions,
 ): Promise<SharedDb<Schema>> {
   await load();
-  const canOpen =
-    typeof navigator !== "undefined" &&
-    typeof navigator.storage?.getDirectory === "function" &&
-    typeof FileSystemFileHandle !== "undefined" &&
-    "createSyncAccessHandle" in FileSystemFileHandle.prototype;
-  if (!canOpen) {
-    throw dbError(
-      "invalid",
-      "open needs the origin private file system, which browsers give only to a dedicated worker. Call open in one, or use openInMemory",
-    );
-  }
-  let directory: FileSystemDirectoryHandle;
-  try {
-    directory = await navigator.storage.getDirectory();
-  } catch (error) {
-    throw dbError("io", "the browser refused this site's file storage", error);
-  }
-  const lockName = `starlingdb:${name}`;
-  const channel = new BroadcastChannel(lockName);
   let hold: Hold<Schema> = { kind: "released" };
 
-  // Runs as a task of its own, so it never runs between a call's start and its end.
+  // Always runs as a task of its own, or in `close`, so never between a call's start and its end:
   // `call` has no await between getting the database and using it.
   function handOver() {
     if (hold.kind !== "held") return;
-    const { db, release } = hold;
+    const { db, file } = hold;
     hold = { kind: "released" };
     try {
       db.close();
     } catch (error) {
       // Log rather than throw, because no call is waiting for this result.
       // No data is lost: every commit was written when it was made.
-      console.error(`starlingdb: closing ${name} for another tab failed`, error);
+      console.error(`starlingdb: closing ${name} to hand it over failed`, error);
     } finally {
-      release();
+      file.close(); // `db.close` closes it too, unless it failed.
     }
   }
 
-  channel.onmessage = () => {
-    if (hold.kind === "acquiring") hold.wanted = true;
-    else handOver();
-  };
-
-  /** Resolves once this tab has the lock and the file open. The lock is kept until `release`. */
-  function acquire(): Promise<Db<Schema>> {
-    channel.postMessage("want");
-    return new Promise((opened, failed) => {
-      navigator.locks
-        .request(lockName, async () => {
-          if (hold.kind === "closed") {
-            throw dbError("closed", `${name} was closed while waiting for it`);
-          }
-          let file: FileSystemFileHandle;
-          try {
-            file = await directory.getFileHandle(name, { create: true });
-          } catch (error) {
-            throw dbError("io", `${name} could not be made`, error);
-          }
-          const handle = await fileHandle(file);
-          let db: Db<Schema>;
-          try {
-            db = new Db<Schema>(handle, device);
-          } catch (error) {
-            handle.close();
-            throw error;
-          }
-          const wanted = hold.kind === "acquiring" && hold.wanted;
-          await new Promise<void>((release) => {
-            hold = { kind: "held", db, release };
-            opened(db);
-            // Hand over after the calls that were waiting for the file. They run before any new task.
-            if (wanted) setTimeout(handOver);
-          });
-        })
-        .catch((error: unknown) => {
-          if (hold.kind === "acquiring") hold = { kind: "released" };
-          failed(error);
-        });
+  /** An adapter may call this while a call here is running, so it does nothing until the next task. */
+  function onWanted() {
+    setTimeout(() => {
+      if (hold.kind === "acquiring") hold.wanted = true;
+      else handOver();
     });
+  }
+
+  /** Resolves once the file is open here. It stays open until `handOver`. */
+  async function acquire(): Promise<Db<Schema>> {
+    let file: SyncFile | undefined;
+    try {
+      file = await adapter.open(name, onWanted);
+      const db = new Db<Schema>(file, device);
+      // Hand over after the calls that were waiting for the file. They run before any new task.
+      if (hold.kind === "acquiring" && hold.wanted) setTimeout(handOver);
+      hold = { kind: "held", db, file };
+      return db;
+    } catch (error) {
+      hold = { kind: "released" };
+      file?.close();
+      throw error;
+    }
   }
 
   async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
@@ -396,37 +336,9 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
 
   return through(call, async () => {
     // Close after the calls already made, which are waiting for the file.
-    if (hold.kind === "acquiring") await hold.db.catch(() => {});
+    while (hold.kind === "acquiring") await hold.db.catch(() => {});
     handOver();
     hold = { kind: "closed" };
-    channel.close();
-  });
-}
-
-/**
- * Opens a database in memory. It is gone when closed or when the page closes.
- * Use it for tests, demos and copies that need not last.
- * It starts empty, or from `bytes`: the bytes of a database's file, or of `toBytes`.
- * It belongs to this tab alone and needs no OPFS, so it also works outside a worker.
- *
- * @throws {DbError} "damaged" if `bytes` is not a database, and "invalid" if `device` is not a
- * device name.
- * @example
- * const db = await openInMemory({ device: "test" });
- */
-export async function openInMemory<Schema extends Collections<Schema> = Untyped>({
-  device,
-  bytes,
-}: OpenInMemoryOptions): Promise<SharedDb<Schema>> {
-  await load();
-  let db: Db<Schema> | undefined = new Db<Schema>(memoryFile(bytes), device);
-  async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
-    if (!db) throw dbError("closed", "the database in memory is closed");
-    return run(db);
-  }
-  return through(call, async () => {
-    db?.close();
-    db = undefined;
   });
 }
 

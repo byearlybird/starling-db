@@ -1,4 +1,4 @@
-import { open } from "@starlingdb/core";
+import { opfs } from "@starlingdb/core";
 import type { DatabaseDefinition } from "./database";
 import { host } from "./host";
 import type { Port } from "./protocol";
@@ -8,11 +8,5 @@ import type { Port } from "./protocol";
  * Pass the same definitions, under the same names, as the page passes to `createClient`.
  */
 export function serve(databases: Record<string, DatabaseDefinition>) {
-  host(self as unknown as Port, databases, {
-    open,
-    async remove(file) {
-      const directory = await navigator.storage.getDirectory();
-      await directory.removeEntry(file).catch(() => {}); // Ignore failure: another tab may still have it open.
-    },
-  });
+  host(self as unknown as Port, databases, opfs());
 }

@@ -23,7 +23,7 @@ A record holds JSON. A `Date`, `Map`, `Set`, `NaN` or function in a record is re
 and at run time, because it would read back as something else.
 
 ```ts
-import { open, openInMemory } from "@starlingdb/core";
+import { memory, open } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
 
@@ -38,7 +38,7 @@ const notDone = await db.query("todos", { where: { done: false } });
 
 // Any two copies sync. Here the second copy is in memory. In your app, it is on another device or
 // a server, and each request and answer travels between them as JSON.
-const phone = await openInMemory<{ todos: Todo }>({ device: "phone" });
+const phone = await open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() });
 await phone.sync((request) => db.answerSync(request));
 console.log((await phone.root()) === (await db.root())); // true: both hold the same records
 ```
@@ -54,7 +54,8 @@ const db = new Db(diskFile("/data/user.starling"), "server");
 const reply = db.answerSync(request); // for each request a device's `db.sync` sends
 ```
 
-`openInMemory` from the main entry also works under Node 20.16 or later, and under Bun.
+With `adapter: memory()`, `open` from the main entry also works under Node 20.16 or later, and under
+Bun.
 
 ## Errors
 
@@ -78,7 +79,7 @@ The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, 
 
 | Import                     | What it holds                                                                     |
 | -------------------------- | --------------------------------------------------------------------------------- |
-| `@starlingdb/core`         | `open`, `openInMemory` and `memoryFile`                                           |
+| `@starlingdb/core`         | `open`, `memoryFile`, and where `open` keeps files: `opfs` and `memory`           |
 | `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                               |
 | `@starlingdb/core/http`    | `handleSync` and `httpExchange`: a sync over HTTP, for any runtime with `Request` |
 | `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                  |

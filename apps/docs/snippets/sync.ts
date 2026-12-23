@@ -1,5 +1,5 @@
 // The Merging and Files pages show the regions of this file. `pnpm --filter docs check` checks their types.
-import { open, openInMemory } from "@starlingdb/core";
+import { memory, open } from "@starlingdb/core";
 import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
@@ -11,7 +11,7 @@ declare function refresh(collection: string, id: string): void;
 const db = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
 
 // In memory. Works anywhere, and is lost when the page closes.
-const scratch = await openInMemory<{ todos: Todo }>({ device: "laptop" });
+const scratch = await open<{ todos: Todo }>("scratch", { device: "laptop", adapter: memory() });
 // #endregion
 
 // #region sync
@@ -42,7 +42,10 @@ async function answer(other: SharedDb<{ todos: Todo }>, request: SyncRequest): P
 
 // #region bytes
 const bytes = await db.toBytes(); // the whole database file
-const copy = await openInMemory<{ todos: Todo }>({ device: "laptop", bytes });
+const copy = await open<{ todos: Todo }>("copy", {
+  device: "laptop",
+  adapter: memory({ copy: bytes }),
+});
 // #endregion
 
 // #region verify

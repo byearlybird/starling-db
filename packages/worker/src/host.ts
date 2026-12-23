@@ -1,16 +1,10 @@
-import type { SharedDb } from "@starlingdb/core";
+import { open } from "@starlingdb/core";
+import type { FileAdapter, SharedDb } from "@starlingdb/core";
 import { GONE_CLOSE_CODE, httpExchange } from "@starlingdb/core/http";
 import type { SyncFetch } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
 import { dbError } from "./error";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
-
-/** Where databases are stored: OPFS in a browser, memory in tests. */
-export type Storage = {
-  /** Opens the database in `file`. */
-  open(file: string, options: { device: string }): Promise<SharedDb>;
-  remove(file: string): Promise<void>;
-};
 
 function noting<T extends object>(tx: T, wrote: () => void): T {
   return new Proxy(tx, {
@@ -35,10 +29,14 @@ const RECONNECT_MS = 3000;
 const TELL_EVERY_MS = 500;
 
 /**
- * Answers the client on the other end of `port`.
+ * Answers the client on the other end of `port`, with its databases kept by `adapter`.
  * `open` gets no answer. So a database that fails to open fails its first call instead.
  */
-export function host(port: Port, databases: Record<string, DatabaseDefinition>, storage: Storage) {
+export function host(
+  port: Port,
+  databases: Record<string, DatabaseDefinition>,
+  adapter: FileAdapter,
+) {
   const opened = new Map<number, Opened>();
   const post = (message: ToPage) => port.postMessage(message);
   const fetching = new Map<
@@ -65,7 +63,7 @@ export function host(port: Port, databases: Record<string, DatabaseDefinition>, 
     }
     if (data.type === "open") {
       const send = data.fetchOnPage ? fetchOnPage : undefined;
-      opened.set(data.handle, new Opened(data, databases[data.database], storage, post, send));
+      opened.set(data.handle, new Opened(data, databases[data.database], adapter, post, send));
       return;
     }
     try {
@@ -103,7 +101,7 @@ class Opened {
     private readonly options: OpenOptions & { handle: number; database: string; device: string },
     /** The definition whose queries and mutators the page calls. `undefined` if none has the name. */
     private readonly kind: DatabaseDefinition | undefined,
-    private readonly storage: Storage,
+    private readonly adapter: FileAdapter,
     private readonly post: (message: ToPage) => void,
     private readonly send: SyncFetch | undefined,
   ) {
@@ -111,7 +109,7 @@ class Opened {
     this.db = (async () => {
       if (!kind)
         throw dbError("invalid", `no database is named "${options.database}": add it to serve()`);
-      return storage.open(file, { device });
+      return open(file, { device, adapter });
     })();
     this.db.catch(() => {}); // Not lost: the first call on it reports why it didn't open.
     this.tabs = new BroadcastChannel(`@starlingdb/worker:${file}`);
@@ -266,6 +264,6 @@ class Opened {
     this.socket?.close();
     this.tabs.close();
     await (await this.db.catch(() => undefined))?.close();
-    if (destroy) await this.storage.remove(this.options.file);
+    if (destroy) await this.adapter.remove(this.options.file);
   }
 }

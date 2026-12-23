@@ -23,9 +23,9 @@ for (const { id, values } of notDone) console.log(id, values.title);
 // #endregion
 
 // #region merge
-import { openInMemory } from "@starlingdb/core";
+import { memory } from "@starlingdb/core";
 
-const phone = await openInMemory<{ todos: Todo }>({ device: "phone" });
+const phone = await open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() });
 // The phone asks, and this copy answers each request.
 await phone.sync((request) => db.answerSync(request));
 

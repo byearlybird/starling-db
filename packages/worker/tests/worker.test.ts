@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { openInMemory, type SharedDb, type Tx } from "@starlingdb/core";
+import { memory, open, type Tx } from "@starlingdb/core";
 import type { SyncFetch } from "@starlingdb/core/http";
 import { createClient } from "../src/client";
 import { defineDatabase } from "../src/database";
@@ -48,28 +48,8 @@ const databases = { tasks: Tasks };
 
 /** A page and a worker. Each file is created in memory the first time it's opened. */
 function setup(fetch?: SyncFetch) {
-  const files = new Map<string, Promise<SharedDb>>();
-  /** What each file held when it was closed, as a file on disk would keep it. */
-  const closed = new Map<string, Uint8Array>();
   const channel = new MessageChannel();
-  host(channel.port1 as any, databases, {
-    open(file, options) {
-      const db = openInMemory({ ...options, bytes: closed.get(file) }).then((db) => ({
-        ...db,
-        async close() {
-          closed.set(file, await db.toBytes());
-          files.delete(file);
-          await db.close();
-        },
-      }));
-      files.set(file, db);
-      return db;
-    },
-    async remove(file) {
-      files.delete(file);
-      closed.delete(file);
-    },
-  });
+  host(channel.port1 as any, databases, memory());
   // Each test says how its database is opened. The opener passes its options on unchanged.
   const starling = createClient(databases, {
     worker: () => channel.port2 as any,
@@ -77,7 +57,7 @@ function setup(fetch?: SyncFetch) {
     open: { tasks: (options: OpenOptions) => options },
     fetch,
   });
-  return { starling, files, closed, close: () => channel.port1.close() };
+  return { starling, close: () => channel.port1.close() };
 }
 
 async function rejection(promise: Promise<unknown>): Promise<string> {
@@ -189,20 +169,18 @@ test("the client in memory needs no worker", async () => {
 });
 
 test("destroy deletes a database's file, open or not, and its calls then reject", async () => {
-  const { starling, files, closed } = setup();
-  const exists = () => files.has("old") || closed.has("old");
+  const { starling } = setup();
   const db = starling.open("tasks", { file: "old" });
   await db.mutate.add("a", "One");
-  expect(exists()).toBe(true);
   await db.destroy();
-  expect(exists()).toBe(false);
   expect(await rejection(db.query.all())).toBe("that database was closed");
 
   const again = starling.open("tasks", { file: "old" });
+  expect(await again.query.count()).toBe(0);
   await again.mutate.add("a", "One");
   await again.close();
   await starling.open("tasks", { file: "old" }).destroy(); // Opened again only to destroy it.
-  expect(exists()).toBe(false);
+  expect(await starling.open("tasks", { file: "old" }).query.count()).toBe(0);
   await starling.open("tasks", { file: "never-there" }).destroy(); // Nothing to delete is not an error.
 });
 
@@ -239,7 +217,7 @@ test("an error keeps its code, and a refused sync its status, across the worker"
 });
 
 test("it syncs with the server after each action, and reports its status", async () => {
-  const server = await openInMemory({ device: "server" });
+  const server = await open("server", { device: "server", adapter: memory() });
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer key");
     return Response.json(await server.answerSync(JSON.parse(init.body as string)));
@@ -262,7 +240,7 @@ test("it syncs with the server after each action, and reports its status", async
 });
 
 test("onChange is called during a long sync, a few times a second, and for one that fails", async () => {
-  const server = await openInMemory<Schema>({ device: "server" });
+  const server = await open<Schema>("server", { device: "server", adapter: memory() });
   await server.transaction((tx) => {
     for (let n = 0; n < 9000; n++) add(tx, `t${n}`, "x".repeat(200));
   });
@@ -324,7 +302,7 @@ test("a server that's down makes it offline; one that answers 410 makes it gone,
 });
 
 test("a fetch given to the client sends every request of a sync, from the page", async () => {
-  const server = await openInMemory({ device: "server" });
+  const server = await open("server", { device: "server", adapter: memory() });
   globalThis.fetch = (async () => {
     throw new Error("the worker's own fetch was used");
   }) as unknown as typeof fetch;
@@ -371,7 +349,7 @@ test("through the page's fetch, a refused sync keeps its status, and a failed on
 });
 
 test("with pollMs, a write on the server arrives without a write here or a socket", async () => {
-  const server = await openInMemory({ device: "server" });
+  const server = await open("server", { device: "server", adapter: memory() });
   const { starling } = setup(async (_url, init) =>
     Response.json(await server.answerSync(JSON.parse(init.body))),
   );

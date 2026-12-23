@@ -262,6 +262,7 @@ Where the tests and examples are:
 
 - `apps/tasks/server` is a whole Worker, with a `SyncedObject` for each account.
 - `packages/ts/tests/sync.test.ts` tests the sync.
+- `packages/ts/tests/open.test.ts` tests databases in memory, and several that share one file.
 - `packages/ts/tests/files.test.ts` tests the file on disk.
 - `packages/ts/tests/node.js` runs a server's copy under Node, with processes that race to open one
   file.

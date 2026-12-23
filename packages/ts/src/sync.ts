@@ -13,7 +13,7 @@ import type {
   Untyped,
 } from "./starlingdb.js";
 
-export type { SyncCallOptions, SyncReply, SyncRequest, Synced } from "./starlingdb.js";
+export type { SyncReply, SyncRequest } from "./starlingdb.js";
 
 /** One sync on the asking copy, from `startSync` to the `syncStep` that ends it. */
 type Syncer = {

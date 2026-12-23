@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
-import { openInMemory } from "@starlingdb/core";
-// Sets up the wasm from its file, for the devices in this test. `openInMemory` would fetch it, and
+import { memory, open } from "@starlingdb/core";
+// Sets up the wasm from its file, for the devices in this test. `open` would fetch it, and
 // Node cannot fetch from disk.
 import "@starlingdb/core/node";
 
@@ -59,8 +59,8 @@ try {
   console.log("a durable file reads back what a file would: passed");
 
   const exchange = (request) => call("user-1", "sync", request);
-  const laptop = await openInMemory({ device: "laptop" });
-  const phone = await openInMemory({ device: "phone" });
+  const laptop = await open("laptop", { device: "laptop", adapter: memory() });
+  const phone = await open("phone", { device: "phone", adapter: memory() });
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
   await laptop.sync(exchange);
@@ -117,7 +117,7 @@ try {
   await new Promise((resolve) => webSocket.addEventListener("open", resolve));
   const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
-  const tablet = await openInMemory({ device: "tablet" });
+  const tablet = await open("tablet", { device: "tablet", adapter: memory() });
   await tablet.sync(post); // Nothing new yet. The copy doesn't change, so no one is told.
   await settle();
   assert.deepEqual(heard, []);

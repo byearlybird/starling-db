@@ -1,5 +1,5 @@
-// The databases are in memory. The sync demo keeps its databases in OPFS files instead.
-import { openInMemory, type SharedDb } from "@starlingdb/core";
+// The databases are in memory.
+import { memory, open, type SharedDb } from "@starlingdb/core";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-home-script";
 
 export type DemoRequest =
@@ -63,7 +63,7 @@ async function handle(request: DemoRequest): Promise<DemoState> {
   switch (request.kind) {
     case "start":
       await closeAll();
-      main = await openInMemory<Crm>({ device: "main" });
+      main = await open<Crm>("main", { device: "main", adapter: memory() });
       await main.transaction((tx) => {
         for (const { id, values } of SEED) tx.insert("contacts", id, values);
       });
@@ -72,7 +72,9 @@ async function handle(request: DemoRequest): Promise<DemoState> {
       if (!main) throw new Error("the demo has not started");
       const bytes = await main.toBytes();
       copies = await Promise.all(
-        AGENTS.map((agent) => openInMemory<Crm>({ device: agent.device, bytes })),
+        AGENTS.map(({ device }) =>
+          open<Crm>(device, { device, adapter: memory({ [device]: bytes }) }),
+        ),
       );
       for (const [index, agent] of AGENTS.entries()) {
         for (const write of agent.writes) {

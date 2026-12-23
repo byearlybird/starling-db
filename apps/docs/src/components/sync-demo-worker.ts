@@ -1,6 +1,6 @@
 // The databases are in memory, not in OPFS files. So if the file format changes during the alpha,
 // a visitor is not left with files that no longer open.
-import { openInMemory, type SharedDb } from "@starlingdb/core";
+import { memory, open, type SharedDb } from "@starlingdb/core";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
 export type DeviceName = "laptop" | "phone";
@@ -19,8 +19,8 @@ export type DemoReply =
 type Db = SharedDb<{ todos: Todo }>;
 
 const opened: Promise<Record<DeviceName, Db>> = Promise.all([
-  openInMemory<{ todos: Todo }>({ device: "laptop" }),
-  openInMemory<{ todos: Todo }>({ device: "phone" }),
+  open<{ todos: Todo }>("laptop", { device: "laptop", adapter: memory() }),
+  open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() }),
 ]).then(([laptop, phone]) => ({ laptop, phone }));
 
 let online = true;
