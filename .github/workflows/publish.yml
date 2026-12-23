@@ -1,0 +1,103 @@
+# Publishes the npm packages. Merging a version bump to main is the release: if npm doesn't have a
+# package's version yet, this publishes it, then creates the tag and the GitHub release. Any other
+# push does nothing.
+#
+# The packages share one version, and the release's notes are that version's section of CHANGELOG.md.
+#
+# Signs in with npm trusted publishing, so there is no token. On npm, each package's trusted publisher
+# must name this repository, `publish.yml` and the `npm` environment, and allow `npm publish`.
+name: Publish
+
+on:
+  push:
+    branches: [main]
+    paths: [packages/*/package.json]
+
+# Queue rather than cancel, so a release never stops halfway.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check whether this version is new
+        id: version
+        run: |
+          packages=$(jq -r 'select(.private | not) | "\(.name)@\(.version)"' packages/*/package.json)
+          version=$(sed 's/.*@//' <<< "$packages" | sort -u)
+          if [ "$(wc -l <<< "$version")" != 1 ]; then
+            echo "::error::The packages must share one version, but they have:" $packages
+            exit 1
+          fi
+
+          # Asks about every package, so a run after a half-finished release publishes the rest.
+          new=false
+          for package in $packages; do
+            npm view "$package" version > /dev/null 2>&1 || new=true
+          done
+          if [ "$new" = true ] && ! grep -q "^## $version " CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::CHANGELOG.md has no section for $version."
+            exit 1
+          fi
+          echo "$version is new: $new"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # to create the tag and the release
+      id-token: write # to sign in to npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      # Compiling wasm-bindgen takes minutes, so it is cached between runs. The version must match
+      # the one in Cargo.lock.
+      - uses: actions/cache@v4
+        id: wasm-bindgen
+        with:
+          path: target/tools
+          key: wasm-bindgen-0.2.130-${{ runner.os }}
+      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
+
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+
+      # The same checks as CI, except the browser test. CI runs that on the release's pull request.
+      - run: cargo test --release --workspace
+      - run: vp run -r build
+      - run: vp check
+      - run: vp run -r check
+      - run: vp run -r test
+
+      # Skips private packages, and versions that npm already has. It writes real versions in place
+      # of `workspace:`. The checkout is a detached commit, which pnpm's git checks refuse.
+      - run: vp pm publish --recursive --no-git-checks
+
+      # Made here rather than pushed by hand, so a tag always means a published version.
+      - run: |
+          awk -v version="$VERSION" '/^## /{ on = $2 == version; next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}

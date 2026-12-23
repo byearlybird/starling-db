@@ -323,3 +323,24 @@ The apps are built from these packages:
 - Data larger than memory, end to end. The file is paged, but every query reads its whole
   collection. So a collection does not scale past what a device can read in one go. Until a benchmark
   shows otherwise, the site makes no claim about it.
+
+## Releasing
+
+Merging a version bump to `main` publishes the npm packages. They share one version. In a pull
+request:
+
+```bash
+pnpm -r --filter './packages/*' --filter '!@starlingdb/mono' exec npm version minor --no-git-tag-version   # or patch, major
+```
+
+1. Set the same version in `packages/core/Cargo.toml`, then run `cargo update -p starlingdb --offline`
+   to update `Cargo.lock`.
+2. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, such as `0.3.0 — 2027-01-15`.
+
+Once it merges, `.github/workflows/publish.yml` publishes each package whose version npm doesn't have
+yet. Then it creates the `v` tag and a GitHub release, with that section of the changelog as its notes.
+Don't push tags by hand. If a release fails partway, rerun the failed job, and it publishes the rest.
+
+The workflow signs in with npm trusted publishing, so there is no token. On npm, each package needs a
+trusted publisher that names `byearlybird/starlingdb`, `publish.yml` and the `npm` environment, and
+allows `npm publish`. A new package has to be published once by hand first.
