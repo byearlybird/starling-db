@@ -17,8 +17,7 @@ use serde_json::{Value as Json, json};
 use starlingdb::file::{File, Storage};
 use starlingdb::records::{decode, encode};
 use starlingdb::{
-    Change, Changed, Db, Error, Field, Found, MIN_SYNC_BUDGET_BYTES, Query, Record, Stamp, State, SyncReply, SyncRequest, SyncSession,
-    SyncStep, Values,
+    Change, Changed, Db, Error, Field, Found, MIN_SYNC_BUDGET_BYTES, Query, Record, Stamp, State, SyncReply, SyncRequest, Syncer, Values,
 };
 
 /// SplitMix64: small, and good enough to pick what happens next.
@@ -455,7 +454,7 @@ struct Syncing {
     answerer: usize,
     sync: u64,
     step: u64,
-    session: SyncSession,
+    syncer: Syncer,
 }
 
 struct World {
@@ -669,7 +668,7 @@ fn merge_from(world: &mut World, r: usize, from: usize) {
 /// Replica `r` asks replica `to` to sync, and its first request sets out. The budget is small, so
 /// that syncs take several steps and answers arrive out of order between them.
 fn ask(world: &mut World, r: usize, to: usize) {
-    let session = world.replicas[r].db().ask_sync_within(MIN_SYNC_BUDGET_BYTES).unwrap();
+    let syncer = world.replicas[r].db().start_sync_within(MIN_SYNC_BUDGET_BYTES).unwrap();
     world.syncs_begun += 1;
     let sync = world.syncs_begun;
     world.network.push(Message::Request {
@@ -677,7 +676,7 @@ fn ask(world: &mut World, r: usize, to: usize) {
         answerer: to,
         sync,
         step: 0,
-        request: session.request().clone(),
+        request: syncer.request().clone(),
     });
     // A replica that asks the same replica again gives up on its earlier sync.
     world.syncing.retain(|syncing| (syncing.asker, syncing.answerer) != (r, to));
@@ -686,7 +685,7 @@ fn ask(world: &mut World, r: usize, to: usize) {
         answerer: to,
         sync,
         step: 0,
-        session,
+        syncer,
     });
 }
 
@@ -761,20 +760,20 @@ fn deliver(world: &mut World) -> Option<usize> {
             };
             let mut syncing = world.syncing.swap_remove(index);
             let next = with_changes(world.replicas[asker].model(), &reply.changes);
-            let (result, step) = match world.replicas[asker].db().finish_sync(&mut syncing.session, &reply) {
-                Ok((changed, step)) => (Ok(changed), Some(step)),
-                Err(error) => (Err(error), None),
+            let (result, more) = match world.replicas[asker].db().sync_step(&mut syncing.syncer, &reply) {
+                Ok(step) => (Ok(step.changed), step.same.is_none()),
+                Err(error) => (Err(error), false),
             };
             let result = check_changed(world, asker, result, &next);
             settle(world, asker, result, next);
-            if step == Some(SyncStep::Send) {
+            if more {
                 syncing.step += 1;
                 world.network.push(Message::Request {
                     asker,
                     answerer,
                     sync,
                     step: syncing.step,
-                    request: syncing.session.request().clone(),
+                    request: syncing.syncer.request().clone(),
                 });
                 world.syncing.push(syncing);
             }
@@ -790,10 +789,13 @@ fn sync(world: &mut World, r: usize, other: usize) {
     let next_other = with_changes(world.replicas[other].model(), &changes_of(&world.replicas[r].model().records));
     assert!(next == next_other, "the model's merge is not the same both ways");
     let mut answering = world.replicas[other].db.take().expect("open");
-    let result = world.replicas[r].db().sync(|request| answering.answer_sync(request));
-    let result = result.map(|synced| {
-        assert!(synced.same, "replicas {r} and {other} synced with no write between, and differ");
-        synced.changed
+    let mut changed = Vec::new();
+    let result = world.replicas[r]
+        .db()
+        .sync(|request| answering.answer_sync(request), |arrived| changed.extend(arrived));
+    let result = result.map(|same| {
+        assert!(same, "replicas {r} and {other} synced with no write between, and differ");
+        changed
     });
     world.replicas[other].db = Some(answering);
     let result = check_changed(world, r, result, &next);

@@ -26,9 +26,9 @@ as a sign-in token.
 
 <Code code={region(source, "device")} lang="ts" />
 
-The sync returns the records it changed on the device. Read those again to update what the user
-sees. Good times to sync are when the app starts, after each write, and when the device comes back
-online.
+`onChange` hears which records the sync changed on the device. Read those again to update what the
+user sees. Good times to sync are when the app starts, after each write, and when the device comes
+back online.
 
 When a sync fails, check the error's `code`. `"network"` means the device is probably offline, so
 sync again later. `"gone"` means the server no longer has the database, so syncing again won't

@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use serde_json::json;
-use starlingdb::{Db, Result};
+use starlingdb::{Db, Result, SyncRequest};
 
 fn id_of(i: u64) -> String {
     format!("t{i:08}")
@@ -28,7 +28,8 @@ fn open(dir: &str, name: &str, device: &str) -> Result<Db> {
 fn measure(case: &str, device: &mut Db, server: &mut Db) -> Result<()> {
     let (mut requests, mut sent_bytes, mut received_bytes, mut largest_bytes) = (0, 0, 0, 0);
     let start = Instant::now();
-    let synced = device.sync(|request| {
+    let mut changed = 0;
+    let exchange = |request: &SyncRequest| {
         let reply = server.answer_sync(request)?;
         let (request_bytes, reply_bytes) = (request.to_json().to_string().len(), reply.to_json().to_string().len());
         requests += 1;
@@ -36,14 +37,15 @@ fn measure(case: &str, device: &mut Db, server: &mut Db) -> Result<()> {
         received_bytes += reply_bytes;
         largest_bytes = largest_bytes.max(request_bytes).max(reply_bytes);
         Ok(reply)
-    })?;
+    };
+    device.sync(exchange, |arrived| changed += arrived.len())?;
     let ms = (start.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
     assert_eq!(device.root(), server.root());
     println!(
         "{}",
         json!({
             "case": case, "requests": requests, "sentBytes": sent_bytes, "receivedBytes": received_bytes,
-            "largestBytes": largest_bytes, "changedHere": synced.changed.len(), "ms": ms,
+            "largestBytes": largest_bytes, "changedHere": changed, "ms": ms,
         })
     );
     Ok(())
@@ -146,5 +148,8 @@ fn main() -> Result<()> {
 
     let mut empty = open(dir, "sync-empty", "empty")?;
     measure("a device with no records", &mut empty, &mut server)?;
+
+    let mut empty = open(dir, "sync-empty-server", "empty-server")?;
+    measure("a server with no records", &mut device, &mut empty)?;
     Ok(())
 }

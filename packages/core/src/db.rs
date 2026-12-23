@@ -462,10 +462,11 @@ impl Db {
     /// Lists every record in key order, in the form another store merges. Reads the whole tree.
     pub fn changes(&mut self) -> Result<Vec<Change>> {
         let mut changes = Vec::new();
-        self.changes_after(None, &mut |change| {
-            changes.push(change);
-            Ok(true)
-        })?;
+        let mut tx = self.store.begin();
+        let mut cursor = tx.cursor(None, None);
+        while let Some((key, text)) = tx.next(&mut cursor)? {
+            changes.push(change_from(&key, &text)?);
+        }
         Ok(changes)
     }
 
@@ -483,35 +484,23 @@ impl Db {
         self.store.summary(pointer)
     }
 
+    pub(crate) fn root_summary(&mut self) -> Result<Option<String>> {
+        self.store.root_summary()
+    }
+
     pub(crate) fn diff_remote(
         &mut self,
         local: &HashMap<Hash, Pointer>,
         remote_root: Option<Hash>,
         fetched: &HashMap<Hash, Arc<Node>>,
-    ) -> Result<Vec<mst::Difference>> {
-        self.store.diff_remote(local, remote_root, fetched)
+        found: &mut dyn FnMut(mst::Difference) -> bool,
+    ) -> Result<bool> {
+        self.store.diff_remote(local, remote_root, fetched, found)
     }
 
     pub(crate) fn change_at(&mut self, key: &str) -> Result<Option<Change>> {
         let text = self.store.begin().get(key)?;
         text.map(|text| change_from(key, &text)).transpose()
-    }
-
-    /// Walks the records after the key `after` (exclusive), in key order. The walk stops at the
-    /// first record that `take` refuses, and leaves that record out. Returns whether the walk
-    /// reached the end.
-    pub(crate) fn changes_after(&mut self, after: Option<&str>, take: &mut dyn FnMut(Change) -> Result<bool>) -> Result<bool> {
-        let mut tx = self.store.begin();
-        let mut cursor = tx.cursor(after, None);
-        while let Some((key, text)) = tx.next(&mut cursor)? {
-            if Some(&*key) == after {
-                continue;
-            }
-            if !take(change_from(&key, &text)?)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     /// Merges records from another store in one commit. Returns the records changed here, as

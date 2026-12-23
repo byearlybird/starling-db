@@ -450,13 +450,18 @@ impl SlotStore {
     /// (`after`), in key order. It skips subtrees that the two stores share without reading them.
     pub fn diff_to(&mut self, other: &mut SlotStore) -> Result<Vec<Difference>> {
         let (before, after) = (self.current.root, other.current.root);
-        let differences = mst::diff(
+        let mut differences = Vec::new();
+        mst::diff(
             &mut |side, pointer| match side {
-                mst::Side::Before => self.load_node(&pointer),
-                mst::Side::After => other.load_node(&pointer),
+                mst::Side::Before => self.load_node(&pointer).map(Some),
+                mst::Side::After => other.load_node(&pointer).map(Some),
             },
             before,
             after,
+            &mut |difference| {
+                differences.push(difference);
+                true
+            },
         )?;
         differences
             .into_iter()
@@ -490,32 +495,38 @@ impl SlotStore {
         Ok(mst::summary(&*self.load_node(pointer)?))
     }
 
-    /// Every key whose value differs between this store's tree (`before`) and another copy's tree
-    /// (`after`), whose root is `remote_root`. `fetched` holds the other tree's nodes as the other
-    /// copy sent them. `local` holds this tree's nodes by hash, from `node_pointers`. A node of the
-    /// other tree that is not in `fetched` must be in `local`, and is read here. The values of
-    /// `after` are only hashes.
+    /// The summary of the root, or `None` if the tree is empty.
+    pub fn root_summary(&mut self) -> Result<Option<String>> {
+        self.current.root.map(|root| self.summary(&root)).transpose()
+    }
+
+    /// Gives `found` every key whose value differs between this store's tree (`before`) and another
+    /// copy's tree (`after`), in key order. The other tree's root is `remote_root`, or `None` if it
+    /// has no records. `fetched` holds the other tree's nodes as the other copy sent them. `local`
+    /// holds this tree's nodes by hash, from `node_pointers`. The values of `after` are only hashes.
+    ///
+    /// It stops when `found` returns false, or when it comes to a node that is in neither `fetched`
+    /// nor `local`. Returns whether it got to the end.
     pub fn diff_remote(
         &mut self,
         local: &HashMap<Hash, Pointer>,
         remote_root: Option<Hash>,
         fetched: &HashMap<Hash, Arc<Node>>,
-    ) -> Result<Vec<mst::Difference>> {
+        found: &mut dyn FnMut(mst::Difference) -> bool,
+    ) -> Result<bool> {
         let before = self.current.root;
         mst::diff(
             &mut |side, pointer| match side {
-                mst::Side::Before => self.load_node(&pointer),
+                mst::Side::Before => self.load_node(&pointer).map(Some),
                 mst::Side::After => match (fetched.get(&pointer.hash), local.get(&pointer.hash)) {
-                    (Some(node), _) => Ok(node.clone()),
-                    (None, Some(here)) => self.load_node(here),
-                    (None, None) => Err(Error::Invalid(format!(
-                        "node {} of the other copy's tree was neither sent nor held here",
-                        hex(&pointer.hash)
-                    ))),
+                    (Some(node), _) => Ok(Some(node.clone())),
+                    (None, Some(here)) => self.load_node(here).map(Some),
+                    (None, None) => Ok(None),
                 },
             },
             before,
             remote_root.map(mst::elsewhere),
+            found,
         )
     }
 

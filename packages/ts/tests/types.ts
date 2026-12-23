@@ -184,8 +184,10 @@ export { open, byPriority, byList, title };
 
 // Asking, and the answer.
 const synced: Promise<boolean> = db
-  .sync(async (request) => db.answerSync(request))
-  .then(({ same, changed }) => same && changed.every(({ id }) => id !== ""));
+  .sync(async (request) => db.answerSync(request), {
+    onChange: (changed) => void changed.map(({ collection, id }) => `${collection}/${id}`),
+  })
+  .then(({ same }) => same);
 // @ts-expect-error the exchange resolves to a reply
 void db.sync(async () => ({}));
 db.answerSync({ v: 1, nodes: "", keys: ["todos/t1"] });

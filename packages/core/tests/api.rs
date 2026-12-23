@@ -183,30 +183,29 @@ fn copies_merge_diff_and_sync() {
 
     // The other way, as a sync. Each request and answer is JSON, as it would travel.
     ours.insert("todos", "t4", &json!({ "title": "Rest" })).unwrap();
-    let synced = theirs.sync(|request| ours.answer_sync(request)).unwrap();
-    assert_eq!(synced["same"], true);
-    assert_eq!(synced["changed"], json!([{ "collection": "todos", "id": "t4" }]));
+    let mut arrived = Vec::new();
+    let same = theirs.sync(|request| ours.answer_sync(request), |changed| arrived.push(changed));
+    assert!(same.unwrap());
+    assert_eq!(arrived, [json!([{ "collection": "todos", "id": "t4" }])]);
     assert_eq!(theirs.root().unwrap(), ours.root().unwrap());
-    assert_eq!(
-        theirs.sync(|request| ours.answer_sync(request)).unwrap(),
-        json!({ "changed": [], "same": true })
-    );
+    let same = theirs.sync(|request| ours.answer_sync(request), |_| panic!("nothing changed"));
+    assert!(same.unwrap());
 
     // An exchange that fails gives its own error back.
     theirs.insert("todos", "t3", &json!({ "title": "More" })).unwrap();
-    let offline: Result<Json, Box<dyn std::error::Error>> = theirs.sync(|_| Err("offline".into()));
+    let offline: Result<bool, Box<dyn std::error::Error>> = theirs.sync(|_| Err("offline".into()), |_| ());
     assert_eq!(offline.unwrap_err().to_string(), "offline");
 
     // The same sync, one step at a time.
     let mut syncer = ours.start_sync().unwrap();
-    let synced = loop {
+    let last = loop {
         let reply = theirs.answer_sync(&syncer.request().to_json()).unwrap();
-        let synced = ours.sync_step(&mut syncer, &reply).unwrap();
-        if !synced.is_null() {
-            break synced;
+        let step = ours.sync_step(&mut syncer, &reply).unwrap();
+        if step.same.is_some() {
+            break step;
         }
     };
-    assert_eq!(synced["same"], json!(true));
+    assert_eq!((last.changed.len(), last.same), (1, Some(true)));
     assert_eq!(
         ours.get("todos", "t3").unwrap().as_deref().map(parsed),
         Some(json!({ "title": "More" }))

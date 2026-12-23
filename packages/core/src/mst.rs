@@ -271,27 +271,33 @@ fn pop_value(stack: &mut Vec<Item>) -> Value {
     }
 }
 
-/// Lists every key whose value differs between two stored trees, in key order. Each side is a stack
-/// of what is left to compare. When both fronts are subtrees with the same hash, both are dropped
-/// unread. This is why the cost follows the size of the difference, not the size of the trees.
+/// Gives `found` every key whose value differs between two stored trees, in key order. It stops when
+/// `found` returns false, or when it comes to a node that `load` does not have. Returns whether it got
+/// to the end.
+///
+/// Each side is a stack of what is left to compare. When both fronts are subtrees with the same hash,
+/// both are dropped unread. This is why the cost follows the size of the difference, not the size of
+/// the trees.
 pub fn diff(
-    load: &mut dyn FnMut(Side, Pointer) -> Result<Arc<Node>>,
+    load: &mut dyn FnMut(Side, Pointer) -> Result<Option<Arc<Node>>>,
     before: Option<Pointer>,
     after: Option<Pointer>,
-) -> Result<Vec<Difference>> {
+    found: &mut dyn FnMut(Difference) -> bool,
+) -> Result<bool> {
     let mut left: Vec<Item> = before.into_iter().map(Item::Tree).collect();
     let mut right: Vec<Item> = after.into_iter().map(Item::Tree).collect();
-    let mut differences = Vec::new();
     loop {
-        match (front(&left), front(&right)) {
-            (Front::Done, Front::Done) => return Ok(differences),
+        let difference = match (front(&left), front(&right)) {
+            (Front::Done, Front::Done) => return Ok(true),
             (Front::Tree(a), Front::Tree(b)) => {
                 if a.hash == b.hash {
                     left.pop();
                     right.pop();
                     continue;
                 }
-                let (node_a, node_b) = (load(Side::Before, a)?, load(Side::After, b)?);
+                let (Some(node_a), Some(node_b)) = (load(Side::Before, a)?, load(Side::After, b)?) else {
+                    return Ok(false);
+                };
                 // Open the taller subtree. At equal levels open both, so their children line up.
                 if node_a.level >= node_b.level {
                     expand(&mut left, &node_a);
@@ -299,35 +305,48 @@ pub fn diff(
                 if node_b.level >= node_a.level {
                     expand(&mut right, &node_b);
                 }
+                continue;
             }
-            (Front::Tree(a), _) => expand(&mut left, &*load(Side::Before, a)?),
-            (_, Front::Tree(b)) => expand(&mut right, &*load(Side::After, b)?),
+            (Front::Tree(a), _) => {
+                let Some(node) = load(Side::Before, a)? else { return Ok(false) };
+                expand(&mut left, &node);
+                continue;
+            }
+            (_, Front::Tree(b)) => {
+                let Some(node) = load(Side::After, b)? else { return Ok(false) };
+                expand(&mut right, &node);
+                continue;
+            }
             (Front::Key(key), Front::Key(other)) if key == other => {
                 let (before, after) = (pop_value(&mut left), pop_value(&mut right));
-                if before.hash() != after.hash() {
-                    differences.push(Difference {
-                        key,
-                        before: Some(before),
-                        after: Some(after),
-                    });
+                if before.hash() == after.hash() {
+                    continue;
+                }
+                Difference {
+                    key,
+                    before: Some(before),
+                    after: Some(after),
                 }
             }
             // The smaller key is in one tree only, because the other tree's front is already past it.
-            (Front::Key(key), Front::Key(other)) if *key > *other => differences.push(Difference {
+            (Front::Key(key), Front::Key(other)) if *key > *other => Difference {
                 key: other,
                 before: None,
                 after: Some(pop_value(&mut right)),
-            }),
-            (Front::Key(key), _) => differences.push(Difference {
+            },
+            (Front::Key(key), _) => Difference {
                 key,
                 before: Some(pop_value(&mut left)),
                 after: None,
-            }),
-            (Front::Done, Front::Key(key)) => differences.push(Difference {
+            },
+            (Front::Done, Front::Key(key)) => Difference {
                 key,
                 before: None,
                 after: Some(pop_value(&mut right)),
-            }),
+            },
+        };
+        if !found(difference) {
+            return Ok(false);
         }
     }
 }
@@ -409,40 +428,48 @@ pub fn elsewhere(hash: Hash) -> Pointer {
     Pointer { hash, at: ELSEWHERE }
 }
 
-/// Lists the nodes of another copy's tree that are neither held here (`local`, from
-/// `node_pointers`) nor `fetched` from the other copy yet. The walk goes from `root` down one level
-/// at a time.
+/// Lists up to `limit` nodes of another copy's tree, in key order, that are neither held here
+/// (`local`, from `node_pointers`) nor `fetched` from the other copy yet. It lists the nodes at the
+/// bottom only once it knows all those above them. So the nodes at the bottom are listed from the
+/// first key on, with none left out between them. Also returns whether it knows all those above.
+///
+/// It drops the nodes from `fetched` that are no longer in the other tree, or are now held here.
 ///
 /// A tree holds each key once, so no two of its nodes are the same. Summaries that name one node
 /// twice are refused. They do not form a tree, and walking them might never end.
-pub fn missing(root: Hash, local: &HashMap<Hash, Pointer>, fetched: &HashMap<Hash, Arc<Node>>) -> Result<Vec<Hash>> {
-    let mut missing = Vec::new();
+pub fn missing(
+    root: Hash,
+    local: &HashMap<Hash, Pointer>,
+    fetched: &mut HashMap<Hash, Arc<Node>>,
+    limit: usize,
+) -> Result<(Vec<Hash>, bool)> {
+    let (mut above, mut bottom) = (Vec::new(), Vec::new());
     let mut seen = HashSet::new();
-    let mut level = vec![root];
-    while !level.is_empty() {
-        let mut below = Vec::new();
-        for hash in level {
-            if !seen.insert(hash) {
-                return Err(Error::Invalid(format!(
-                    "the other copy's tree holds node {} twice",
-                    crate::hash::hex(&hash)
-                )));
-            }
-            if local.contains_key(&hash) {
-                continue; // held here, and so is everything under it
-            }
-            let Some(node) = fetched.get(&hash) else {
-                missing.push(hash);
-                continue;
-            };
-            below.extend(node.children.iter().flatten().map(|child| match child {
-                Ref::Stored(child) => child.hash,
-                Ref::New(_) => unreachable!("a summary names its children by hash"),
-            }));
+    let mut stack = vec![(root, false)];
+    while let Some((hash, at_bottom)) = stack.pop() {
+        if !seen.insert(hash) {
+            return Err(Error::Invalid(format!(
+                "the other copy's tree holds node {} twice",
+                crate::hash::hex(&hash)
+            )));
         }
-        level = below;
+        if local.contains_key(&hash) {
+            continue; // held here, and so is everything under it
+        }
+        let Some(node) = fetched.get(&hash) else {
+            if at_bottom { &mut bottom } else { &mut above }.push(hash);
+            continue;
+        };
+        stack.extend(node.children.iter().rev().flatten().map(|child| match child {
+            Ref::Stored(child) => (child.hash, node.level == 1),
+            Ref::New(_) => unreachable!("a summary names its children by hash"),
+        }));
     }
-    Ok(missing)
+    fetched.retain(|hash, _| seen.contains(hash) && !local.contains_key(hash));
+    let all_above_known = above.is_empty();
+    let mut missing = if all_above_known { bottom } else { above };
+    missing.truncate(limit);
+    Ok((missing, all_above_known))
 }
 
 // ---- writes: each returns the new tree's root and saves only the nodes it changed ----

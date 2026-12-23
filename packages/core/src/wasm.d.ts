@@ -160,8 +160,9 @@ export type SyncRequest = {
    */
   v: number;
   /**
-   * The asking copy's root. Only the first request holds it. If the answering copy's root differs,
-   * its answer starts with the summary of its root.
+   * The root that the asking copy knows. It is its own in the first request, and then the answering
+   * copy's as of the last answer. If the answering copy's root is another, its answer ends with the
+   * summary of its root, if that fits.
    */
   root?: string;
   /**
@@ -180,11 +181,6 @@ export type SyncRequest = {
   have?: [key: string, outline: string][];
   /** Records that the asking copy sends. The answering copy merges them in first. */
   changes?: Change[];
-  /**
-   * Asks for every record after this key, in key order, as many as fit. "" asks from the first
-   * record.
-   */
-  after?: string;
 };
 
 /**
@@ -195,8 +191,9 @@ export type SyncReply = {
   /** The answering copy's root when it answers. It is `null` when the copy holds no records. */
   root: string | null;
   /**
-   * Summaries of the nodes that the request asked for, as many as fit. A summary holds a node's
-   * keys and the hashes of its values and children.
+   * Summaries of the nodes that the request asked for, as many as fit. Then the summary of the
+   * root, if the asking copy does not know it. A summary holds a node's keys and the hashes of its
+   * values and children.
    */
   nodes?: string[];
   /**
@@ -210,23 +207,26 @@ export type SyncReply = {
    */
   want?: [key: string, fields: string[]][];
   /**
-   * The key of the last record sent. The next request asks for the records after it. It is set when
-   * not every record after `after` fit.
-   */
-  after?: string;
-  /**
    * Says that the answering copy no longer holds something that the request asked for, because the
    * copy was written to in the meantime.
    */
   gone?: boolean;
 };
 
+export type SyncCallOptions = {
+  /**
+   * Called with the records that each reply changed here, so the app can read them again. They are
+   * already saved, even if the sync then fails. A large sync calls it many times, and may list a
+   * record more than once.
+   */
+  onChange?: (changed: Changed[]) => void;
+};
+
 /**
- * What `sync` did. `changed` lists the records the replies changed here, so the app can read them
- * again. `same` says whether the two copies ended with the same records. They do unless one copy
- * was written to during the sync.
+ * What `sync` resolves to. `same` says whether the two copies ended with the same records. They do
+ * unless one copy was written to during the sync.
  */
-export type Synced = { changed: Changed[]; same: boolean };
+export type Synced = { same: boolean };
 
 /**
  * A record that a merge changed in this database, so the app should read it again. Its collection
@@ -515,13 +515,19 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   /**
    * Syncs with another copy, such as a server's. `exchange` takes each request to that copy and
    * resolves to that copy's `answerSync` reply. Other calls may read and write the database while
-   * it waits. A sync that fails partway needs no repair: sync again. An error that `exchange`
-   * throws reaches you as it is.
+   * it waits. `options.onChange` hears which records the sync changes here. A sync that fails
+   * partway needs no repair: sync again. An error that `exchange` or `onChange` throws ends the
+   * sync and reaches you as it is.
    *
    * @example
-   * const { changed } = await db.sync(async (request) => server.answerSync(request));
+   * await db.sync(async (request) => server.answerSync(request), {
+   *   onChange: (changed) => refresh(changed),
+   * });
    */
-  sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
+  sync(
+    exchange: (request: SyncRequest) => Promise<SyncReply>,
+    options?: SyncCallOptions,
+  ): Promise<Synced>;
   /**
    * Flushes and releases the file, so that it can be opened again. Afterwards, the object cannot be
    * used.

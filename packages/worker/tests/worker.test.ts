@@ -261,6 +261,50 @@ test("it syncs with the server after each action, and reports its status", async
   expect(statuses).toContain("synced");
 });
 
+test("onChange is called during a long sync, a few times a second, and for one that fails", async () => {
+  const server = await openInMemory<Schema>({ device: "server" });
+  await server.transaction((tx) => {
+    for (let n = 0; n < 9000; n++) add(tx, `t${n}`, "x".repeat(200));
+  });
+  let left = Infinity;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    if (left === 0) throw new Error("offline");
+    left--;
+    return Response.json(await server.answerSync(JSON.parse(init.body as string)));
+  }) as typeof fetch;
+
+  // The connection drops partway. The page still hears of the records that arrived.
+  const { starling } = setup();
+  left = 6;
+  const cut = starling.open("tasks", { file: "cut", sync: { url: "/api/sync" } });
+  let heard = 0;
+  cut.onChange(() => heard++);
+  await rejection(cut.sync());
+  await nextTask();
+  const arrived = await cut.query.count();
+  expect(arrived).toBeGreaterThan(0);
+  expect(arrived).toBeLessThan(9000);
+  expect(heard).toBe(1);
+
+  // While an answer takes its time, the page hears of what arrived before it.
+  left = Infinity;
+  const answer = globalThis.fetch;
+  let resume = () => {};
+  const held = new Promise<void>((resolve) => (resume = resolve));
+  let requests = 0;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (++requests === 7) await held;
+    return answer(url, init);
+  }) as typeof fetch;
+  const slow = starling.open("tasks", { file: "slow", sync: { url: "/api/sync" } });
+  await new Promise<void>((resolve) => slow.onChange(resolve));
+  expect(requests).toBe(7);
+  expect(slow.status).toBe("syncing");
+  resume();
+  await slow.sync();
+  expect(await slow.query.count()).toBe(9000);
+});
+
 test("a server that's down makes it offline; one that answers 410 makes it gone, for good", async () => {
   const { starling } = setup();
   globalThis.fetch = (async () => {

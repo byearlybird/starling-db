@@ -31,6 +31,9 @@ function noting<T extends object>(tx: T, wrote: () => void): T {
 
 const RECONNECT_MS = 3000;
 
+/** How long a sync gathers changes before it tells the page, which then reads its queries again. */
+const TELL_EVERY_MS = 500;
+
 /**
  * Answers the client on the other end of `port`.
  * `open` gets no answer. So a database that fails to open fails its first call instead.
@@ -185,9 +188,7 @@ class Opened {
     try {
       do {
         this.again = false;
-        const { url, headers } = this.options.sync!;
-        const { changed } = await (await this.db).sync(httpExchange(url, headers, this.send));
-        if (changed.length) this.changed(true);
+        await this.syncOnce();
       } while (this.again && !this.closed);
       this.status("synced");
     } catch (error) {
@@ -195,6 +196,29 @@ class Opened {
       // Offline, or the server is down. What was written waits here and goes with the next sync.
       else this.status("offline");
       throw error;
+    }
+  }
+
+  /**
+   * Syncs once, and tells the page of what arrives while the rest is still on its way. What arrived
+   * is saved even if the sync then fails, so the page hears of that too.
+   */
+  private async syncOnce() {
+    const { url, headers } = this.options.sync!;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tell = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      this.changed(true);
+    };
+    try {
+      await (
+        await this.db
+      ).sync(httpExchange(url, headers, this.send), {
+        onChange: () => (timer ??= setTimeout(tell, TELL_EVERY_MS)),
+      });
+    } finally {
+      if (timer !== undefined) tell();
     }
   }
 

@@ -100,7 +100,7 @@ fn sync_over(device: &mut Db, stream: &mut TcpStream, (_, round_trip_ms, up, dow
     };
     let mut waited = Duration::ZERO;
     let start = Instant::now();
-    let synced = device.sync(|request| {
+    let exchange = |request: &SyncRequest| {
         let text = request.to_json().to_string();
         let wait = Duration::from_millis(round_trip_ms) / 2 + carry(text.len(), up);
         std::thread::sleep(wait);
@@ -114,8 +114,8 @@ fn sync_over(device: &mut Db, stream: &mut TcpStream, (_, round_trip_ms, up, dow
         cost.sent_bytes += text.len();
         cost.received_bytes += answer.len();
         SyncReply::from_json(&serde_json::from_str(&answer).map_err(io)?)
-    })?;
-    assert!(synced.same);
+    };
+    assert!(device.sync(exchange, drop)?);
     cost.ms = start.elapsed().as_secs_f64() * 1000.0;
     cost.waited_ms = waited.as_secs_f64() * 1000.0;
     Ok(cost)

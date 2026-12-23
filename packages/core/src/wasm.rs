@@ -1,7 +1,7 @@
 // `api` as JavaScript classes. `api` does the work, in JSON. This file only carries each value
 // between JavaScript and JSON, and gives JavaScript the names and shapes it expects: `undefined`
 // for nothing, a `Map` for counts, and an `Error` with a `code` for a failure.
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
@@ -9,7 +9,7 @@ use crate::api::{self, Database, Operations, Transaction};
 use crate::db::Db;
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::query::Scalar;
-use crate::sync::Syncer;
+use crate::sync::{SyncStep, Syncer};
 use crate::{Error, Result};
 
 type Thrown<T> = std::result::Result<T, JsValue>;
@@ -227,7 +227,7 @@ pub struct WasmDb {
     db: Database,
 }
 
-/// One sync on the asking copy, from `startSync` to the `syncStep` that returns what it did. It holds
+/// One sync on the asking copy, from `startSync` to the `syncStep` that ends it. It holds
 /// what this copy has learned of the other copy's tree, and nothing of its own file.
 #[wasm_bindgen(js_name = Syncer, skip_typescript)]
 pub struct WasmSyncer {
@@ -406,8 +406,7 @@ impl WasmDb {
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
     /// answers with what the request asks for. The answer is
-    /// `{ root, nodes, changes, want, after, gone }`.
-    /// Each part except the root is left out when empty.
+    /// `{ root, nodes, changes, want, gone }`. Each part except the root is left out when empty.
     #[wasm_bindgen(js_name = answerSync)]
     pub fn answer_sync(&self, request: JsValue) -> Thrown<JsValue> {
         let reply = from_js(&request, "a sync request").and_then(|request| self.db.answer_sync(&request));
@@ -415,11 +414,12 @@ impl WasmDb {
     }
 
     /// Syncs with the copy that `exchange` reaches. `exchange` takes each request to that copy and
-    /// resolves to its `answerSync` reply. Resolves to `{ changed, same }`, as `api::Database::sync`
-    /// returns. An error that `exchange` throws reaches the caller as it is.
-    pub fn sync(&self, exchange: js_sys::Function) -> js_sys::Promise {
+    /// resolves to its `answerSync` reply. `options` is `{ onChange }`, or `undefined`. `onChange` is
+    /// called with the records that each answer changed here. Resolves to `{ same }`. An error that
+    /// either function throws reaches the caller as it is.
+    pub fn sync(&self, exchange: js_sys::Function, options: JsValue) -> js_sys::Promise {
         let db = self.db.clone();
-        wasm_bindgen_futures::future_to_promise(async move { sync_with(&db, &exchange).await })
+        wasm_bindgen_futures::future_to_promise(async move { sync_with(&db, &exchange, &options).await })
     }
 
     /// Starts a sync with another copy. Send `syncer.request()` there, and give its answer to
@@ -429,11 +429,17 @@ impl WasmDb {
         thrown(self.db.start_sync()).map(|syncer| WasmSyncer { syncer })
     }
 
-    /// Merges in `reply`, the answer to `syncer.request()`. Returns `undefined` while there is more
-    /// to do: send `syncer.request()` again. Once the sync is over, returns `{ changed, same }`.
+    /// Merges in `reply`, the answer to `syncer.request()`. Returns `{ changed, same }`: the
+    /// records this answer changed here and, once the sync is over, whether the two copies ended
+    /// with the same records. While there is no `same`, send `syncer.request()` again.
     #[wasm_bindgen(js_name = syncStep)]
     pub fn sync_step(&self, syncer: &mut WasmSyncer, reply: JsValue) -> Thrown<JsValue> {
-        sync_step(&self.db, &mut syncer.syncer, &reply)
+        let step = sync_step(&self.db, &mut syncer.syncer, &reply)?;
+        let mut json = json!({ "changed": api::changed_json(&step.changed) });
+        if let Some(same) = step.same {
+            json["same"] = same.into();
+        }
+        Ok(to_js(&json))
     }
 
     /// Flushes and releases the file, so it can be opened again. The object cannot be used
@@ -445,22 +451,42 @@ impl WasmDb {
 
 /// `api::Database::sync`, with an `exchange` that resolves later. The database is not held while
 /// `exchange` runs, so other calls can read and write it meanwhile.
-async fn sync_with(db: &Database, exchange: &js_sys::Function) -> Thrown<JsValue> {
+async fn sync_with(db: &Database, exchange: &js_sys::Function, options: &JsValue) -> Thrown<JsValue> {
+    let on_change = on_change_of(options)?;
     let mut syncer = thrown(db.start_sync())?;
     loop {
         let answer = exchange.call1(&JsValue::UNDEFINED, &to_js(&syncer.request().to_json()))?;
         let reply = JsFuture::from(js_sys::Promise::resolve(&answer)).await?;
-        let synced = sync_step(db, &mut syncer, &reply)?;
-        if !synced.is_undefined() {
-            return Ok(synced);
+        let step = sync_step(db, &mut syncer, &reply)?;
+        if let Some(on_change) = &on_change
+            && !step.changed.is_empty()
+        {
+            on_change.call1(&JsValue::UNDEFINED, &to_js(&api::changed_json(&step.changed)))?;
+        }
+        if let Some(same) = step.same {
+            return Ok(to_js(&json!({ "same": same })));
         }
     }
 }
 
-/// `api::Database::sync_step`, with `undefined` for "send the request again".
-fn sync_step(db: &Database, syncer: &mut Syncer, reply: &JsValue) -> Thrown<JsValue> {
-    let synced = thrown(from_js(reply, "a sync reply").and_then(|reply| db.sync_step(syncer, &reply)))?;
-    Ok(if synced.is_null() { JsValue::UNDEFINED } else { to_js(&synced) })
+/// `api::Database::sync_step`, with an answer from JavaScript.
+fn sync_step(db: &Database, syncer: &mut Syncer, reply: &JsValue) -> Thrown<SyncStep> {
+    thrown(from_js(reply, "a sync reply").and_then(|reply| db.sync_step(syncer, &reply)))
+}
+
+/// The `onChange` of a sync's options, if they have one.
+fn on_change_of(options: &JsValue) -> Thrown<Option<js_sys::Function>> {
+    if options.is_null_or_undefined() {
+        return Ok(None);
+    }
+    let on_change = js_sys::Reflect::get(options, &"onChange".into())?;
+    if on_change.is_undefined() {
+        return Ok(None);
+    }
+    match on_change.dyn_into() {
+        Ok(on_change) => Ok(Some(on_change)),
+        Err(_) => thrown(Err(Error::Invalid("sync's `onChange` must be a function".into()))),
+    }
 }
 
 #[wasm_bindgen(js_class = Tx)]

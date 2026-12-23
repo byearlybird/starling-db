@@ -208,15 +208,15 @@ async fn merges_report_the_records_they_changed() -> Test {
     // The same, through a sync. Its requests and answers are plain JSON to send between devices.
     phone.update("todos", "t1", js(r#"{"done":true}"#))?;
     let mut syncer = laptop.start_sync()?;
-    let mut synced = JsValue::UNDEFINED;
+    let mut step = String::new();
     for _ in 0..4 {
         let reply = js(&json(&phone.answer_sync(js(&json(&syncer.request())))?));
-        synced = laptop.sync_step(&mut syncer, reply)?;
-        if !synced.is_undefined() {
+        step = json(&laptop.sync_step(&mut syncer, reply)?);
+        if step.contains("same") {
             break;
         }
     }
-    assert_eq!(json(&synced), r#"{"changed":[{"collection":"todos","id":"t1"}],"same":true}"#);
+    assert_eq!(step, r#"{"changed":[{"collection":"todos","id":"t1"}],"same":true}"#);
     assert_eq!(laptop.root(), phone.root());
     laptop.close()?;
     phone.close()?;

@@ -24,8 +24,9 @@ await Promise.all(copies.map((copy, index) => runAgent(names[index], copy)));
 
 // #region merge
 for (const copy of copies) {
-  const { changed } = await main.sync((request) => copy.answerSync(request));
-  console.log(`${changed.length} records changed`);
+  await main.sync((request) => copy.answerSync(request), {
+    onChange: (changed) => console.log(`${changed.length} records changed`),
+  });
 }
 // #endregion
 

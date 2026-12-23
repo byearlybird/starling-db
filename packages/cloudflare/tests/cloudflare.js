@@ -64,10 +64,10 @@ try {
   await laptop.insert("todos", "a", { title: "Buy milk", done: false });
   await phone.insert("todos", "b", { title: "Call home", done: false });
   await laptop.sync(exchange);
-  assert.deepEqual(await phone.sync(exchange), {
-    changed: [{ collection: "todos", id: "a" }],
-    same: true,
-  });
+  const arrived = [];
+  const onChange = (changed) => arrived.push(...changed);
+  assert.deepEqual(await phone.sync(exchange, { onChange }), { same: true });
+  assert.deepEqual(arrived, [{ collection: "todos", id: "a" }]);
   await laptop.sync(exchange);
 
   // While apart, each device writes a different field of the record. Both changes are kept.

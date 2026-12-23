@@ -6,6 +6,28 @@ write instead.
 
 ## Unreleased
 
+### Changed
+
+- **Every sync now works the same way.** A sync with a copy that has no records no longer has a path
+  of its own, and `after` is gone from `SyncRequest` and `SyncReply`. Update every copy at the same
+  time, because an earlier version cannot do a first sync with this one. A large sync
+  between copies that both have records needs much less memory. A first sync, where one copy is
+  empty, takes more requests, and a first download also more data.
+- **`db.sync` tells you what changed as it arrives.** It no longer returns `changed`. Pass `onChange`,
+  which is called with the records each answer changed. They are saved by then, so you hear of them
+  even if the sync later fails. A large download also needs less memory.
+
+  ```ts
+  // Before
+  const { changed } = await db.sync(exchange);
+  refresh(changed);
+  // Now
+  await db.sync(exchange, { onChange: (changed) => refresh(changed) });
+  ```
+
+- **The worker's `db.onChange` is called during a sync, not only after it.** So a page can show the
+  records of a long first download as they arrive, and those of a sync that failed partway.
+
 ### Removed
 
 - **End-to-end encryption.** The `secret` option of core's `open` and `openInMemory` and of a worker's

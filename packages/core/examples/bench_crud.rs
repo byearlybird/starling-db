@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use serde_json::json;
-use starlingdb::{Db, Query, Result};
+use starlingdb::{Db, Query, Result, SyncRequest};
 
 const SMALL_COMMITS: u64 = 1000;
 const GETS: u64 = 10_000;
@@ -97,7 +97,7 @@ fn main() -> Result<()> {
     let mut by_file = open(dir, "crud-by-file", "phone")?;
     let mut by_sync = open(dir, "crud-by-sync", "tablet")?;
     by_file.merge_from(&mut db)?;
-    by_sync.sync(|request| db.answer_sync(request))?;
+    by_sync.sync(|request| db.answer_sync(request), drop)?;
     let mut tx = db.begin();
     for version in 0..SMALL_COMMITS {
         tx.update("todos", &id_of(random_index()), json!({ "title": format!("changed {version}") }))?;
@@ -107,16 +107,16 @@ fn main() -> Result<()> {
     // How many requests the sync takes, and how many bytes of JSON go each way.
     let (mut requests, mut sent_bytes, mut received_bytes) = (0, 0, 0);
     let sync_ms = time(&mut || {
-        let synced = by_sync.sync(|request| {
+        let exchange = |request: &SyncRequest| {
             let reply = db.answer_sync(request)?;
             requests += 1;
             sent_bytes += request.to_json().to_string().len();
             received_bytes += reply.to_json().to_string().len();
             Ok(reply)
-        });
-        synced.map(drop)
+        };
+        by_sync.sync(exchange, drop).map(drop)
     })?;
-    let in_sync_ms = time(&mut || by_sync.sync(|request| db.answer_sync(request)).map(drop))?;
+    let in_sync_ms = time(&mut || by_sync.sync(|request| db.answer_sync(request), drop).map(drop))?;
     assert_eq!(by_file.root(), db.root());
     assert_eq!(by_sync.root(), db.root());
 

@@ -16,17 +16,21 @@ const scratch = await openInMemory<{ todos: Todo }>({ device: "laptop" });
 
 // #region sync
 // On the copy that asks. The function sends each request and resolves to its answer.
-// `changed` lists the records the sync changed on this copy. Show those again.
-// `same` is false if either copy was written to during the sync. Sync again to send the rest.
-const { changed, same } = await db.sync(async (request) => {
+async function exchange(request: SyncRequest): Promise<SyncReply> {
   const response = await fetch("https://example.com/sync", {
     method: "POST",
     body: JSON.stringify(request),
   });
   if (!response.ok) throw new Error(`sync failed: ${response.status}`);
   return response.json();
+}
+// `onChange` hears which records each answer changed on this copy. Show those again.
+// `same` is false if either copy was written to during the sync. Sync again to send the rest.
+const { same } = await db.sync(exchange, {
+  onChange(changed) {
+    for (const { collection, id } of changed) refresh(collection, id);
+  },
 });
-for (const { collection, id } of changed) refresh(collection, id);
 // #endregion
 
 // #region answer

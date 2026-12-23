@@ -2,10 +2,11 @@
 import { Db, diskFile } from "@starlingdb/core/node";
 import { handleSync, httpExchange } from "@starlingdb/core/http";
 import { open } from "@starlingdb/core";
-import type { DbError } from "@starlingdb/core";
+import type { Changed, DbError } from "@starlingdb/core";
 
 declare function userIdOf(request: Request): Promise<string | undefined>;
 declare const token: string;
+declare function refresh(changed: Changed[]): void;
 declare function signInAgain(): Promise<void>;
 declare function showAsGone(): void;
 declare const Bun: { serve(options: { port: number; fetch: typeof handle }): unknown };
@@ -71,7 +72,7 @@ process.on("SIGTERM", () => {
 // #region device
 const db = await open("app.starling", { device: "laptop" });
 const exchange = httpExchange("https://example.com/sync", { Authorization: `Bearer ${token}` });
-const { changed } = await db.sync(exchange);
+await db.sync(exchange, { onChange: (changed) => refresh(changed) });
 // #endregion
 
 // #region errors
@@ -86,4 +87,4 @@ try {
 }
 // #endregion
 
-export { handle, changed };
+export { handle };

@@ -14,6 +14,7 @@ import type {
   ScalarField,
   Stamp,
   State,
+  SyncCallOptions,
   Synced,
   Tx,
   Untyped,
@@ -50,6 +51,7 @@ export type {
   Stamp,
   State,
   SyncFile,
+  SyncCallOptions,
   Synced,
   Tx,
   Untyped,
@@ -201,16 +203,20 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   /**
    * Syncs with another copy, such as a server's.
    * `exchange` takes each request to that copy and resolves to that copy's `answerSync` reply.
-   * Returns `changed` and `same`. `changed` lists the records the replies changed here, so you can
-   * read them again. `same` says whether the two copies ended with the same records. They do unless
+   * `options.onChange` is called with the records that each reply changed here, so you can read
+   * them again. They are already saved, even if the sync then fails.
+   * Returns `same`, which says whether the two copies ended with the same records. They do unless
    * one copy was written to during the sync.
-   * A sync that fails partway needs no repair. Sync again. An error that `exchange` throws reaches
-   * you as it is.
+   * A sync that fails partway needs no repair. Sync again. An error that `exchange` or `onChange`
+   * throws ends the sync and reaches you as it is.
    *
    * @example
-   * const { changed } = await db.sync(httpExchange("/api/sync"));
+   * await db.sync(httpExchange("/api/sync"), { onChange: (changed) => refresh(changed) });
    */
-  sync(exchange: (request: SyncRequest) => Promise<SyncReply>): Promise<Synced>;
+  sync(
+    exchange: (request: SyncRequest) => Promise<SyncReply>,
+    options?: SyncCallOptions,
+  ): Promise<Synced>;
   /**
    * Answers a request from a copy that syncs with this one. It merges in the records the request
    * brings, then answers with what it asks for, within 512 KB. It keeps nothing about who asked.
@@ -446,7 +452,7 @@ function through<Schema extends Collections<Schema>>(
 ): SharedDb<Schema> {
   const call = <R>(run: (db: Engine<Schema>) => R) => held((db) => run(engine(db))).catch(coded);
   return {
-    sync: (exchange) => syncStepwise(call, exchange),
+    sync: (exchange, options) => syncStepwise(call, exchange, options),
     answerSync: (request) => call((db) => db.answerSync(request)),
     insert: (collection, id, values) => call((db) => db.insert(collection, id, values)),
     update: (collection, id, values) => call((db) => db.update(collection, id, values)),

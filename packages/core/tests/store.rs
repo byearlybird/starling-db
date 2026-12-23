@@ -161,16 +161,36 @@ fn a_tree_elsewhere_is_compared_through_the_summaries_of_the_nodes_it_does_not_s
         })
         .collect();
     assert!((1..8).contains(&fetched.len()), "{} nodes", fetched.len());
-    let differences = ours.diff_remote(&pointers, theirs.root(), &fetched).unwrap();
-    let keys: Vec<&str> = differences.iter().map(|difference| &*difference.key).collect();
+    let mut keys = Vec::new();
+    ours.diff_remote(&pointers, theirs.root(), &fetched, &mut |difference| {
+        keys.push(difference.key.to_string());
+        true
+    })
+    .unwrap();
     assert_eq!(keys, ["k1234"]);
 
-    // A node of theirs that is neither sent nor held here is an error, not a wrong answer.
-    assert!(ours.diff_remote(&pointers, theirs.root(), &Default::default()).is_err());
+    // It stops where the caller says. A tree with no root lacks every key of ours.
+    let mut keys = Vec::new();
+    ours.diff_remote(&pointers, None, &Default::default(), &mut |difference| {
+        keys.push(difference.key.to_string());
+        keys.len() < 2
+    })
+    .unwrap();
+    assert_eq!(keys, ["k0000", "k0001"]);
+
+    // A node of theirs that is neither sent nor held here is where it stops, not a wrong answer.
+    let ended = ours
+        .diff_remote(&pointers, theirs.root(), &Default::default(), &mut |_| {
+            panic!("nothing is known to differ")
+        })
+        .unwrap();
+    assert!(!ended);
 
     let mut empty = SlotStore::open(temp_path("summaries-empty")).unwrap();
     assert!(empty.node_pointers().unwrap().is_empty());
-    assert_eq!(empty.diff_remote(&Default::default(), None, &Default::default()).unwrap().len(), 0);
+    empty
+        .diff_remote(&Default::default(), None, &Default::default(), &mut |_| panic!("nothing differs"))
+        .unwrap();
 }
 
 #[test]

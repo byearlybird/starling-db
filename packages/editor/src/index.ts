@@ -143,10 +143,15 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     try {
       // Sync with the copy in memory, which is dropped afterwards. What this database sends it is
       // lost.
-      const { changed } = await source.db.sync((request) => copy.answerSync(request));
-      if (changed.length > 0 && source.kind === "file") source = { ...source, unsaved: true };
+      let count = 0;
+      await source.db.sync((request) => copy.answerSync(request), {
+        onChange: (changed) => {
+          count += changed.length;
+          if (source.kind === "file") source = { ...source, unsaved: true };
+        },
+      });
       await show(view);
-      showNotice(mergeReport(file.name, changed.length));
+      showNotice(mergeReport(file.name, count));
     } catch (failure) {
       showError(`${file.name} could not be merged: ${messageOf(failure)}`);
     } finally {

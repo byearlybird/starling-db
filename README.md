@@ -153,11 +153,12 @@ remembers the other between syncs, and the answering copy keeps nothing between 
 Each request goes through `exchange`, which resolves to the other copy's `db.answerSync(request)`.
 A request says which version of the protocol it speaks, as `v`. A copy refuses a later version than
 it knows, with the error code `"version"`.
-Requests and answers are plain JSON. `db.sync` resolves to `{ changed, same }`:
+Requests and answers are plain JSON.
 
-- `changed`: the records the sync changed on the device
-- `same`: whether the two copies ended with the same records. They do, unless one was written to
-  during the sync.
+- `db.sync(exchange, { onChange })` calls `onChange` with the records each answer changed on the
+  device. They are already saved, even if the sync then fails.
+- `db.sync` resolves to `{ same }`: whether the two copies ended with the same records. They do,
+  unless one was written to during the sync.
 
 ### How a sync works
 
@@ -178,8 +179,10 @@ only the changed records travel. To measure it, run
 Every request and answer stays within 512 KB of JSON. What does not fit goes in the next request. A
 record larger than that limit travels alone.
 
-A device with no records skips the comparison and takes every record, a page at a time. A server
-with no records gets every record the same way.
+Every sync works the same way, even if one copy has no records. The device compares, trades the
+records that differ, and repeats until both roots are the same. Each comparison stops at about 512 KB
+of summaries or keys, and the next one finds the rest. So a sync that moves many records, such as a
+first one, holds little of them in memory at a time.
 
 Some cases need no repair: a lost answer, a copy the server has never seen, or a copy restored from
 a backup. Just sync again.
