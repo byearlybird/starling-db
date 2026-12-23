@@ -1,3 +1,5 @@
+import { base64url } from "../server/person";
+
 const linked = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, "", location.pathname); // Keep keys and invites out of the address bar.
 
@@ -23,11 +25,4 @@ export function keyLink(key: string): string {
 export function linkedInvite(): { project: string; code: string } | undefined {
   const [project, code] = linked.get("invite")?.split(".") ?? [];
   return project && code ? { project, code } : undefined;
-}
-
-function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
 }

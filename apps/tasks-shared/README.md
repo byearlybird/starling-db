@@ -79,8 +79,3 @@ it. That is because a deleted record's ID can't be used again, and the person mi
   needs the server, and so does the member list.
 - **The owner** can't leave. A real app would let the owner pass ownership on, or delete the
   project.
-
-## Next
-
-[`tasks-shared-encrypted`](../tasks-shared-encrypted) shares projects in a way the server can't
-read.

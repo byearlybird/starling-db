@@ -26,10 +26,6 @@ import HomeDemo from "../../components/HomeDemo.astro";
     Give each agent its own copy. Check its work, then merge it back or drop it. No agent waits, and
     you never need to undo anything. [Parallel agents](/agents/)
   </Card>
-  <Card title="Works with end-to-end encryption">
-    Open with a `secret`, and your sync server holds only encrypted values. Sync works the same
-    either way. [End-to-end encryption](/guides/encryption/)
-  </Card>
 </CardGrid>
 
 ## And it's quick, too
@@ -97,8 +93,8 @@ The WebAssembly module is 605 KB, or 217 KB gzipped.
 
 No. Any two copies can sync. Each request and answer is plain JSON, and you can send it any way
 you like. To sync a user's devices, most apps run a server that holds one more copy. You can run
-that server on [Cloudflare or your own Node or Bun server](/guides/server/). It never needs to
-read your data.
+that server on [Cloudflare or your own Node or Bun server](/guides/server/). It has no
+merge logic of its own.
 
 </details>
 

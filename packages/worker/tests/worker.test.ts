@@ -1,12 +1,5 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import {
-  generateSecret,
-  importSecret,
-  openInMemory,
-  type SealedDb,
-  type SharedDb,
-  type Tx,
-} from "@starlingdb/core";
+import { openInMemory, type SharedDb, type Tx } from "@starlingdb/core";
 import type { SyncFetch } from "@starlingdb/core/http";
 import { createClient } from "../src/client";
 import { defineDatabase } from "../src/database";
@@ -55,7 +48,7 @@ const databases = { tasks: Tasks };
 
 /** A page and a worker. Each file is created in memory the first time it's opened. */
 function setup(fetch?: SyncFetch) {
-  const files = new Map<string, Promise<SharedDb | SealedDb>>();
+  const files = new Map<string, Promise<SharedDb>>();
   /** What each file held when it was closed, as a file on disk would keep it. */
   const closed = new Map<string, Uint8Array>();
   const channel = new MessageChannel();
@@ -195,40 +188,21 @@ test("the client in memory needs no worker", async () => {
   expect(await db.query.count()).toBe(1);
 });
 
-test("a closed database's calls reject; destroy removes its files", async () => {
+test("destroy deletes a database's file, open or not, and its calls then reject", async () => {
   const { starling, files, closed } = setup();
-  const db = starling.open("tasks", { file: "gone" });
+  const exists = () => files.has("old") || closed.has("old");
+  const db = starling.open("tasks", { file: "old" });
   await db.mutate.add("a", "One");
+  expect(exists()).toBe(true);
   await db.destroy();
-  expect(files.has("gone") || closed.has("gone")).toBe(false);
-  expect(await rejection(db.query.all())).toBe("that database was closed");
-});
-
-test("destroy deletes a database's files, sealed or not, whether it was open or not", async () => {
-  const { starling, files, closed } = setup();
-  const left = () => [...files.keys(), ...closed.keys()].filter((file) => file.startsWith("old"));
-  const db = starling.open("tasks", {
-    file: "old",
-    secret: await importSecret(generateSecret()),
-  });
-  await db.mutate.add("a", "One");
-  expect(left().length).toBeGreaterThan(0);
-  await db.destroy();
-  expect(left()).toEqual([]);
+  expect(exists()).toBe(false);
   expect(await rejection(db.query.all())).toBe("that database was closed");
 
-  const again = starling.open("tasks", {
-    file: "old",
-    secret: await importSecret(generateSecret()),
-  });
+  const again = starling.open("tasks", { file: "old" });
   await again.mutate.add("a", "One");
   await again.close();
-  // Opened again only to destroy it, with another secret than it was sealed with: it can't be
-  // read, and is deleted all the same.
-  await starling
-    .open("tasks", { file: "old", secret: await importSecret(new Uint8Array(32)) })
-    .destroy();
-  expect(left()).toEqual([]);
+  await starling.open("tasks", { file: "old" }).destroy(); // Opened again only to destroy it.
+  expect(exists()).toBe(false);
   await starling.open("tasks", { file: "never-there" }).destroy(); // Nothing to delete is not an error.
 });
 
@@ -242,40 +216,6 @@ test("a database opened only to be destroyed never syncs", async () => {
   await starling.open("tasks", { file: "left", sync: { url: "/api/sync" } }).destroy();
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(requests).toBe(0);
-});
-
-test("a database opened with a key from importSecret syncs sealed, so the server cannot read it", async () => {
-  const server = await openInMemory({ device: "server" });
-  globalThis.fetch = (async (_url: string, init: RequestInit) =>
-    Response.json(await server.answerSync(JSON.parse(init.body as string)))) as typeof fetch;
-  const { starling } = setup();
-  const bytes = generateSecret();
-  const db = starling.open("tasks", {
-    file: "secret",
-    secret: await importSecret(bytes),
-    sync: { url: "/api/sync" },
-  });
-  await db.mutate.add("a", "Hidden");
-  await db.sync();
-  expect(await server.collections()).toEqual(["key", "sealed"]); // "key" holds the key check
-  expect(JSON.stringify(await server.query("sealed"))).not.toContain("Hidden");
-  expect(await db.query.all()).toEqual([{ id: "a", title: "Hidden", done: false }]);
-
-  // A device that opens the same secret's bytes in core reads it.
-  const phone = await openInMemory({ device: "phone", secret: await importSecret(bytes) });
-  await phone.sync(async (request) => server.answerSync(request));
-  expect(await phone.get("tasks", "a")).toEqual({ title: "Hidden", done: false });
-});
-
-test("a secret must be a key from importSecret: bytes and a key of another kind are refused", async () => {
-  const { starling } = setup();
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  expect(() => starling.open("tasks", { file: "bytes", secret: bytes as never })).toThrow(
-    "pass the bytes to importSecret",
-  );
-  const aes = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
-  const db = starling.open("tasks", { file: "aes", secret: aes });
-  expect(await rejection(db.query.count())).toContain("see importSecret");
 });
 
 test("an error keeps its code, and a refused sync its status, across the worker", async () => {
@@ -466,10 +406,8 @@ async function typesOnly() {
     worker: () => null as never,
     device: "laptop",
     // @ts-expect-error: an opener takes one argument at most
-    open: { tasks: (file: string, secret: CryptoKey) => ({ file, secret }) },
+    open: { tasks: (file: string, url: string) => ({ file, sync: { url } }) },
   });
-  // @ts-expect-error: the worker takes a key from importSecret, not a secret's bytes
-  starling.open("tasks", { file: "bytes", secret: generateSecret() });
   // @ts-expect-error: `add` takes strings
   await db.mutate.add("a", 1);
   return [toggled, all];

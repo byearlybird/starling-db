@@ -32,8 +32,8 @@ export type Controls = {
    */
   close(): Promise<void>;
   /**
-   * Closes the database for everyone in this tab who opened it, and deletes its files from this
-   * browser, sealed or not. To delete a database that isn't open, open it and destroy it.
+   * Closes the database for everyone in this tab who opened it, and deletes its file from this
+   * browser. To delete a database that isn't open, open it and destroy it.
    */
   destroy(): Promise<void>;
 };
@@ -236,12 +236,6 @@ export function createClient<
       const pollMs = openOptions.sync?.pollMs;
       if (pollMs !== undefined && !(pollMs > 0)) {
         throw dbError("invalid", `sync.pollMs must be more than 0, not ${pollMs}`);
-      }
-      if (ArrayBuffer.isView(openOptions.secret)) {
-        throw dbError(
-          "invalid",
-          "a secret is a key, not bytes: pass the bytes to importSecret from @starlingdb/core",
-        );
       }
       const sharedAs = `${database}\n${openOptions.file}`;
       const open = shared.get(sharedAs);

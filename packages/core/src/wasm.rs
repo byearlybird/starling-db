@@ -222,12 +222,6 @@ pub fn record_diff(before: Option<String>, after: Option<String>) -> Thrown<JsVa
     Ok(to_js(&thrown(api::record_diff(before.as_deref(), after.as_deref()))?))
 }
 
-/// The text encoding of a live record with these fields, each as `recordFields` gives them.
-#[wasm_bindgen(js_name = recordText, skip_typescript)]
-pub fn record_text(fields: JsValue) -> Thrown<String> {
-    thrown(from_js(&fields, "a record's fields").and_then(|fields| api::record_text(&fields)))
-}
-
 #[wasm_bindgen(js_name = Db, skip_typescript)]
 pub struct WasmDb {
     db: Database,
@@ -404,23 +398,10 @@ impl WasmDb {
         thrown(self.db.verify())
     }
 
-    /// One record as `merge` takes it, `{ collection, id, record }`, or `undefined` if this
-    /// database has never held it.
-    pub fn change(&self, collection: &str, id: &str) -> Thrown<JsValue> {
-        thrown(self.db.change(collection, id)).map(optional_to_js)
-    }
-
-    /// Every record as `merge` takes it, in key order. It reads the whole file.
+    /// Every record as `{ collection, id, record }`, in key order, with the record in its text
+    /// encoding. It reads the whole file.
     pub fn changes(&self) -> Thrown<JsValue> {
         Ok(to_js(&thrown(self.db.changes())?))
-    }
-
-    /// Merges changes from another database in one commit. Changes may come in any order, any
-    /// number of times. A change is `{ collection, id, record }`, with the record in its text
-    /// encoding. Returns the records it changed here as `{ collection, id }`.
-    pub fn merge(&self, changes: JsValue) -> Thrown<JsValue> {
-        let changed = from_js(&changes, "changes").and_then(|changes| self.db.merge(&changes));
-        Ok(to_js(&thrown(changed)?))
     }
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then

@@ -58,5 +58,4 @@ Open the app on your laptop, tap **Add a device**, and scan the code with your p
 
 ## Next
 
-[`tasks-encrypted`](../tasks-encrypted) is the same app, with the tasks encrypted so the server
-can't read them.
+[`tasks-shared`](../tasks-shared) shares projects between people.

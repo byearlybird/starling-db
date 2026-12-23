@@ -72,16 +72,16 @@ try {
 ```
 
 The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, `"damaged"`,
-`"busy"`, `"unusable"`, `"io"`, `"closed"`, `"secret"`, `"network"`, `"http"` and `"gone"`.
+`"busy"`, `"unusable"`, `"io"`, `"closed"`, `"network"`, `"http"` and `"gone"`.
 
 ## What is in the package
 
-| Import                     | What it holds                                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------------------- |
-| `@starlingdb/core`         | `open` and `openInMemory`, with a `secret` option for end-to-end encryption, and `memoryFile` |
-| `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                                           |
-| `@starlingdb/core/http`    | `handleSync` and `httpExchange`: a sync over HTTP, for any runtime with `Request`             |
-| `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                              |
+| Import                     | What it holds                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `@starlingdb/core`         | `open`, `openInMemory` and `memoryFile`                                           |
+| `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                               |
+| `@starlingdb/core/http`    | `handleSync` and `httpExchange`: a sync over HTTP, for any runtime with `Request` |
+| `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                  |
 
 Two more exports are internal: `@starlingdb/core/wasm` and `@starlingdb/core/starlingdb_bg.wasm`.
 The entries above set them up for you. `@starlingdb/cloudflare` uses them to run in a Worker. Import
@@ -93,7 +93,6 @@ them yourself only for a runtime that no entry covers, and expect them to change
 - [Read and write records](https://starlingdb.dev/typescript/records/)
 - [How merging works](https://starlingdb.dev/merging/)
 - [Syncing through a server](https://starlingdb.dev/guides/server/)
-- [End-to-end encryption](https://starlingdb.dev/guides/encryption/)
 - [The source, and what is not here yet](https://github.com/byearlybird/starlingdb#readme)
 
 For Cloudflare Durable Objects, see `@starlingdb/cloudflare`. For a shell, see `@starlingdb/cli`.

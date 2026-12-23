@@ -109,25 +109,24 @@ client.open("project", id);
 An opener takes at most one argument. To pass several values, put them in an object. The options
 are:
 
-| Option         |                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file`         | The file's name in this origin's OPFS, as you'd pass it to core's `open`, such as `tasks.starling`.                                                                              |
-| `secret`       | A key from `importSecret` in `@starlingdb/core`, not bytes. Seals (encrypts) every record before it syncs, as core's `secret` option does. Keeps a second file, `<file>.sealed`. |
-| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                                                                  |
-| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops.                                      |
-| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                                                             |
-| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                                                       |
+| Option         |                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`         | The file's name in this origin's OPFS, as you'd pass it to core's `open`, such as `tasks.starling`.                                         |
+| `sync.url`     | Each request of a sync is POSTed here. The server answers with `handleSync` or `db.answerSync`.                                             |
+| `sync.live`    | A WebSocket on which the server says "changed". The library syncs when the socket opens and on every message, and reconnects when it drops. |
+| `sync.headers` | Sent with every sync request, for example `Authorization`. An object, because it crosses to the worker as a message.                        |
+| `sync.pollMs`  | Also syncs this many milliseconds after each sync ends. Use it when the server can't have a `live` socket.                                  |
 
 On Cloudflare, `SyncedObject` from `@starlingdb/cloudflare` is the server's half of `sync`. It
 answers at `url`, and it is the socket at `live`.
 
 - **`client.open`** returns the database at once. Its calls wait until it's open. If the file is
   already open, you get the same handle. It closes once every `open` of it has closed.
-- **An opener is synchronous.** Some file names or keys take work to find, such as one derived from
-  a secret. Work those out before you create the client, for example with a top-level `await`.
-- **`db.destroy()`** closes a database and deletes its files from this browser, sealed or not. To
-  delete one that isn't open, open it and destroy it at once: `client.open("project", id).destroy()`.
-  Opened and destroyed in one go, it never syncs.
+- **An opener is synchronous.** If a file name takes work to find, work it out before you create the
+  client, for example with a top-level `await`.
+- **`db.destroy()`** closes a database and deletes its file from this browser. To delete one
+  that isn't open, open it and destroy it at once: `client.open("project", id).destroy()`. Opened
+  and destroyed in one go, it never syncs.
 - **`client.file`** gives the name of the file that holds a database.
 
 `device` (an option of `createClient`) names this browser's copy in the records it writes. It is
@@ -191,8 +190,8 @@ was closed. A sync that the server refused keeps its HTTP
 - A read-then-write that spans two databases. Read from one, and pass the result to a mutator of the
   other.
 
-The four apps in [`apps/`](../../apps) use this package. They range from one database to many,
-sealed and shared.
+The two apps in [`apps/`](../../apps) use this package. One has a single database, and the other
+has many, shared between people.
 
 ## Testing an app
 

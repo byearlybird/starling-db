@@ -19,21 +19,15 @@ import type {
   Untyped,
   Where,
 } from "./starlingdb.js";
-import { engine } from "./engine";
-import type { Engine, SharedEngine } from "./engine";
 import { dbError } from "./error";
 import { load } from "./load";
 import { memoryFile } from "./memory-file";
-import { checkSecret, sealed } from "./sealed";
-import type { SealedDb } from "./sealed";
-import { syncStepwise } from "./sync";
-import type { SyncReply, SyncRequest } from "./sync";
+import { engine, syncStepwise } from "./sync";
+import type { Engine, SyncReply, SyncRequest } from "./sync";
 
 export { memoryFile } from "./memory-file";
-// These three read a record's text. They work once a database has been opened.
-export { recordDiff, recordFields, recordText } from "./starlingdb.js";
-export { generateSecret, importSecret } from "./sealed";
-export type { SealedDb } from "./sealed";
+// These read a record's text. They work once a database has been opened.
+export { recordDiff, recordFields } from "./starlingdb.js";
 export type { SyncReply, SyncRequest } from "./sync";
 export type {
   Change,
@@ -270,8 +264,8 @@ type Hold<Schema extends Collections<Schema>> =
   | { kind: "held"; db: Db<Schema>; release: () => void }
   | { kind: "closed" };
 
-/** What `open` and `openInMemory` both take. */
-export type DeviceOptions = {
+/** What `open` takes. */
+export type OpenOptions = {
   /**
    * The name of this copy of the data, which stamps its writes. It must be unique to this copy, and
    * the same on every open: make it once, such as with `crypto.randomUUID()`, and store it. Every
@@ -279,20 +273,10 @@ export type DeviceOptions = {
    * whitespace.
    */
   device: string;
-  /**
-   * Seals what this database syncs, so that the server cannot read it. It is the key that
-   * `importSecret` makes from the secret's 32 bytes, which come from `generateSecret` and are the
-   * same on all of the user's devices. With it, `sync` sends sealed records, and `answerSync` is
-   * left out. See the README's "Syncing end-to-end encrypted".
-   */
-  secret?: CryptoKey;
 };
 
-/** What `open` takes. */
-export type OpenOptions = DeviceOptions;
-
 /** What `openInMemory` takes. */
-export type OpenInMemoryOptions = DeviceOptions & {
+export type OpenInMemoryOptions = OpenOptions & {
   /** The bytes of a database's file, or of `toBytes`, to start from. When left out, it starts empty. */
   bytes?: Uint8Array;
 };
@@ -301,8 +285,6 @@ export type OpenInMemoryOptions = DeviceOptions & {
  * Opens the database in the OPFS file `name`, shared with every other tab that opens it.
  * Must be called in a dedicated worker.
  *
- * With a `secret`, the records that sync are kept sealed in a second file, `<name>.sealed`.
- *
  * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is not a
  * device name.
  * @example
@@ -310,43 +292,10 @@ export type OpenInMemoryOptions = DeviceOptions & {
  * const db = await open<{ todos: Todo }>("app.starling", { device });
  * await db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
  */
-export function open<Schema extends Collections<Schema> = Untyped>(
-  name: string,
-  options: OpenOptions & { secret?: undefined },
-): Promise<SharedDb<Schema>>;
-export function open<Schema extends Collections<Schema> = Untyped>(
-  name: string,
-  options: OpenOptions & { secret: CryptoKey },
-): Promise<SealedDb<Schema>>;
-export function open<Schema extends Collections<Schema> = Untyped>(
-  name: string,
-  options: OpenOptions,
-): Promise<SharedDb<Schema> | SealedDb<Schema>>;
 export async function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
-  options: OpenOptions,
-): Promise<SharedDb<Schema> | SealedDb<Schema>> {
-  const { device, secret } = checked(options);
-  const app = await openFile<Schema>(name, device);
-  if (!secret) return app;
-  try {
-    return await sealed(app, await openFile(`${name}.sealed`, device), secret);
-  } catch (error) {
-    await app.close();
-    throw error;
-  }
-}
-
-/** Refuses a bad secret before any file is opened, so that it leaves no file behind. */
-function checked<O extends DeviceOptions>(options: O): O {
-  if (options.secret !== undefined) checkSecret(options.secret);
-  return options;
-}
-
-async function openFile<Schema extends Collections<Schema> = Untyped>(
-  name: string,
-  device: string,
-): Promise<SharedEngine<Schema>> {
+  { device }: OpenOptions,
+): Promise<SharedDb<Schema>> {
   await load();
   const canOpen =
     typeof navigator !== "undefined" &&
@@ -459,33 +408,10 @@ async function openFile<Schema extends Collections<Schema> = Untyped>(
  * @example
  * const db = await openInMemory({ device: "test" });
  */
-export function openInMemory<Schema extends Collections<Schema> = Untyped>(
-  options: OpenInMemoryOptions & { secret?: undefined },
-): Promise<SharedDb<Schema>>;
-export function openInMemory<Schema extends Collections<Schema> = Untyped>(
-  options: OpenInMemoryOptions & { secret: CryptoKey },
-): Promise<SealedDb<Schema>>;
-export function openInMemory<Schema extends Collections<Schema> = Untyped>(
-  options: OpenInMemoryOptions,
-): Promise<SharedDb<Schema> | SealedDb<Schema>>;
-export async function openInMemory<Schema extends Collections<Schema> = Untyped>(
-  options: OpenInMemoryOptions,
-): Promise<SharedDb<Schema> | SealedDb<Schema>> {
-  const { device, bytes, secret } = checked(options);
-  const app = await openMemory<Schema>(device, bytes);
-  if (!secret) return app;
-  try {
-    return await sealed(app, await openMemory(device), secret);
-  } catch (error) {
-    await app.close();
-    throw error;
-  }
-}
-
-async function openMemory<Schema extends Collections<Schema> = Untyped>(
-  device: string,
-  bytes?: Uint8Array,
-): Promise<SharedEngine<Schema>> {
+export async function openInMemory<Schema extends Collections<Schema> = Untyped>({
+  device,
+  bytes,
+}: OpenInMemoryOptions): Promise<SharedDb<Schema>> {
   await load();
   let db: Db<Schema> | undefined = new Db<Schema>(memoryFile(bytes), device);
   async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
@@ -517,7 +443,7 @@ function coded(error: unknown): never {
 function through<Schema extends Collections<Schema>>(
   held: <R>(run: (db: Db<Schema>) => R) => Promise<R>,
   close: () => Promise<void>,
-): SharedEngine<Schema> {
+): SharedDb<Schema> {
   const call = <R>(run: (db: Engine<Schema>) => R) => held((db) => run(engine(db))).catch(coded);
   return {
     sync: (exchange) => syncStepwise(call, exchange),
@@ -538,9 +464,6 @@ function through<Schema extends Collections<Schema>>(
     transaction: (run) => call((db) => db.transaction(run)),
     toBytes: () => call((db) => db.toBytes()),
     sizeBytes: () => call((db) => db.sizeBytes()),
-    merge: (changes) => call((db) => db.merge(changes)),
-    change: (collection, id) => call((db) => db.change(collection, id)),
-    changes: () => call((db) => db.changes()),
     verify: () => call((db) => db.verify()),
     close,
   };

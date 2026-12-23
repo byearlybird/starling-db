@@ -13,9 +13,7 @@ export default defineConfig({
       ...library,
       name: "core",
       cwd: path("packages/ts"),
-      // `sealed.ts` is built on its own for this package's tests, which open the two databases of a
-      // sealed pair apart. It is not in the package's exports, so apps cannot import it.
-      entry: ["src/index.ts", "src/node.ts", "src/http.ts", "src/testing.ts", "src/sealed.ts"],
+      entry: ["src/index.ts", "src/node.ts", "src/http.ts", "src/testing.ts"],
       platform: "neutral",
       // wasm-bindgen writes starlingdb.js and its .wasm into dist before this runs. They stay as they
       // are: one copy that every entry and the `./wasm` export share. So the module is set up once.

@@ -216,7 +216,7 @@ The server's copy writes under the device name "server", so no device may use th
 another name, call `super(ctx, env, "tasks-server")` in your constructor.
 
 `SyncedObject` speaks the protocol that the `sync` option of
-[@starlingdb/worker](packages/worker) expects of a server. The four apps in [`apps/`](apps) use it.
+[@starlingdb/worker](packages/worker) expects of a server. The two apps in [`apps/`](apps) use it.
 
 ### On your own server
 
@@ -265,49 +265,6 @@ Where the tests and examples are:
 - `packages/cloudflare/tests/cloudflare.js` runs one in a Durable Object, on the Workers runtime
   that Miniflare runs locally.
 
-## Syncing end-to-end encrypted
-
-The `secret` option of `open` lets a device sync through a server that holds its records sealed
-(encrypted). Whoever runs the server cannot read them. The server uses the same `answerSync` and
-needs no key, because a merge compares only each field's stamp.
-
-The device keeps two databases:
-
-- The app's database holds the records in plain text, for queries.
-- The mirror holds the records with each field's value sealed with AES-GCM. This is the copy that
-  syncs. Its file has the database's name with `.sealed` added.
-
-So sealed records still merge field by field. Collection names, IDs and field names are hidden
-behind a keyed hash.
-
-```js
-import { generateSecret, importSecret, open } from "@starlingdb/core";
-
-const bytes = generateSecret(); // 32 bytes, shared by the user's devices, never sent to the server
-const db = await open("app.starling", { device, secret: await importSecret(bytes) });
-await db.insert("todos", "t1", { title: "Buy milk", done: false });
-await db.sync(exchange);
-```
-
-The server can still see:
-
-- how many records there are, and which are deleted
-- how many fields each record has, and their sizes
-- each field's stamp (a write count, and the name of the device that set it)
-- when these change
-
-So give devices random IDs as names. Opening the pair compares every record in the two databases,
-which reads both files whole. Your app must share the secret between devices itself.
-
-Each mirror also holds a key check, `key/check`: a keyed hash of a fixed text, the same on every
-device with the same secret. Before a sync sends anything, it reads the server's key check with its
-root. A device with another secret fails with the code `"secret"` and sends nothing, so one
-mistyped secret cannot leave the user's other devices unable to read the server's copy.
-
-`secret` is the key that `importSecret(bytes)` makes, never the bytes. The key never gives its bytes
-back, so keep the key, not the bytes. `@starlingdb/worker` takes the same key.
-`packages/ts/src/sealed.ts` has the details, and `packages/ts/tests/sealed.test.ts` has the tests.
-
 ## Where things live
 
 Each layer uses only the layers above it. Paths are within `packages/core`.
@@ -330,16 +287,14 @@ described at the top of `records.rs`.
 
 ## Example apps
 
-There are four web apps, each one step beyond the last. Each is a React page with its database in a
-worker, and a Cloudflare Worker as its server. Each folder's README says how to run the app on your
-laptop and phone.
+There are two web apps, the second one step beyond the first. Each is a React page with its database
+in a worker, and a Cloudflare Worker as its server. Each folder's README says how to run the app on
+your laptop and phone.
 
-| App                           | Shows                                                                              |
-| ----------------------------- | ---------------------------------------------------------------------------------- |
-| `apps/tasks`                  | One person's tasks, synced between their devices                                   |
-| `apps/tasks-encrypted`        | The same, end-to-end encrypted with a `secret`: the server can't read them         |
-| `apps/tasks-shared`           | Projects shared between people, with the server deciding who's in each             |
-| `apps/tasks-shared-encrypted` | Shared projects, end-to-end encrypted: each project has a secret its members share |
+| App                 | Shows                                                                  |
+| ------------------- | ---------------------------------------------------------------------- |
+| `apps/tasks`        | One person's tasks, synced between their devices                       |
+| `apps/tasks-shared` | Projects shared between people, with the server deciding who's in each |
 
 The apps are built from these packages:
 
@@ -362,5 +317,5 @@ The apps are built from these packages:
   to it.
 - Schemas, reactive reads and indexes.
 - Data larger than memory, end to end. The file is paged, but every query reads its whole
-  collection, and opening a sealed database reads both of its files whole. So neither scales past what a
-  device can read in one go. Until a benchmark shows otherwise, the site makes no claim about it.
+  collection. So a collection does not scale past what a device can read in one go. Until a benchmark
+  shows otherwise, the site makes no claim about it.

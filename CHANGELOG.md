@@ -4,6 +4,18 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
+## Unreleased
+
+### Removed
+
+- **End-to-end encryption.** The `secret` option of core's `open` and `openInMemory` and of a worker's
+  opener is gone, with `generateSecret`, `importSecret`, `SealedDb` and the error code `"secret"`.
+  There is no replacement for now. A `<name>.sealed` file left by an earlier version is no longer
+  read or deleted.
+- **`recordText`.** It built a record's text, which only the encryption used. `recordFields` and
+  `recordDiff` still read one.
+- **The type `DeviceOptions`.** Use `OpenOptions`, which is the same.
+
 ## 0.2.0 — 2026-12-07
 
 ### Changed

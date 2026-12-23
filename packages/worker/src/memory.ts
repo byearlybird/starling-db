@@ -7,7 +7,7 @@ import type { Port } from "./protocol";
 /**
  * `createClient` without a worker, on databases in memory.
  * A file keeps what it held when it's closed and opened again, as on disk. Nothing lasts past the
- * page. A sealed database's mirror is made again from the database each time it's opened.
+ * page.
  */
 export function createClientInMemory<
   Databases extends Record<string, DatabaseDefinition>,

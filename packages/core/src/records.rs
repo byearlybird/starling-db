@@ -37,13 +37,6 @@ pub struct Stamp {
     pub device: String,
 }
 
-impl Stamp {
-    /// Reads a stamp from `<counter>.<device>`, as `Display` writes it.
-    pub fn parse(text: &str) -> Option<Stamp> {
-        parse_stamp(text).map(stamp_from)
-    }
-}
-
 impl std::fmt::Display for Stamp {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{}.{}", self.counter, self.device)

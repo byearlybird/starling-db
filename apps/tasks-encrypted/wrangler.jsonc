@@ -1,9 +1,0 @@
-{
-  "name": "starling-tasks-encrypted",
-  "main": "server/index.ts",
-  "compatibility_date": "2026-11-01",
-  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
-  "durable_objects": { "bindings": [{ "name": "RELAYS", "class_name": "Relay" }] },
-  // SQLite-backed, because only these objects have the synchronous storage that `durableFile` uses.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
-}

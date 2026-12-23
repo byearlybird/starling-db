@@ -9,7 +9,7 @@ import type { Port } from "./protocol";
  */
 export function serve(databases: Record<string, DatabaseDefinition>) {
   host(self as unknown as Port, databases, {
-    open: (file, options) => open(file, options),
+    open,
     async remove(file) {
       const directory = await navigator.storage.getDirectory();
       await directory.removeEntry(file).catch(() => {}); // Ignore failure: another tab may still have it open.

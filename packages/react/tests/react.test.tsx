@@ -117,7 +117,7 @@ test("components that open one file share it, and it's opened once, StrictMode o
   expect(opens).toEqual(["shared", "shared"]);
 });
 
-test("the client opens the database a component has open, and destroys its files", async () => {
+test("the client opens the database a component has open, and destroys its file", async () => {
   const { client, NoteList } = setup();
   const { container } = await render(<NoteList file="kept" />);
   await settle();
@@ -128,7 +128,7 @@ test("the client opens the database a component has open, and destroys its files
   await db.close();
 
   await client.open("notes", "kept").destroy();
-  expect(await client.open("notes", "kept").query.texts()).toEqual([]); // Its files were deleted.
+  expect(await client.open("notes", "kept").query.texts()).toEqual([]); // Its file was deleted.
 });
 
 test("a query that fails gives its error, and no data", async () => {

@@ -25,11 +25,6 @@ export type SyncOptions = {
 export type OpenOptions = {
   /** The database's file in this origin's OPFS, as `open` from `@starlingdb/core` takes it, such as `tasks.starling`. */
   file: string;
-  /**
-   * A key from `importSecret` in `@starlingdb/core`. If given, the database is sealed, as the
-   * `secret` option of core's `open` does. A second file, `<file>.sealed`, holds the sealed mirror.
-   */
-  secret?: CryptoKey;
   sync?: SyncOptions;
 };
 

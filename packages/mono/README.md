@@ -1,7 +1,7 @@
 # @starlingdb/mono
 
 This package is the [Starling Mono](https://claude.ai/artifact/M8gtr2VrmDunUzpNEZ4Gsg) design
-system as CSS and React components. The four tasks apps in `apps/` use it. It's a workspace package
+system as CSS and React components. The two tasks apps in `apps/` use it. It's a workspace package
 used from source, so there is no build step.
 
 ```tsx

@@ -23,7 +23,7 @@ use serde_json::{Value as Json, json};
 use crate::db::{Change, Changed, Conflict, Db, RecordDiff, State, Tx};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
-use crate::records::{self, Field, Record, Stamp};
+use crate::records::{self, Record};
 use crate::slots::Suspended;
 use crate::sync::{SyncReply, SyncRequest, Synced, Syncer};
 use crate::{Error, Result};
@@ -424,26 +424,10 @@ impl Database {
         self.with(|db| db.verify())
     }
 
-    /// One record as `merge` takes it, `{ collection, id, record }`, or `None` if this database
-    /// has never held it.
-    pub fn change(&self, collection: &str, id: &str) -> Result<Option<Json>> {
-        self.with(|db| Ok(db.change(collection, id)?.map(|change| change.to_json())))
-    }
-
-    /// Every record as `merge` takes it, in key order. It reads the whole file.
+    /// Every record as `{ collection, id, record }`, in key order, with the record in its text
+    /// encoding. It reads the whole file.
     pub fn changes(&self) -> Result<Json> {
         self.with(|db| Ok(db.changes()?.iter().map(Change::to_json).collect()))
-    }
-
-    /// Merges changes from another database in one commit. Changes may come in any order, any
-    /// number of times. A change is `{ collection, id, record }`, with the record in its text
-    /// encoding. Returns the records it changed here as `[{ collection, id }]`.
-    pub fn merge(&self, changes: &Json) -> Result<Json> {
-        let Json::Array(changes) = changes else {
-            return invalid("changes must be an array");
-        };
-        let changes = changes.iter().map(Change::from_json).collect::<Result<Vec<_>>>()?;
-        self.with(|db| Ok(changed_json(&db.merge(&changes)?)))
     }
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
@@ -594,31 +578,6 @@ pub fn record_fields(record: &str) -> Result<Option<Json>> {
 /// `"absent"`. `fields` maps each field whose value differs to `{ before, after }`.
 pub fn record_diff(before: Option<&str>, after: Option<&str>) -> Result<Json> {
     Ok(records::compare(before, after)?.to_json())
-}
-
-/// The text encoding of a live record with these fields, each as `record_fields` gives them.
-pub fn record_text(fields: &Json) -> Result<String> {
-    let Json::Array(fields) = fields else {
-        return invalid("a record's fields must be an array");
-    };
-    let mut record = BTreeMap::new();
-    for field in fields {
-        let (Some(name), Some(stamp), Some(json)) = (field["name"].as_str(), field["stamp"].as_str(), field["json"].as_str()) else {
-            return invalid("a record's field needs a string `name`, `stamp` and `json`");
-        };
-        let Some(stamp) = Stamp::parse(stamp) else {
-            return invalid("a field's stamp must be <counter>.<device>");
-        };
-        let Ok(value) = serde_json::from_str(json) else {
-            return invalid("a field's json must be JSON text");
-        };
-        record.insert(name.to_owned(), Field { stamp, value });
-    }
-    let text = records::encode(&Record::Live(record));
-    // Refuses a field name or device that no store would write. The fault is in what the caller
-    // gave, not in any file.
-    records::check(&text).map_err(|error| Error::Invalid(error.to_string()))?;
-    Ok(text)
 }
 
 /// Fails to compile if a `Database` could not be shared between threads.

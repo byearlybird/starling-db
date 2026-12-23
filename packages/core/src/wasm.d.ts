@@ -148,9 +148,6 @@ export type RecordChange = {
  */
 export function recordDiff(before?: string, after?: string): RecordChange;
 
-/** Returns the text encoding of a live record with these fields. */
-export function recordText(fields: RecordField[]): string;
-
 /**
  * What a copy sends to the copy that it syncs with. `Db.sync` gives each request to its `exchange`.
  * `Db.answerSync` answers it. Every part is optional. Each request and answer takes at most 512 KB.
@@ -299,7 +296,6 @@ export type SyncFile = {
  * - "unusable": a write failed earlier, so open the database again
  * - "io": the file could not be read or written
  * - "closed": the database was closed, so open it again
- * - "secret": the records are sealed with another `secret` than the one this database was opened with
  * - "network": a sync request did not reach the server, or its answer did not come back
  * - "http": the server answered a sync request with a status that is not a success
  * - "gone": the server answered 410: it no longer has the database
@@ -315,7 +311,6 @@ export type ErrorCode =
   | "unusable"
   | "io"
   | "closed"
-  | "secret"
   | "network"
   | "http"
   | "gone";

@@ -218,10 +218,6 @@ async fn merges_report_the_records_they_changed() -> Test {
     }
     assert_eq!(json(&synced), r#"{"changed":[{"collection":"todos","id":"t1"}],"same":true}"#);
     assert_eq!(laptop.root(), phone.root());
-
-    // Changes also merge in as they are. Each change is a record in its text encoding.
-    let changes = js(r#"[{"collection":"todos","id":"t2","record":"1.tablet\ntitle \"Ship\""}]"#);
-    assert_eq!(json(&laptop.merge(changes)?), r#"[{"collection":"todos","id":"t2"}]"#);
     laptop.close()?;
     phone.close()?;
     Ok(())

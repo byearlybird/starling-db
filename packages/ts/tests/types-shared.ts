@@ -1,6 +1,6 @@
 // Checks the types of the main entry. Nothing here runs. `tsc` passes it when it finds no error.
 // Each `@ts-expect-error` line marks code the compiler must refuse.
-import { generateSecret, importSecret, open, openInMemory } from "../src/index";
+import { open, openInMemory } from "../src/index";
 import type {
   Conflict,
   Json,
@@ -9,7 +9,6 @@ import type {
   RecordDiff,
   Scalar,
   ScalarField,
-  SealedDb,
   SharedDb,
   Untyped,
 } from "../src/index";
@@ -36,12 +35,6 @@ void shared.get("lists", "l1");
 // ---- opening ----
 
 const plain: Promise<SharedDb<Schema>> = open<Schema>("app.starling", { device: "laptop" });
-const sealed: Promise<SealedDb<Schema>> = open<Schema>("app.starling", {
-  device: "laptop",
-  secret: await importSecret(generateSecret()),
-});
-// @ts-expect-error a secret is a key from importSecret, not bytes
-void open<Schema>("app.starling", { device: "laptop", secret: generateSecret() });
 void openInMemory<Schema>({ device: "test", bytes: new Uint8Array(0) });
 // @ts-expect-error the device name is required
 void open<Schema>("app.starling", {});
@@ -49,11 +42,9 @@ void open<Schema>("app.starling", {});
 void open<Schema>("app.starling", "laptop");
 // @ts-expect-error the same, in memory
 void openInMemory<Schema>("laptop");
-void sealed.then((db) => {
-  // @ts-expect-error a sealed database leaves out answerSync, which would skip the sealing
-  void db.answerSync({ v: 1 });
-  return db.sync(httpExchange("/sync", async () => ({ Authorization: "Bearer token" })));
-});
+void plain.then((db) =>
+  db.sync(httpExchange("/sync", async () => ({ Authorization: "Bearer token" }))),
+);
 
 // ---- a schema's records hold JSON ----
 

@@ -28,7 +28,6 @@ export default defineConfig({
             "guides/web/multiple-databases",
             "agents",
             "guides/server",
-            "guides/encryption",
           ],
         },
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },

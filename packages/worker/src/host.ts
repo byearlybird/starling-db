@@ -1,16 +1,14 @@
-import type { SealedDb, SharedDb } from "@starlingdb/core";
+import type { SharedDb } from "@starlingdb/core";
 import { GONE_CLOSE_CODE, httpExchange } from "@starlingdb/core/http";
 import type { SyncFetch } from "@starlingdb/core/http";
 import type { DatabaseDefinition } from "./database";
 import { dbError } from "./error";
 import type { OpenOptions, Port, SyncStatus, ToPage, ToWorker } from "./protocol";
 
-type Db = SharedDb | SealedDb;
-
 /** Where databases are stored: OPFS in a browser, memory in tests. */
 export type Storage = {
-  /** Opens the database in `file`. With a `secret`, it is sealed, and keeps its mirror in `<file>.sealed`. */
-  open(file: string, options: { device: string; secret?: CryptoKey }): Promise<Db>;
+  /** Opens the database in `file`. */
+  open(file: string, options: { device: string }): Promise<SharedDb>;
   remove(file: string): Promise<void>;
 };
 
@@ -87,13 +85,8 @@ export function host(port: Port, databases: Record<string, DatabaseDefinition>, 
   };
 }
 
-/** Every file a database named `file` may have: the database and its sealed mirror. */
-function filesOf(file: string): string[] {
-  return [file, `${file}.sealed`];
-}
-
 class Opened {
-  private readonly db: Promise<Db>;
+  private readonly db: Promise<SharedDb>;
   /** The channel to other tabs that have the same file open. Each side hears of the other's writes through it. */
   private readonly tabs: BroadcastChannel;
   private closed = false;
@@ -111,11 +104,11 @@ class Opened {
     private readonly post: (message: ToPage) => void,
     private readonly send: SyncFetch | undefined,
   ) {
-    const { file, secret, device } = options;
+    const { file, device } = options;
     this.db = (async () => {
       if (!kind)
         throw dbError("invalid", `no database is named "${options.database}": add it to serve()`);
-      return storage.open(file, { device, secret });
+      return storage.open(file, { device });
     })();
     this.db.catch(() => {}); // Not lost: the first call on it reports why it didn't open.
     this.tabs = new BroadcastChannel(`@starlingdb/worker:${file}`);
@@ -249,6 +242,6 @@ class Opened {
     this.socket?.close();
     this.tabs.close();
     await (await this.db.catch(() => undefined))?.close();
-    if (destroy) for (const file of filesOf(this.options.file)) await this.storage.remove(file);
+    if (destroy) await this.storage.remove(this.options.file);
   }
 }

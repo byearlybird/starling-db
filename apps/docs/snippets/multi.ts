@@ -42,7 +42,7 @@ const tasks = await project.query.all();
 // #endregion
 
 // #region delete
-await client.open("project", projectId).destroy(); // deletes this project's files from this browser
+await client.open("project", projectId).destroy(); // deletes this project's file from this browser
 // #endregion
 
 declare function userIdOf(request: Request): Promise<string | undefined>;

@@ -4,7 +4,7 @@
 
 use serde_json::{Value as Json, json};
 use starlingdb::Error;
-use starlingdb::api::{Database, Operations, record_diff, record_fields, record_text};
+use starlingdb::api::{Database, Operations, record_diff, record_fields};
 
 fn open(device: &str) -> Database {
     Database::in_memory(device).unwrap()
@@ -79,7 +79,7 @@ fn every_error_has_a_code() {
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
     assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
-    assert_eq!(code(db.merge(&json!([{ "collection": "todos" }]))), "invalid");
+    assert_eq!(code(db.answer_sync(&json!({ "v": 1, "changes": [{ "collection": "todos" }] }))), "invalid");
     assert_eq!(code(Database::from_bytes(b"not a database".to_vec(), "a")), "damaged");
 
     let path = std::env::temp_dir().join(format!("starlingdb-api-{}.starling", std::process::id()));
@@ -212,31 +212,17 @@ fn copies_merge_diff_and_sync() {
         Some(json!({ "title": "More" }))
     );
 
-    // One record, by hand.
-    let change = ours.change("todos", "t1").unwrap().unwrap();
-    let fresh = open("c");
-    assert_eq!(
-        fresh.merge(&json!([change])).unwrap(),
-        json!([{ "collection": "todos", "id": "t1" }])
-    );
-    assert_eq!(fresh.changes().unwrap(), json!([change]));
-    assert_eq!(ours.change("todos", "none").unwrap(), None);
     ours.verify().unwrap();
 }
 
 #[test]
-fn a_record_text_takes_apart_and_goes_back_together() {
+fn a_record_text_takes_apart_into_fields() {
     let db = open("a");
     db.insert("todos", "t1", &json!({ "title": "Buy milk", "tags": ["home"] })).unwrap();
-    let record = db.change("todos", "t1").unwrap().unwrap()["record"].as_str().unwrap().to_owned();
+    let record = db.changes().unwrap()[0]["record"].as_str().unwrap().to_owned();
     let fields = record_fields(&record).unwrap().unwrap();
     assert_eq!(fields[1], json!({ "name": "title", "stamp": "1.a", "json": "\"Buy milk\"" }));
-    assert_eq!(record_text(&fields).unwrap(), record);
     assert_eq!(record_fields("deleted").unwrap(), None);
-    assert_eq!(
-        code(record_text(&json!([{ "name": "a b", "stamp": "1.a", "json": "1" }]))),
-        "invalid"
-    );
 }
 
 #[test]

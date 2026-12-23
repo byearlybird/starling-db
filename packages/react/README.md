@@ -234,7 +234,7 @@ const client = createClientInMemory(databases, {
 const { useDatabase, useQuery } = createHooks(client);
 ```
 
-The four apps in [`apps/`](../../apps) use the hooks.
+The two apps in [`apps/`](../../apps) use the hooks.
 
 ## Tests
 
