@@ -11,7 +11,7 @@ import type {
   SyncRequest,
   Untyped,
 } from "../src/index";
-import { httpExchange } from "../src/http";
+import { handleSync, httpExchange } from "../src/http";
 import type { Db } from "../../core/src/wasm";
 
 type Todo = { title: string; done: boolean };
@@ -46,6 +46,7 @@ const exchange = (request: SyncRequest) => shared.use((db) => db.answerSync(requ
 const same: Promise<boolean> = sync(server, exchange, {
   onChange: (changed) => void changed.map(({ collection, id }) => `${collection}/${id}`),
 }).then((synced) => synced.same);
+void handleSync(new Request("https://example.test/sync"), server);
 // @ts-expect-error the exchange resolves to a reply
 void sync(shared, async () => ({}));
 // @ts-expect-error the `Db` that `use` lends is gone before the first answer
@@ -85,4 +86,4 @@ void open<{ notes: Note }>("test", { device: "test" });
 // ---- the types an app needs to name what it passes and gets ----
 
 export type Named = [Json, Order<Todo>, Scalar, ScalarField<Todo>, Untyped];
-export { found, deleted, done, counts, plain };
+export { found, deleted, done, counts, same, plain };

@@ -307,13 +307,6 @@ test("every error StarlingDB throws has a code", async () => {
   await expect(sync(unreachable, httpExchange("http://127.0.0.1:1/sync"))).rejects.toMatchObject({
     code: "network",
   });
-  // An error the app's own exchange throws reaches it as it is.
-  const mine = new Error("mine");
-  await expect(
-    sync(unreachable, async () => {
-      throw mine;
-    }),
-  ).rejects.toBe(mine);
 });
 
 test("a value that JSON cannot hold is refused, where it would read back as another", () => {

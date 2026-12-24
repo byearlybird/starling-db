@@ -11,6 +11,9 @@ use starlingdb::pages::{Each, LATER_PART, Pages, WHOLE};
 
 mod disk;
 use disk::{Disk, Handle, Rng};
+#[allow(dead_code)]
+mod support;
+use support::rust::file_of;
 
 const END: &[u8] = &[255];
 const PAGE_BYTES: usize = 4096;
@@ -236,7 +239,7 @@ fn a_crash_loses_no_commit_that_returned_and_keeps_no_part_of_another() {
 }
 
 fn in_memory() -> Pages {
-    Pages::open(File::in_memory()).unwrap()
+    Pages::open(file_of(Vec::new())).unwrap()
 }
 
 #[test]
@@ -335,7 +338,7 @@ fn losing_either_header_leaves_the_commit_in_the_other() {
     for (lost, surviving) in [(0, "first"), (1, "second")] {
         let mut bytes = two_commits();
         bytes[lost * DRIVE_PAGE_BYTES..(lost + 1) * DRIVE_PAGE_BYTES].fill(0xff);
-        let pages = Pages::open(File::from_bytes(bytes)).unwrap();
+        let pages = Pages::open(file_of(bytes)).unwrap();
         assert_eq!(read(&pages, &[], END).unwrap()[b"key".as_slice()], value(surviving));
         pages.verify().unwrap();
     }
@@ -349,7 +352,7 @@ fn a_file_cut_off_while_it_was_made_is_empty_and_another_file_is_refused() {
         let mut bytes = made.clone();
         bytes[from..to].fill(0);
         for bytes in [bytes.clone(), bytes[..to].to_vec()] {
-            let mut pages = Pages::open(File::from_bytes(bytes)).unwrap();
+            let mut pages = Pages::open(file_of(bytes)).unwrap();
             pages.set(b"key", Some(&value("text"))).unwrap();
             pages.commit().unwrap();
         }
@@ -360,7 +363,7 @@ fn a_file_cut_off_while_it_was_made_is_empty_and_another_file_is_refused() {
         vec![0; 9 * PAGE_BYTES],
         b"%PDF".repeat(9000),
     ] {
-        assert!(matches!(Pages::open(File::from_bytes(other)), Err(Error::Damaged(_))));
+        assert!(matches!(Pages::open(file_of(other)), Err(Error::Damaged(_))));
     }
 }
 
@@ -379,7 +382,7 @@ fn damage_is_found_where_it_is_read_and_by_verify() {
     let at = 9 * PAGE_BYTES + 1000;
     bytes[at] ^= 1;
 
-    let pages = Pages::open(File::from_bytes(bytes)).unwrap();
+    let pages = Pages::open(file_of(bytes)).unwrap();
     assert_eq!(read(&pages, &key(1999), END).unwrap().len(), 1);
     for error in [read(&pages, &[], END).map(drop).unwrap_err(), pages.verify().unwrap_err()] {
         assert!(matches!(error, Error::Damaged(_)), "{error}");

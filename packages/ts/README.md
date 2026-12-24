@@ -84,7 +84,7 @@ The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, 
 
 | Import                     | What it holds                                                                     |
 | -------------------------- | --------------------------------------------------------------------------------- |
-| `@starlingdb/core`         | `open`, `memoryFile`, and where `open` keeps files: `opfs` and `memory`           |
+| `@starlingdb/core`         | `open`, `sync`, `memoryFile`, and where `open` keeps files: `opfs` and `memory`   |
 | `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                               |
 | `@starlingdb/core/http`    | `handleSync` and `httpExchange`: a sync over HTTP, for any runtime with `Request` |
 | `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                  |

@@ -183,5 +183,5 @@ db.answerSync({ changes: [] });
 // @ts-expect-error a request has no such part
 db.answerSync({ device: "laptop" });
 
-// @ts-expect-error a file must have all six methods
+// @ts-expect-error a file must have all five methods
 new DbClass({ read: () => 0, write: () => 0 }, "server");

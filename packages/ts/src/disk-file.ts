@@ -17,7 +17,6 @@ import {
   existsSync,
   fstatSync,
   fsyncSync,
-  ftruncateSync,
   linkSync,
   openSync,
   readFileSync,
@@ -193,7 +192,6 @@ function openDiskFile(path: string): SyncFile {
   return {
     read: (buffer, { at }) => readSync(descriptor, buffer, 0, buffer.length, at),
     write: (bytes, { at }) => writeSync(descriptor, bytes, 0, bytes.length, at),
-    truncate: (lengthBytes) => ftruncateSync(descriptor, lengthBytes),
     flush: () => fsyncSync(descriptor),
     getSize: () => fstatSync(descriptor).size,
     // Never throws, because `Db` cannot handle the error. No data is lost: every commit was synced

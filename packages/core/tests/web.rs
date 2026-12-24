@@ -2,7 +2,7 @@
 //
 //   wasm-pack test --headless --chrome packages/core --test web
 //
-// The native tests cover what the database does. These cover what only the browser build has: the
+// The other tests cover what the database does. These cover what only the browser build has: the
 // OPFS file, and values crossing to and from JavaScript.
 #![cfg(target_arch = "wasm32")]
 
@@ -11,6 +11,10 @@ use starlingdb::file::FileSystemSyncAccessHandle;
 use starlingdb::wasm::WasmDb;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_test::*;
+
+#[allow(dead_code)]
+mod support;
+use support::RustDb;
 
 wasm_bindgen_test_configure!(run_in_dedicated_worker);
 

@@ -333,8 +333,7 @@ impl WasmDb {
         thrown(self.db.to_bytes())
     }
 
-    /// Reads everything in the file and checks it against its hashes. Throws where the file is
-    /// damaged.
+    /// Reads everything in the file and checks it. Throws where the file is damaged.
     pub fn verify(&self) -> Thrown<()> {
         thrown(self.db.verify())
     }

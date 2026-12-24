@@ -22,7 +22,10 @@ const REQUEST_AT_FAULT = new Set(["invalid", "version"]);
  * // In a fetch handler, once the request is known to be allowed:
  * return handleSync(request, db);
  */
-export async function handleSync(request: Request, db: Db<any> | undefined): Promise<Response> {
+export async function handleSync(
+  request: Request,
+  db: Pick<Db, "answerSync"> | undefined,
+): Promise<Response> {
   if (request.method !== "POST") return new Response("POST a sync request", { status: 405 });
   if (!db) return new Response("gone", { status: 410 });
   let body: SyncRequest;

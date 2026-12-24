@@ -95,7 +95,6 @@ export function opfs(): FileAdapter {
         return {
           read: (buffer, options) => handle.read(buffer, options),
           write: (bytes, options) => handle.write(bytes, options),
-          truncate: (lengthBytes) => handle.truncate(lengthBytes),
           flush: () => handle.flush(),
           getSize: () => handle.getSize(),
           close() {

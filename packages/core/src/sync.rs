@@ -9,9 +9,8 @@
 //       if let Some(same) = step.same { break same }
 //   };
 //
-// `Db::sync` runs that loop for a caller whose way to the other copy is a function. A caller that
-// waits for each answer, such as JavaScript's, runs it itself. Every caller's loop is that one, so
-// the rules of a sync live in `sync_step` alone.
+// The caller runs that loop, because it waits for each answer: packages/ts/src/sync.ts does. The rules
+// of a sync live in `sync_step` alone.
 //
 // Records have an order: by collection, then by ID. The asking copy names a range of them and the
 // fingerprint of what it holds there (`Sum::fingerprint`). It starts with the range of everything.
@@ -501,7 +500,7 @@ impl Db {
     }
 
     /// Starts a sync with another copy. Send `syncer.request()` to the other copy, and give its
-    /// answer to `sync_step`. Use it when the answers come back later, and `sync` otherwise.
+    /// answer to `sync_step`.
     pub fn start_sync(&mut self) -> Result<Syncer> {
         self.start_sync_within(SYNC_BUDGET_BYTES)
     }
@@ -795,38 +794,5 @@ impl Db {
             listed,
             next: next_of(stopped),
         }))
-    }
-
-    /// Syncs with the copy that `exchange` reaches. `exchange` takes a request to that copy and
-    /// brings back its `answer_sync`. `on_change` is called with the records that each answer changed
-    /// here, after they are committed, so a sync that then fails has still told of them. Returns
-    /// whether the two copies ended with the same records.
-    ///
-    /// They end the same unless either copy is written to while they sync, for example by another
-    /// device syncing with the same server. Those records go with the next sync.
-    pub fn sync(&mut self, exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>, on_change: impl FnMut(Vec<Changed>)) -> Result<bool> {
-        self.sync_within(SYNC_BUDGET_BYTES, exchange, on_change)
-    }
-
-    /// Like `sync`, with requests of at most `budget_bytes`, for tests. `exchange` must answer
-    /// with `answer_sync_within` and the same budget.
-    #[doc(hidden)]
-    pub fn sync_within(
-        &mut self,
-        budget_bytes: usize,
-        mut exchange: impl FnMut(&SyncRequest) -> Result<SyncReply>,
-        mut on_change: impl FnMut(Vec<Changed>),
-    ) -> Result<bool> {
-        let mut syncer = self.start_sync_within(budget_bytes)?;
-        loop {
-            let reply = exchange(syncer.request())?;
-            let step = self.sync_step(&mut syncer, &reply)?;
-            if !step.changed.is_empty() {
-                on_change(step.changed);
-            }
-            if let Some(same) = step.same {
-                return Ok(same);
-            }
-        }
     }
 }

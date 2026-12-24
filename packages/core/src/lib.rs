@@ -2,7 +2,7 @@
 //! other copy.
 //!
 //! Each layer uses only the ones above it in this list:
-//! - `file`: the one file that holds a database. It is on disk natively, and in OPFS in a browser
+//! - `file`: the one file that holds a database. It reads and writes through a `Storage`
 //! - `pages`: a sorted map of bytes in that file, with transactions (`Pages`). It knows the sum of the
 //!   records in any range of keys (`hash`), so differences are cheap to find
 //! - `records`: what a record is, its encoding, and the rule that merges two copies
@@ -10,35 +10,12 @@
 //! - `query`: filters, ordering and counts over records
 //! - `db`: collections of records in a file: writes, queries and merging (`Db`)
 //! - `sync`: how one copy syncs with another by comparing ranges, and the JSON of the sync messages
-//! - `api`: `Db` as the JavaScript binding exposes it: JSON in and out, behind a handle to share
+//! - `api`: `Db` as the JavaScript binding exposes it: JSON in and out, and transactions that last
+//!   between calls
 //! - `wasm`: `api` as a JavaScript class, when built for a browser
 //!
-//! The API is `Db` and what it gives and takes, `api` for bindings, and `file` for a database kept
-//! somewhere of your own. The modules under them (`pages`, `keys`, `hash`) are reachable for this crate's
-//! own tests and benchmarks. They are not part of the API, and may change in any release.
-//!
-//! ```
-//! use serde_json::json;
-//! use starlingdb::{Db, Query};
-//!
-//! let mut laptop = Db::in_memory("laptop")?;
-//! let mut tx = laptop.begin();
-//! tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false }))?;
-//! tx.commit()?;
-//!
-//! // Another copy, written to on its own.
-//! let mut phone = Db::from_bytes(laptop.to_bytes()?, "phone")?;
-//! let mut tx = phone.begin();
-//! tx.update("todos", "t1", json!({ "done": true }))?;
-//! tx.commit()?;
-//!
-//! // A sync merges each copy into the other, so both then hold the same records.
-//! laptop.sync(|request| phone.answer_sync(request), |_changed| {})?;
-//! assert_eq!(laptop.root(), phone.root());
-//! let done = laptop.begin().query("todos", &Query::parse(&json!({ "where": { "done": true } }))?)?;
-//! assert_eq!(done[0].id, "t1");
-//! # Ok::<(), starlingdb::Error>(())
-//! ```
+//! The modules under them (`pages`, `keys`, `hash`) are reachable for this crate's own tests and
+//! benchmarks. They are not part of the API, and may change in any release.
 #![warn(missing_docs)]
 
 pub mod api;
@@ -67,12 +44,12 @@ pub mod keys;
 #[allow(missing_docs)]
 pub mod pages;
 
-pub use db::{Change, Changed, Db, Found, State, Tx};
+pub use db::{Change, Changed, Db, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Stamp, Values};
 pub use sync::{MIN_SYNC_BUDGET_BYTES, Range, RangeReply, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer, Want};
 
-/// Why a call failed. `code` names the kind in one word, the same in every language's API.
+/// Why a call failed. `code` names the kind in one word, and is the error's `code` in TypeScript.
 ///
 /// More kinds may be added, so a `match` on this needs a `_` arm.
 #[derive(Debug)]
@@ -103,7 +80,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// Names the kind of error in one word, for code to tell errors apart by. Every language's API
+    /// Names the kind of error in one word, for code to tell errors apart by. TypeScript's API
     /// gives this same code, and a code never changes its meaning. More codes may be added.
     /// - `"io"`: the file could not be read or written
     /// - `"damaged"`: the file, or a record from another copy, does not hold what it should
@@ -115,15 +92,6 @@ impl Error {
     /// - `"busy"`: the file is open elsewhere
     /// - `"version"`: a sync request is of another version than this copy reads
     /// - `"closed"`: the database was closed
-    ///
-    /// ```
-    /// use starlingdb::{Db, Error};
-    ///
-    /// let mut db = Db::in_memory("laptop")?;
-    /// let failed = db.begin().update("todos", "none", serde_json::json!({ "done": true }));
-    /// assert_eq!(failed.unwrap_err().code(), "not-found");
-    /// # Ok::<(), Error>(())
-    /// ```
     pub fn code(&self) -> &'static str {
         match self {
             Error::Io(_) => "io",

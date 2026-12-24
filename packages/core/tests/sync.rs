@@ -1,4 +1,4 @@
-// Native only. The npm package's tests run the same rules through the browser build.
+// The npm package's tests run the same rules through the browser build.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::sync::{Arc, Mutex};
@@ -7,6 +7,11 @@ use serde_json::json;
 use starlingdb::file::{File, Storage};
 use starlingdb::hash::hex;
 use starlingdb::{Change, Changed, Db, Error, MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
+
+#[allow(dead_code)]
+mod support;
+use support::rust::file_of;
+use support::{RustDb, RustTx, Whole};
 
 fn db(device: &str) -> Db {
     Db::in_memory(device).unwrap()
@@ -651,19 +656,20 @@ fn answering_without_records_to_merge_changes_nothing() {
     fill(&mut server, 500);
     insert(&mut laptop, "a", "Buy milk");
     let (root, file) = (server.root(), server.to_bytes().unwrap());
-    let mut syncer = laptop.start_sync().unwrap();
-    loop {
-        let request = syncer.request().clone();
-        let reply = server.answer_sync(&request).unwrap();
-        if request.changes.is_empty() {
-            assert_eq!(reply.root, root);
-            assert_eq!(server.root(), root);
-            assert!(server.to_bytes().unwrap() == file, "answering wrote to the file");
-        }
-        if laptop.sync_step(&mut syncer, &reply).unwrap().same.is_some() {
-            break;
-        }
-    }
+    laptop
+        .sync(
+            |request| {
+                let reply = server.answer_sync(request)?;
+                if request.changes.is_empty() {
+                    assert_eq!(reply.root, root);
+                    assert_eq!(server.root(), root);
+                    assert!(server.to_bytes()? == file, "answering wrote to the file");
+                }
+                Ok(reply)
+            },
+            |_| {},
+        )
+        .unwrap();
 }
 
 #[test]
@@ -1020,7 +1026,7 @@ struct DiskFile {
 impl Disk {
     fn new() -> Disk {
         Disk(Arc::new(Mutex::new(DiskFile {
-            current: File::in_memory(),
+            current: file_of(Vec::new()),
             synced: Vec::new(),
         })))
     }
@@ -1035,7 +1041,7 @@ impl Disk {
         std::mem::forget(db);
         {
             let mut disk = self.0.lock().unwrap();
-            disk.current = File::from_bytes(disk.synced.clone());
+            disk.current = file_of(disk.synced.clone());
         }
         self.open(device)
     }
@@ -1052,10 +1058,6 @@ impl Storage for Disk {
 
     fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starlingdb::Result<()> {
         self.0.lock().unwrap().current.write_all_at(bytes, offset_bytes)
-    }
-
-    fn set_len(&self, length_bytes: u64) -> starlingdb::Result<()> {
-        self.0.lock().unwrap().current.set_len(length_bytes)
     }
 
     fn sync(&self) -> starlingdb::Result<()> {
@@ -1082,8 +1084,8 @@ fn an_edit_after_a_power_cut_wins_over_the_one_synced_before_it() {
     update(&mut phone, "a", json!({ "title": "a, typed last" }));
     assert!(phone.sync(|request| server.answer_sync(request), |_| {}).unwrap());
 
-    for db in [&mut phone, &mut server] {
+    for (name, db) in [("the phone", &mut phone), ("the server", &mut server)] {
         let title = db.begin().get("todos", "a").unwrap().unwrap()["title"].clone();
-        assert_eq!(title, "a, typed last", "on {}", db.device());
+        assert_eq!(title, "a, typed last", "on {name}");
     }
 }

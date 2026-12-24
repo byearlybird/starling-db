@@ -1,11 +1,14 @@
-// Native only. The browser build has its own tests in tests/web.rs.
+// The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
-use starlingdb::records::{Field, Record, decode, encode};
-use starlingdb::{Change, Changed, Db, Error, Query, Stamp, State};
+use starlingdb::{Change, Changed, Db, Error, Query, Stamp};
+
+#[allow(dead_code)]
+mod support;
+use support::{Field, Read, Record, RustDb, RustTx, State, Whole, decode, encode};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
@@ -736,4 +739,29 @@ fn a_record_at_the_last_counter_refuses_updates() {
     let mut tx = db.begin();
     assert!(matches!(tx.update("items", "a", json!({ "n": 2 })), Err(Error::Invalid(_))));
     assert_eq!(tx.get("items", "a").unwrap().unwrap()["n"], json!(1));
+}
+
+#[test]
+fn two_copies_written_apart_hold_both_writes_after_a_sync() -> starlingdb::Result<()> {
+    let mut laptop = Db::in_memory("laptop")?;
+    let mut tx = laptop.begin();
+    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false }))?;
+    tx.commit()?;
+
+    let mut phone = Db::from_bytes(laptop.to_bytes()?, "phone")?;
+    let mut tx = phone.begin();
+    tx.update("todos", "t1", json!({ "done": true }))?;
+    tx.commit()?;
+    assert_eq!(phone.begin().get("todos", "t1")?.unwrap()["done"], true);
+
+    laptop.sync(|request| phone.answer_sync(request), |_changed| {})?;
+    assert_eq!(laptop.root(), phone.root());
+    let done = laptop
+        .begin()
+        .query("todos", &Query::parse(&json!({ "where": { "done": true } }))?)?;
+    assert_eq!(done[0].id, "t1");
+
+    let failed = laptop.begin().update("todos", "none", json!({ "done": true }));
+    assert_eq!(failed.unwrap_err().code(), "not-found");
+    Ok(())
 }

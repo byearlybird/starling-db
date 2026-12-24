@@ -183,7 +183,7 @@ export type SyncRangeReply =
 export type Changed = { collection: string; id: string };
 
 /**
- * What `Db` needs from the file that it lives in. These are the six methods that it calls on an
+ * What `Db` needs from the file that it lives in. These are the five methods that it calls on an
  * OPFS file's `FileSystemSyncAccessHandle`. That handle is a `SyncFile`. Anything else with these
  * methods also works, such as `memoryFile` from `@starlingdb/core`. `read` and `write` return how many
  * bytes they moved. `read` returns fewer bytes than the buffer holds only at the end of the file.
@@ -191,7 +191,6 @@ export type Changed = { collection: string; id: string };
 export type SyncFile = {
   read(buffer: Uint8Array, options: { at: number }): number;
   write(bytes: Uint8Array, options: { at: number }): number;
-  truncate(lengthBytes: number): void;
   flush(): void;
   getSize(): number;
   close(): void;
@@ -390,14 +389,13 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   toBytes(): Uint8Array<ArrayBuffer>;
   /**
-   * Reads everything in the file and checks it. Throws where the file is
-   * damaged. Other calls check only what they read, against a cheaper checksum. So damage
-   * elsewhere goes unfound until something reads it.
+   * Reads everything in the file and checks it. Throws where the file is damaged. Other calls check
+   * only what they read. So damage elsewhere goes unfound until something reads it.
    */
   verify(): void;
   /**
    * Answers a request from a copy that syncs with this one. It merges in the records that the
-   * request brings. Then it answers with the nodes and records that the request asks for, as much
+   * request brings. Then it answers with the ranges and records that the request asks for, as much
    * as fits in 512 KB. It keeps nothing about who asked. So any copy may ask at any time, and a
    * lost request or answer needs no repair.
    *

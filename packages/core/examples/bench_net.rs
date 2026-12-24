@@ -12,6 +12,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use starlingdb::{Db, Error, Result, SyncReply, SyncRequest};
 
+#[allow(dead_code)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+use support::RustDb;
+
 const RUNS: usize = 5;
 
 /// A link: its name, its round trip in milliseconds, and its megabits a second up and down.

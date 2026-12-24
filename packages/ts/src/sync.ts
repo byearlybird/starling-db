@@ -1,7 +1,7 @@
 // Runs a sync, with a wait for each answer between its steps. The rules of the sync live in the
 // crate, in `sync.rs`: this file only waits.
 import type { SharedDb } from "./index";
-import type { Changed, Db, NotAsync, SyncReply, SyncRequest } from "./starlingdb.js";
+import type { Changed, Db, SyncReply, SyncRequest } from "./starlingdb.js";
 
 export type SyncCallOptions = {
   /**
@@ -19,13 +19,6 @@ export type SyncCallOptions = {
 export type Synced = { same: boolean };
 
 /**
- * What a sync needs of a `Db`, whatever its schema. The sync doesn't call `close`. It is here to
- * refuse the `Db` that `use` lends, which is gone before the first answer.
- */
-type Syncable = Pick<Db, "startSync" | "syncStep" | "close">;
-type Use = <R>(run: (db: Pick<Db, "startSync" | "syncStep">) => NotAsync<R>) => Promise<R>;
-
-/**
  * Syncs `db` with another copy, such as a server's. `db` is what `open` gives, or a `Db`.
  * `exchange` takes each request to the other copy and resolves to that copy's `answerSync` reply.
  * Other calls may read and write `db` while it waits. `options.onChange` hears which records the
@@ -36,21 +29,24 @@ type Use = <R>(run: (db: Pick<Db, "startSync" | "syncStep">) => NotAsync<R>) => 
  * await sync(shared, httpExchange("/sync"), { onChange: (changed) => refresh(changed) });
  */
 export async function sync(
-  db: SharedDb<any> | Syncable,
+  // The steps, which are the same for every schema. The `Db` that `use` lends has no `close`, so it is
+  // refused: it is gone before the first answer.
+  db: SharedDb<any> | Pick<Db, "startSync" | "syncStep" | "close">,
   exchange: (request: SyncRequest) => Promise<SyncReply>,
   { onChange }: SyncCallOptions = {},
 ): Promise<Synced> {
   // Each step of a `SharedDb` has a `use` of its own, so another tab may take the file between them.
-  const use: Use = "use" in db ? db.use : async (run) => run(db);
+  const use: SharedDb<any>["use"] = "use" in db ? db.use : async (run) => run(db as Db<any>);
   const syncer = await use((db) => db.startSync());
-  try {
-    for (;;) {
-      const reply = await exchange(syncer.request());
-      const { changed, same } = await use((db) => db.syncStep(syncer, reply));
-      if (changed.length > 0) onChange?.(changed);
-      if (same !== undefined) return { same };
+  for (;;) {
+    const reply = await exchange(syncer.request());
+    const { changed, same } = await use((db) => db.syncStep(syncer, reply));
+    if (changed.length > 0) onChange?.(changed);
+    if (same !== undefined) {
+      // If the sync fails, the garbage collector frees it instead. After a crash in the engine, `free`
+      // could throw too, and hide the crash.
+      syncer.free();
+      return { same };
     }
-  } finally {
-    syncer.free();
   }
 }

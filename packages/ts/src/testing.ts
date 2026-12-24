@@ -5,7 +5,8 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Runs `steps` random steps on `file`, at offsets below `span` bytes. `file` must start empty.
+ * Runs `steps` random reads and writes on `file`, each of fewer than `span` bytes. `file` must start
+ * empty.
  * Returns the bytes the file must now hold.
  * Throws at the first step where the file and the model differ.
  * The same `seed` gives the same steps.
@@ -22,23 +23,18 @@ export function checkFile(
     if (!holds) throw new Error(`step ${step}: the file's ${what} differs from the model's`);
   };
   let model = new Uint8Array(0);
-  const resize = (length: number) => {
-    const next = new Uint8Array(length);
-    next.set(model.subarray(0, length));
-    model = next;
-  };
   for (let step = 0; step < steps; step++) {
-    const at = upTo(span);
-    const action = upTo(10);
-    if (action === 0) {
-      const length = upTo(span);
-      resize(length);
-      file.truncate(length);
-    } else if (action < 5) {
+    // Up to `span` past the end, so that some writes leave a gap and some reads find nothing.
+    const at = upTo(model.length + span);
+    if (upTo(2) === 0) {
       // Bytes are never zero, so a write that lands in the wrong place can't pass for the zeros of a gap.
       const bytes = Uint8Array.from({ length: upTo(span) }, () => 1 + upTo(255));
-      if (bytes.length > 0 && at + bytes.length > model.length) resize(at + bytes.length);
-      if (bytes.length > 0) model.set(bytes, at);
+      if (bytes.length > 0) {
+        const next = new Uint8Array(Math.max(model.length, at + bytes.length));
+        next.set(model);
+        next.set(bytes, at);
+        model = next;
+      }
       expect(file.write(bytes, { at }) === bytes.length, step, "count of bytes written");
     } else {
       const buffer = new Uint8Array(upTo(span)).fill(255);

@@ -9,7 +9,7 @@
 // - A crash must take back no write that returned.
 // - Two copies must never hold different values of a field under one stamp.
 //
-// Native only. The browser build has its own tests in tests/web.rs.
+// The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::BTreeMap;
@@ -17,11 +17,14 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
 use starlingdb::file::File;
-use starlingdb::records::{Field, Record, decode, encode};
-use starlingdb::{Change, Changed, Db, Error, Found, MIN_SYNC_BUDGET_BYTES, Query, Stamp, State, SyncReply, SyncRequest, Syncer, Values};
+use starlingdb::{Change, Changed, Db, Error, MIN_SYNC_BUDGET_BYTES, Query, Stamp, SyncReply, SyncRequest, Syncer, Values};
 
 mod disk;
+#[allow(dead_code)]
+mod support;
 use disk::{Disk, Handle, Rng, SECTOR_BYTES};
+use support::rust::Found;
+use support::{Field, Read, Record, RustDb, RustTx, State, Whole, decode, encode};
 
 type Key = (String, String);
 type Records = BTreeMap<Key, Record>;
@@ -560,9 +563,14 @@ fn deliver(world: &mut World) -> Option<usize> {
         } => {
             // What the request brings is merged in; the rest is only read.
             let next = with_changes(&world.replicas[answerer].model, &request.changes);
-            let before = world.replicas[answerer].db().to_bytes().unwrap();
+            let before = request
+                .changes
+                .is_empty()
+                .then(|| world.replicas[answerer].db().to_bytes().unwrap());
             let answer = world.replicas[answerer].db().answer_sync_within(&request, MIN_SYNC_BUDGET_BYTES);
-            if request.changes.is_empty() && answer.is_ok() {
+            if let Some(before) = before
+                && answer.is_ok()
+            {
                 let after = world.replicas[answerer].db().to_bytes().unwrap();
                 assert!(after == before, "answering a request without records wrote to the file");
             }

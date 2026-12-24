@@ -12,52 +12,18 @@ use crate::file::File;
 use crate::hash::{Hash, record_hash};
 use crate::pages::{Draft, ENTRY_MAX, FIRST_PART, LATER_PART, Pages, WHOLE};
 use crate::query::{self, Direction, Filter, Query, Scalar};
-use crate::records::{self, Stamp, Values};
+use crate::records::{self, Stamp};
 use crate::{Error, Result, keys};
 
-/// A database: collections of records in one file, or in memory. One `Db` has a file open at a
-/// time. Read and write through `begin`, and bring in another copy's records with `sync` or
-/// `merge`.
-///
-/// ```
-/// use serde_json::json;
-/// use starlingdb::Db;
-///
-/// let mut db = Db::in_memory("laptop")?;
-/// let mut tx = db.begin();
-/// tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false }))?;
-/// tx.update("todos", "t1", json!({ "done": true }))?;
-/// tx.commit()?;
-/// assert_eq!(db.begin().get("todos", "t1")?.unwrap()["done"], true);
-/// # Ok::<(), starlingdb::Error>(())
-/// ```
+/// A database: collections of records in one file. One `Db` has a file open at a time. Read and write
+/// through `begin`, and bring in another copy's records with a sync (sync.rs).
 pub struct Db {
     pub(crate) pages: Pages,
     device: String,
 }
 
-/// One record a query found.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Found {
-    /// The record's ID.
-    pub id: String,
-    /// The record's fields.
-    pub values: Values,
-}
-
-/// What this store knows of an ID.
-#[derive(Clone, Debug, PartialEq)]
-pub enum State {
-    /// The record is here, with these fields.
-    Live(Values),
-    /// A deleted ID can never be inserted again.
-    Deleted,
-    /// No record with this ID was ever here.
-    Absent,
-}
-
-/// A record in its text encoding (`records::encode`), in the form another store merges. A sync may
-/// send only some of the record's fields.
+/// A record as text (records.rs), in the form another store merges. A sync may send only some of the
+/// record's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     /// The collection the record is in.
@@ -151,18 +117,6 @@ fn write_record(pages: &mut Pages, key: &[u8], text: &str) -> Result<()> {
 }
 
 impl Db {
-    /// Opens the database in the file at `path`, and creates the file if there is none. See
-    /// `open_file` for `device`.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn open(path: impl AsRef<std::path::Path>, device: &str) -> Result<Db> {
-        Db::open_file(File::open(path)?, device)
-    }
-
-    /// Opens an empty database in memory. See `open_file` for `device`.
-    pub fn in_memory(device: &str) -> Result<Db> {
-        Db::open_file(File::in_memory(), device)
-    }
-
     /// Opens the database in `file`. An empty file becomes an empty database. `device` names this
     /// copy in the stamps of its writes. It must differ from every name that another copy of the
     /// file has written under. Otherwise two different writes could carry the same stamp. The
@@ -176,21 +130,9 @@ impl Db {
         })
     }
 
-    /// Opens a database held in memory from the bytes of a database file.
-    ///
-    /// Fails with [`Error::Damaged`] when the bytes are not a database.
-    pub fn from_bytes(bytes: Vec<u8>, device: &str) -> Result<Db> {
-        Db::open_file(File::from_bytes(bytes), device)
-    }
-
     /// Gives the whole database as the bytes of a database file.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.pages.to_bytes()
-    }
-
-    /// Gives the device name this copy stamps its writes with.
-    pub fn device(&self) -> &str {
-        &self.device
     }
 
     /// The fingerprint of the records this copy holds, or `None` if it holds none. Two copies have
@@ -213,17 +155,6 @@ impl Db {
     pub fn resume(&mut self, suspended: Suspended) -> Result<Tx<'_>> {
         self.pages.resume(suspended.0)?;
         Ok(self.begin())
-    }
-
-    /// Lists every record in order of collection and ID, in the form another store merges. Reads the
-    /// whole file.
-    pub fn changes(&mut self) -> Result<Vec<Change>> {
-        let mut changes = Vec::new();
-        each_record(&self.pages, &[], keys::END, &mut |key, text| {
-            changes.push(Change::new(key, text)?);
-            Ok(true)
-        })?;
-        Ok(changes)
     }
 
     /// Merges records from another store in one commit. Returns the records changed here, in order of
@@ -344,17 +275,8 @@ impl Tx<'_> {
         write_record(self.pages, &keys::of_record(collection, id)?, &record)
     }
 
-    /// Returns the record's values, or `None` for a missing or deleted record.
-    pub fn get(&mut self, collection: &str, id: &str) -> Result<Option<Values>> {
-        Ok(match self.state(collection, id)? {
-            State::Live(values) => Some(values),
-            State::Deleted | State::Absent => None,
-        })
-    }
-
-    /// `get`, with the values as the JSON text of an object, copied from the record as it is
-    /// stored. For `api`.
-    #[doc(hidden)]
+    /// Returns the record's values as the JSON text of an object, copied from the record as it is
+    /// stored. `None` for a missing or deleted record.
     pub fn get_json(&mut self, collection: &str, id: &str) -> Result<Option<String>> {
         match self.read(collection, id)? {
             Some(text) if !records::is_deleted(&text) => {
@@ -366,15 +288,6 @@ impl Tx<'_> {
             }
             _ => Ok(None),
         }
-    }
-
-    /// Says whether a record is live, deleted, or was never here.
-    pub fn state(&mut self, collection: &str, id: &str) -> Result<State> {
-        Ok(match self.read(collection, id)? {
-            None => State::Absent,
-            Some(text) if records::is_deleted(&text) => State::Deleted,
-            Some(text) => State::Live(records::stored_values(&text)?),
-        })
     }
 
     /// Returns the stamp of each field, or `None` if the record is missing or deleted.
@@ -405,23 +318,9 @@ impl Tx<'_> {
         Ok(ids)
     }
 
-    /// Runs a query over the whole collection. It parses only the fields the query names and builds
-    /// only the records it returns. Without an order, the scan stops at the limit.
-    pub fn query(&mut self, collection: &str, query: &Query) -> Result<Vec<Found>> {
-        let rows = self.select(collection, query)?;
-        rows.into_iter()
-            .map(|(id, text)| {
-                Ok(Found {
-                    id,
-                    values: records::stored_values(&text)?,
-                })
-            })
-            .collect()
-    }
-
-    /// `query`, as the JSON text of `[{ "id": …, "values": { … } }]`. Each field's JSON is copied
-    /// from the record as it is stored, so no value is parsed. For `api`.
-    #[doc(hidden)]
+    /// Runs a query over the whole collection, and returns the JSON text of
+    /// `[{ "id": …, "values": { … } }]`. It parses only the fields the query names, and copies the
+    /// JSON of the records it returns as it is stored. Without an order, the scan stops at the limit.
     pub fn query_json(&mut self, collection: &str, query: &Query) -> Result<String> {
         let rows = self.select(collection, query)?;
         let mut out = Vec::with_capacity(rows.iter().map(|(_, text)| text.len() + 32).sum::<usize>() + 2);

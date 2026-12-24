@@ -97,21 +97,6 @@ export function durableFile(storage: { sql: SqlStorage }): SyncFile {
       return bytes.length;
     },
 
-    truncate(lengthBytes) {
-      if (lengthBytes < sizeBytes) {
-        const last = Math.ceil(lengthBytes / pageBytes) - 1;
-        sql.exec("DELETE FROM starling_pages WHERE page > ?", last);
-        // Zero the last page past the new end, so those bytes read as zeros if the file grows again.
-        const kept = lengthBytes - last * pageBytes;
-        const page = kept < pageBytes ? load(last, last).get(last) : undefined;
-        if (page) {
-          page.fill(0, kept);
-          store(last, page);
-        }
-      }
-      setSize(lengthBytes);
-    },
-
     getSize: () => sizeBytes,
     flush() {},
     close() {},

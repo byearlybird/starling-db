@@ -8,6 +8,11 @@ use std::time::Instant;
 use serde_json::json;
 use starlingdb::{Db, Query, Result, SyncRequest};
 
+#[allow(dead_code)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+use support::{RustDb, RustTx};
+
 const SMALL_COMMITS: u64 = 1000;
 const GETS: u64 = 10_000;
 

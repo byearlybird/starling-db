@@ -1,13 +1,17 @@
-// Tests `api`, the JSON API that a binding to another language exposes, as a binding would call it.
-// Native only. tests/web.rs runs the JavaScript binding in a browser.
+// Tests `api`, the JSON API that the JavaScript binding exposes, as the binding calls it.
+// tests/web.rs runs the binding itself in a browser.
 #![cfg(not(target_arch = "wasm32"))]
 
 use serde_json::{Value as Json, json};
-use starlingdb::Error;
 use starlingdb::api::{Database, Operations};
+use starlingdb::{Db, Error};
+
+#[allow(dead_code)]
+mod support;
+use support::RustDb;
 
 fn open(device: &str) -> Database {
-    Database::in_memory(device).unwrap()
+    Database::new(Db::in_memory(device).unwrap())
 }
 
 fn code<T: std::fmt::Debug>(result: Result<T, Error>) -> &'static str {
@@ -75,13 +79,13 @@ fn every_error_has_a_code() {
         code(db.answer_sync(&json!({ "v": 2, "changes": [{ "collection": "todos" }] }))),
         "invalid"
     );
-    assert_eq!(code(Database::from_bytes(b"not a database".to_vec(), "a")), "damaged");
+    assert_eq!(code(Db::from_bytes(b"not a database".to_vec(), "a").map(Database::new)), "damaged");
 
     let path = std::env::temp_dir().join(format!("starlingdb-api-{}.starling", std::process::id()));
-    let first = Database::open(&path, "a").unwrap();
-    assert_eq!(code(Database::open(&path, "b")), "busy");
+    let first = Database::new(Db::open(&path, "a").unwrap());
+    assert_eq!(code(Db::open(&path, "b").map(Database::new)), "busy");
     first.close().unwrap();
-    Database::open(&path, "b").unwrap().close().unwrap();
+    Database::new(Db::open(&path, "b").unwrap()).close().unwrap();
     std::fs::remove_file(&path).unwrap();
 }
 
@@ -146,7 +150,7 @@ fn copies_sync() {
     let ours = open("a");
     ours.insert("todos", "t1", &json!({ "title": "Buy milk", "done": false })).unwrap();
     ours.insert("todos", "t2", &json!({ "title": "Ship", "done": false })).unwrap();
-    let theirs = Database::from_bytes(ours.to_bytes().unwrap(), "b").unwrap();
+    let theirs = Database::new(Db::from_bytes(ours.to_bytes().unwrap(), "b").unwrap());
 
     ours.update("todos", "t1", &json!({ "title": "Buy oat milk" })).unwrap();
     theirs.update("todos", "t1", &json!({ "title": "Buy soy milk" })).unwrap();
@@ -181,12 +185,11 @@ fn copies_sync() {
 #[test]
 fn a_closed_database_refuses_every_call() {
     let db = open("a");
-    let other = db.clone();
     db.close().unwrap();
     db.close().unwrap(); // closing twice does nothing
-    assert_eq!(code(other.get("todos", "t1")), "closed");
-    assert_eq!(code(other.root()), "closed");
-    assert_eq!(code(other.transaction(|_| Ok::<_, Error>(()))), "closed");
+    assert_eq!(code(db.get("todos", "t1")), "closed");
+    assert_eq!(code(db.root()), "closed");
+    assert_eq!(code(db.transaction(|_| Ok::<_, Error>(()))), "closed");
 }
 
 #[test]

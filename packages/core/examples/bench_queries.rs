@@ -12,6 +12,11 @@ use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value as Json, json};
 use starlingdb::{Db, Query, Result, Values};
 
+#[allow(dead_code)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+use support::{RustDb, RustTx};
+
 const RUNS: usize = 30;
 const LIST_COUNT: u64 = 20;
 const WRITE_COUNT: u64 = 1000;

@@ -119,7 +119,7 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
   let hold: Hold<Schema> = { kind: "released" };
 
   // Always runs as a task of its own, or in `close`, so never between a call's start and its end:
-  // `call` has no await between getting the database and using it.
+  // `use` has no await between getting the database and using it.
   function handOver() {
     if (hold.kind !== "held") return;
     const { db, file } = hold;
@@ -160,21 +160,21 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
     }
   }
 
-  async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
+  async function use<R>(run: (db: HeldDb<Schema>) => NotAsync<R>): Promise<R> {
     if (hold.kind === "closed") throw dbError("closed", `${name} is closed`);
     if (hold.kind === "released") hold = { kind: "acquiring", db: acquire(), wanted: false };
     try {
-      return run(hold.kind === "held" ? hold.db : await hold.db);
+      return notAsync(run(hold.kind === "held" ? hold.db : await hold.db) as R);
     } catch (error) {
       return coded(error);
     }
   }
 
   // Opens the file once now, so that a file that cannot be opened fails here and not on a later call.
-  await call(() => {});
+  await use(() => {});
 
   return {
-    use: <R>(run: (db: HeldDb<Schema>) => NotAsync<R>) => call((db) => notAsync(run(db) as R)),
+    use,
     async close() {
       // Close after the calls already made, which are waiting for the file.
       while (hold.kind === "acquiring") await hold.db.catch(() => {});

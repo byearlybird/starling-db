@@ -63,6 +63,9 @@ pub type Each<'a> = dyn FnMut(&[u8], &[u8]) -> Result<bool> + 'a;
 #[derive(Clone)]
 struct Page(Arc<[u8]>);
 
+/// Each page by its number, with when it was last used.
+type Cached = HashMap<u32, (u64, Page)>;
+
 fn u16_at(bytes: &[u8], at: usize) -> usize {
     u16::from_le_bytes([bytes[at], bytes[at + 1]]).into()
 }
@@ -228,8 +231,8 @@ pub struct Pages {
     used: Vec<u64>,
     /// The tree that reads and writes go to.
     draft: Draft,
-    /// When each page was last used, and the page.
-    cache: RefCell<(u64, HashMap<u32, (u64, Page)>)>,
+    /// A clock that ticks at each read, and the pages in memory.
+    cache: RefCell<(u64, Cached)>,
     /// How many times pages were written to free places.
     flushes: u64,
     failure: Option<String>,

@@ -10,6 +10,11 @@ use std::time::Instant;
 use serde_json::json;
 use starlingdb::{Db, Result, SyncRequest};
 
+#[allow(dead_code)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+use support::RustDb;
+
 fn id_of(i: u64) -> String {
     format!("t{i:08}")
 }

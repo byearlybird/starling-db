@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { memory, open, sync } from "@starlingdb/core";
+import { httpExchange } from "@starlingdb/core/http";
 // Sets up the wasm from its file, for the devices in this test. `open` would fetch it, and
 // Node cannot fetch from disk.
 import "@starlingdb/core/node";
@@ -106,15 +107,7 @@ try {
 
   // `SyncedObject`. A device syncs by POSTing to it, and hears of changes on a socket.
   const device = "http://worker/shared/device";
-  const post = async (request) => {
-    const response = await worker.dispatchFetch(device, {
-      method: "POST",
-      body: JSON.stringify(request),
-    });
-    if (!response.ok)
-      throw Object.assign(new Error(await response.text()), { status: response.status });
-    return response.json();
-  };
+  const post = httpExchange(device, {}, (url, init) => worker.dispatchFetch(url, init));
   // A real socket, as a browser opens one, to the address the runtime listens on.
   const live = new URL("/shared/device", await worker.ready);
   live.protocol = "ws:";

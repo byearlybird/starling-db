@@ -49,7 +49,6 @@ import { databases } from "./db";
 
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
-  device, // a name for this browser's copy: see below
   open: {
     tasks: () => ({ file: "tasks.starling" }), // how each database is opened, stated once
   },
@@ -140,7 +139,6 @@ import { fetch } from "@tauri-apps/plugin-http";
 
 const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
-  device,
   fetch, // each request goes from the worker to the page, and the answer back
   open: {
     tasks: () => ({

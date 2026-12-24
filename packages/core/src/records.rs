@@ -16,7 +16,7 @@
 // bytes and have the same root hash.
 //
 // A merge picks each field from one of the two records and never reads a value. So apart from
-// `decode`, `encode` and the reads of values, this module handles each field as the text it came in.
+// `check` and the reads of values, this module handles each field as the text it came in.
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -35,26 +35,6 @@ pub struct Stamp {
     pub counter: u64,
     /// The device that wrote. It settles a tie between equal counts.
     pub device: String,
-}
-
-/// One field of a `Record`: its value and the stamp of the write that set it.
-#[doc(hidden)]
-#[derive(Clone, Debug, PartialEq)]
-pub struct Field {
-    /// The stamp of the write that set the field.
-    pub stamp: Stamp,
-    /// The field's value.
-    pub value: Json,
-}
-
-/// A record decoded from its text, for tests. The engine works on the text itself.
-#[doc(hidden)]
-#[derive(Clone, Debug, PartialEq)]
-pub enum Record {
-    /// The record is here, with these fields.
-    Live(BTreeMap<String, Field>),
-    /// The record was deleted. A deleted record stays deleted.
-    Deleted,
 }
 
 const KEY_SEPARATOR: char = '/';
@@ -411,43 +391,14 @@ fn written(values: &Values, device: &str) -> String {
     String::from_utf8(text).expect("serde_json writes UTF-8")
 }
 
-/// Writes a record as text. For tests.
-#[doc(hidden)]
-pub fn encode(record: &Record) -> String {
-    let Record::Live(fields) = record else {
-        return DELETED.into();
-    };
-    let jsons: Vec<String> = fields.values().map(|field| field.value.to_string()).collect();
-    let lines: Vec<Line> = fields
-        .iter()
-        .zip(&jsons)
-        .map(|((name, field), json)| Line {
-            name,
-            stamp: (field.stamp.counter, &field.stamp.device),
-            json,
-        })
-        .collect();
-    text_of(&lines)
-}
-
 /// Returns a field's JSON, given the text after its name on its line.
 fn json_of(rest: &str) -> &str {
     split_stamp(rest).1
 }
 
-/// Reads the values of a live record this store holds, and leaves the stamps unread. Everything a
-/// store holds was written here or passed `check`. Its page is also checked against its checksum.
-/// So the spelling of the text is not checked again.
-pub fn stored_values(text: &str) -> Result<Values> {
-    let mut values = Values::new();
-    for field in stored_fields(text) {
-        let (name, json) = field?;
-        values.insert(name.to_owned(), serde_json::from_str(json).map_err(|_| damaged(text, "bad JSON"))?);
-    }
-    Ok(values)
-}
-
-/// The name and JSON of each field of a record this store holds.
+/// The name and JSON of each field of a record this store holds. Everything a store holds was
+/// written here or passed `check`. Its page is also checked against its checksum. So the spelling of
+/// the text is not checked again.
 fn stored_fields(text: &str) -> impl Iterator<Item = Result<(&str, &str)>> {
     text.split('\n').skip(1).map(move |row| {
         let (name, rest) = row.split_once(' ').ok_or_else(|| damaged(text, "bad field line"))?;
@@ -456,8 +407,7 @@ fn stored_fields(text: &str) -> impl Iterator<Item = Result<(&str, &str)>> {
 }
 
 /// Writes the values of a live record this store holds as a JSON object, `{"<name>":<value>,…}`,
-/// in name order, as `stored_values` reads them. Each value's JSON is copied as it is stored, and
-/// none is parsed: it trusts the stored JSON, as `stored_values` does.
+/// in name order. Each value's JSON is copied as it is stored, and none is parsed.
 pub fn write_values_json(text: &str, out: &mut Vec<u8>) -> Result<()> {
     out.push(b'{');
     for (i, field) in stored_fields(text).enumerate() {
@@ -489,15 +439,11 @@ pub fn stored_field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 
 /// Reads the stamp of each field from a record's text.
 pub fn stored_stamps(text: &str) -> Result<BTreeMap<String, Stamp>> {
-    let stamps = lines(text)?.into_iter().map(|line| (line.name.to_owned(), stamp_from(line.stamp)));
+    let stamps = lines(text)?.into_iter().map(|line| {
+        let (counter, device) = (line.stamp.0, line.stamp.1.to_owned());
+        (line.name.to_owned(), Stamp { counter, device })
+    });
     Ok(stamps.collect())
-}
-
-fn stamp_from((counter, device): StampRef) -> Stamp {
-    Stamp {
-        counter,
-        device: device.into(),
-    }
 }
 
 /// Refuses a record from another store unless its text is exactly what this store would write. It
@@ -527,25 +473,4 @@ pub fn check(text: &str) -> Result<()> {
         return Err(damaged(text, "not in canonical form"));
     }
     Ok(())
-}
-
-/// Reads a record from its text, which is checked as `check` does. For tests.
-#[doc(hidden)]
-pub fn decode(text: &str) -> Result<Record> {
-    check(text)?;
-    if is_deleted(text) {
-        return Ok(Record::Deleted);
-    }
-    let mut fields = BTreeMap::new();
-    for line in lines(text)? {
-        let value = serde_json::from_str(line.json).map_err(|_| damaged(text, "bad JSON"))?;
-        fields.insert(
-            line.name.to_owned(),
-            Field {
-                stamp: stamp_from(line.stamp),
-                value,
-            },
-        );
-    }
-    Ok(Record::Live(fields))
 }

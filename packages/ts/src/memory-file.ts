@@ -30,11 +30,6 @@ export function memoryFile(bytes?: Uint8Array): SyncFile {
       if (end > sizeBytes) sizeBytes = end;
       return written.length;
     },
-    truncate(lengthBytes) {
-      if (lengthBytes < sizeBytes) held.fill(0, lengthBytes, sizeBytes);
-      else reserve(lengthBytes);
-      sizeBytes = lengthBytes;
-    },
     getSize: () => sizeBytes,
     flush() {},
     close() {},

@@ -191,7 +191,7 @@ throws an error with the code `"gone"`. A request that gets no answer fails with
 
 ### Files and tests
 
-A database's file can be any `SyncFile`: an object with six synchronous methods. `memoryFile` and
+A database's file can be any `SyncFile`: an object with five synchronous methods. `memoryFile` and
 `diskFile` both have them. To check a file of your own, use `checkFile` from
 `@starlingdb/core/testing`. It tests the file against a model before you put a database in it.
 
@@ -210,21 +210,24 @@ Where the tests and examples are:
 
 Each layer uses only the layers above it. Paths are within `packages/core`.
 
-| File                           | What it does                                                                                                                                                                                                    |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/hash.rs`                  | The hash of a record, and the sum of the hashes of many                                                                                                                                                         |
-| `src/file.rs`                  | The one file a database lives in: a file on disk, an OPFS file, or bytes in memory. Each sits behind the `Storage` trait, which the simulation's disk also implements. This is the only platform-specific code. |
-| `src/pages.rs`                 | A sorted map of bytes in that file: a copy-on-write B+tree with transactions, which knows the sum of any range                                                                                                  |
-| `src/records.rs`               | A record's encoding and the merge rule (pure)                                                                                                                                                                   |
-| `src/keys.rs`                  | A record's key in the map                                                                                                                                                                                       |
-| `src/query.rs`                 | Filters, ordering and counts (pure)                                                                                                                                                                             |
-| `src/db.rs`                    | Collections, writes, queries and merging (`Db`)                                                                                                                                                                 |
-| `src/sync.rs`                  | The rules for syncing one copy with another by comparing ranges, and the JSON they exchange                                                                                                                     |
-| `src/api.rs`                   | `Db` as every language's binding exposes it: JSON in and out, errors with a code, and a handle to share                                                                                                         |
-| `src/wasm.rs`, `src/wasm.d.ts` | `api` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                                   |
+| File                           | What it does                                                                                                                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/hash.rs`                  | The hash of a record, and the sum of the hashes of many                                                                                                                                 |
+| `src/file.rs`                  | The one file a database lives in, behind the `Storage` trait. JavaScript's files implement it here, and the tests' own files implement it too. This is the only platform-specific code. |
+| `src/pages.rs`                 | A sorted map of bytes in that file: a copy-on-write B+tree with transactions, which knows the sum of any range                                                                          |
+| `src/records.rs`               | A record's encoding and the merge rule (pure)                                                                                                                                           |
+| `src/keys.rs`                  | A record's key in the map                                                                                                                                                               |
+| `src/query.rs`                 | Filters, ordering and counts (pure)                                                                                                                                                     |
+| `src/db.rs`                    | Collections, writes, queries and merging (`Db`)                                                                                                                                         |
+| `src/sync.rs`                  | The rules for syncing one copy with another by comparing ranges, and the JSON they exchange                                                                                             |
+| `src/api.rs`                   | `Db` as JavaScript's binding exposes it: JSON in and out, errors with a code, and transactions that last between calls                                                                  |
+| `src/wasm.rs`, `src/wasm.d.ts` | `api` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                           |
 
 The file format is described at the top of `pages.rs` and `keys.rs`. A record's format is
 described at the top of `records.rs`.
+
+`tests/support/rust.rs` holds the calls that only a Rust program needs, such as opening a file on disk.
+The engine's tests and benchmarks use them. They are the start of a Rust API, for when there is one.
 
 ## Example apps
 
@@ -248,9 +251,6 @@ The apps are built from these packages:
 
 ## Not here yet
 
-- Safety from a power cut in Rust on macOS. Each commit is synced with `fdatasync`, which survives an
-  operating system crash but doesn't empty the drive's own cache. So a power cut can still drop recent
-  commits. `F_FULLFSYNC` would close the gap, but each commit would take about 3 ms instead of 0.1 ms.
 - Collecting deletions. A deleted record's ID stays retired, and its marker stays in the file.
 - Telling the other tabs what a write changed. The tabs share the database, and must read it again
   to see changes.

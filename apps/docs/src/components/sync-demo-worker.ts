@@ -26,10 +26,6 @@ const opened: Promise<Record<DeviceName, Shared>> = Promise.all([
 
 let online = true;
 
-async function syncDevices(laptop: Shared, phone: Shared): Promise<void> {
-  await sync(laptop, (request) => phone.use((db) => db.answerSync(request)));
-}
-
 function seed(db: HeldDb<Schema>): void {
   const titles = ["Buy milk", "Ship the release", "Book flights"];
   const nowMs = Date.now();
@@ -76,7 +72,7 @@ async function handle(request: DemoRequest): Promise<DemoReply> {
       online = request.online;
       break;
   }
-  if (online) await syncDevices(dbs.laptop, dbs.phone);
+  if (online) await sync(dbs.laptop, (request) => dbs.phone.use((db) => db.answerSync(request)));
   return {
     kind: "state",
     online,

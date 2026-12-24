@@ -1,16 +1,14 @@
-//! The API that a binding to another language exposes. The only binding is JavaScript's, wasm.rs.
+//! The API that JavaScript's binding, wasm.rs, exposes.
 //!
-//! A binding differs from a Rust program in two ways, and this module handles each one once:
+//! JavaScript cannot use `Db` directly, for two reasons. This module handles each one:
 //! - Values cross as JSON. So every call here takes and returns `serde_json` values, in the shapes
-//!   that packages/core/src/wasm.d.ts describes. A binding only converts them to its own language.
+//!   that packages/core/src/wasm.d.ts describes. The binding only converts them to JavaScript.
 //!   `get` and `query` return records as JSON text instead, copied from the stored records without
-//!   parsing them. A binding parses that text once, in its own language.
-//! - The other language cannot hold a Rust borrow between calls. So a `Database` is a handle that
-//!   can be shared, and a transaction is set aside between the calls on its `Transaction`.
+//!   parsing them. The binding parses that text once, in JavaScript.
+//! - JavaScript cannot hold a Rust borrow between calls. So a transaction is set aside
+//!   between the calls on its `Transaction`.
 //!
-//! Errors are `crate::Error`. `Error::code` names the kind of each, the same in every language.
-//!
-//! A Rust program has no such limits, and uses `Db` directly.
+//! Errors are `crate::Error`. `Error::code` names the kind of each, and is the error's `code` in TypeScript.
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -134,9 +132,7 @@ fn query_options(options: Option<&Json>) -> Result<Query> {
     options.map_or_else(|| Ok(Query::default()), Query::parse)
 }
 
-/// A database, as a handle that a binding can share. Cloning the handle gives another handle to the
-/// same database. It belongs to the thread that opened it.
-#[derive(Clone)]
+/// A database, as a binding holds it. It belongs to the thread that opened it.
 pub struct Database {
     inner: Rc<RefCell<Inner>>,
 }
@@ -157,23 +153,6 @@ impl Database {
         Database {
             inner: Rc::new(RefCell::new(inner)),
         }
-    }
-
-    /// Opens the database in the file at `path`, and creates the file if there is none. See
-    /// `Db::open_file` for `device`.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn open(path: impl AsRef<std::path::Path>, device: &str) -> Result<Database> {
-        Db::open(path, device).map(Database::new)
-    }
-
-    /// Opens an empty database in memory. See `Db::open_file` for `device`.
-    pub fn in_memory(device: &str) -> Result<Database> {
-        Db::in_memory(device).map(Database::new)
-    }
-
-    /// Opens a database in memory from the bytes of a database's file, as `to_bytes` gives them.
-    pub fn from_bytes(bytes: Vec<u8>, device: &str) -> Result<Database> {
-        Db::from_bytes(bytes, device).map(Database::new)
     }
 
     fn with<T>(&self, run: impl FnOnce(&mut Db) -> Result<T>) -> Result<T> {
@@ -213,28 +192,26 @@ impl Database {
         Ok(returned)
     }
 
-    /// The database's whole file, to save elsewhere or to open with `from_bytes`.
+    /// The database's whole file, to save elsewhere or to put in another file.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.with(|db| db.to_bytes())
     }
 
-    /// Reads everything in the file and checks it. Fails where the file is
-    /// damaged.
+    /// Reads everything in the file and checks it. Fails where the file is damaged.
     pub fn verify(&self) -> Result<()> {
         self.with(|db| db.verify())
     }
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
     /// answers with what the request asks for. The answer is
-    /// `{ root, ranges, changes }`. Each part except the root is left out when
-    /// empty.
+    /// `{ root, ranges, changes }`. Each part except the root is left out when empty.
     pub fn answer_sync(&self, request: &Json) -> Result<Json> {
         let request = SyncRequest::from_json(request)?;
         self.with(|db| Ok(db.answer_sync(&request)?.to_json()))
     }
 
     /// Starts a sync with another copy. Send `syncer.request().to_json()` there, and give its
-    /// answer to `sync_step`. A binding whose requests are asynchronous syncs this way.
+    /// answer to `sync_step`.
     pub fn start_sync(&self) -> Result<Syncer> {
         self.with(|db| db.start_sync())
     }
@@ -247,7 +224,7 @@ impl Database {
     }
 
     /// Releases the file, so that it can be opened again. Every later call on this
-    /// database, from any handle to it, fails. Closing a closed database does nothing.
+    /// database fails. Closing a closed database does nothing.
     pub fn close(&self) -> Result<()> {
         let mut inner = self.inner.borrow_mut();
         if inner.in_transaction() {
@@ -277,7 +254,7 @@ impl Operations for Database {
 /// see its own writes.
 #[derive(Clone)]
 pub struct Transaction {
-    /// Weak, so a `Transaction` that the other language still holds does not keep a closed
+    /// Weak, so a `Transaction` that JavaScript still holds does not keep a closed
     /// database's file open.
     inner: Weak<RefCell<Inner>>,
     open: Weak<Open>,

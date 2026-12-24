@@ -27,9 +27,9 @@ impl Rng {
 /// A crash keeps or loses whole sectors, never part of one.
 pub const SECTOR_BYTES: u64 = 512;
 
-pub enum Unsynced {
-    Write { offset_bytes: u64, bytes: Vec<u8> },
-    SetLen(u64),
+pub struct Unsynced {
+    offset_bytes: u64,
+    bytes: Vec<u8>,
 }
 
 /// A file as a crash sees it. What has been synced is safe. Each write since then may be kept,
@@ -40,7 +40,7 @@ pub struct Disk {
     pub unsynced: Vec<Unsynced>,
     /// What reads see: `durable` with `unsynced` applied.
     pub current: Vec<u8>,
-    /// How many more writes, truncations and syncs succeed before the disk fails.
+    /// How many more writes and syncs succeed before the disk fails.
     pub fails_in: Option<u64>,
     /// Set by the failure. Every write after it fails too, until `crash`.
     pub failed: bool,
@@ -74,13 +74,12 @@ impl Disk {
         let mut image = std::mem::take(&mut self.durable);
         // Sometimes lose everything unsynced, or keep all of it. Luck alone rarely gives these two cases.
         let fate_of_all = rng.below(4);
-        for unsynced in self.unsynced.drain(..) {
+        for Unsynced { offset_bytes, bytes } in self.unsynced.drain(..) {
             let fate = if fate_of_all < 2 { fate_of_all } else { rng.below(3) };
-            match unsynced {
-                _ if fate == 0 => {}
-                Unsynced::SetLen(length_bytes) => image.resize(length_bytes as usize, 0),
-                Unsynced::Write { offset_bytes, bytes } if fate == 1 => write_at(&mut image, offset_bytes, &bytes),
-                Unsynced::Write { offset_bytes, bytes } => {
+            match fate {
+                0 => {}
+                1 => write_at(&mut image, offset_bytes, &bytes),
+                _ => {
                     let mut start = 0;
                     while start < bytes.len() {
                         let at = offset_bytes + start as u64;
@@ -120,21 +119,12 @@ impl Storage for Handle {
         let mut disk = self.0.lock().unwrap();
         let fault = disk.fault();
         // A write that fails may still have reached the disk in part. `crash` decides.
-        disk.unsynced.push(Unsynced::Write {
+        disk.unsynced.push(Unsynced {
             offset_bytes,
             bytes: bytes.to_vec(),
         });
         fault?;
         write_at(&mut disk.current, offset_bytes, bytes);
-        Ok(())
-    }
-
-    fn set_len(&self, length_bytes: u64) -> starlingdb::Result<()> {
-        let mut disk = self.0.lock().unwrap();
-        let fault = disk.fault();
-        disk.unsynced.push(Unsynced::SetLen(length_bytes));
-        fault?;
-        disk.current.resize(length_bytes as usize, 0);
         Ok(())
     }
 

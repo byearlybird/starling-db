@@ -52,9 +52,6 @@ write instead.
 
   The type of `db` is `HeldDb`: `Db` without `close`.
 
-- **Repeated gets by ID are about twice as fast,** and gets spread over more records than the cache
-  holds are about twice as slow, at about 0.01 ms each.
-
 ### Removed
 
 - **The command line tool, `@starlingdb/cli`.** To look into a file, open it with `Db`. To merge two
@@ -74,36 +71,25 @@ write instead.
   }
   ```
 
-  In Rust, `Tx::count_by` is gone too.
-
 - **`deletedCount`.** Use the length of `deletedIds`.
+- **`truncate`, from `SyncFile`.** The database never calls it, so a file of your own can leave it out.
 - **The `create` option of `diskFile`.** It always creates a missing file. To refuse one, check for it first.
 - **The client's `onChange` in `@starlingdb/worker`.** Call `onChange` on each database.
 - **`SyncedObject.sync`.** Send the request to `fetch`, or answer it with `this.db.answerSync`.
-- **Rust: `merge_from`,** on `Db` and in `api`. To merge two files, open both and sync them:
-  `ours.sync(|request| theirs.answer_sync(request), |_changed| {})`.
-- **Rust: every call that compares two copies.** These are `Db::diff`, `Db::diff_decoded`, `Db::conflicts` and
-  `records::compare`, and in `api`, `diff`, `conflicts`, `record_fields` and `record_diff`.
-- **Rust: `Record` and `Field`,** the decoded form of a record, and `Display` for `Stamp`. Read a record with
-  `Tx::get` and its stamps with `Tx::stamps`.
-- **Rust: `Db::size_bytes`.** Use the length of `to_bytes`.
-- **Rust: `Db::change`, `Tx::deleted_count` and `api::Database::sync`.** Use `changes`, the length of
-  `deleted_ids`, and `start_sync` with `sync_step`. In `api`, `changes` is gone too: sync instead.
-- **Rust: the locking in `api`.** An `api::Database` stays on the thread that opened it. A `Db` can still move
-  between threads.
-- **Rust: `Db::close`.** Drop the `Db`. There is nothing left to flush.
+- **The Rust API.** StarlingDB is for TypeScript for now, and Rust is planned for later. The engine is
+  still a Rust crate, but it holds only what the TypeScript packages use.
 
 ### Fixed
 
 - **A write is flushed to disk before its call finishes.** Before, a system crash or a power cut could
   take back the last write, even one that a sync had already sent. The device's next write to that
-  record then looked like the same write, and a merge could keep the older value. Each write now flushes
-  the file twice, not once. To make many changes, put them in one `transaction`, which costs the same as
-  one write.
+  record then looked like the same write, and a merge could keep the older value. To make many changes,
+  put them in one `transaction`, which flushes once for all of them, or twice for a large one.
 
   A power cut can still take back recent writes where a flush stops short of the drive itself. In a
-  browser, the browser decides that. In Rust on macOS, a flush doesn't empty the drive's own cache.
+  browser, the browser decides that.
 
+- **`handleSync` takes a `Db` that has a schema.** Before, the types refused one.
 - **A call on a closed `Db` fails with the code `"closed"`.** Before, its error had no code and spoke of a
   null pointer.
 
