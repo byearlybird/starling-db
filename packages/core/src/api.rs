@@ -17,10 +17,9 @@ use std::rc::{Rc, Weak};
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Db, Tx};
+use crate::db::{Db, Suspended, Tx};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
-use crate::slots::Suspended;
 use crate::sync::{SyncReply, SyncRequest, SyncStep, Syncer};
 use crate::{Error, Result};
 
@@ -241,7 +240,7 @@ impl Database {
         self.with(|db| db.to_bytes())
     }
 
-    /// Reads everything in the file and checks it against its hashes. Fails where the file is
+    /// Reads everything in the file and checks it. Fails where the file is
     /// damaged.
     pub fn verify(&self) -> Result<()> {
         self.with(|db| db.verify())
@@ -249,7 +248,7 @@ impl Database {
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
     /// answers with what the request asks for. The answer is
-    /// `{ root, nodes, changes, want, gone }`. Each part except the root is left out when
+    /// `{ root, ranges, changes }`. Each part except the root is left out when
     /// empty.
     pub fn answer_sync(&self, request: &Json) -> Result<Json> {
         let request = SyncRequest::from_json(request)?;

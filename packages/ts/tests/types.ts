@@ -181,8 +181,12 @@ export { open, byPriority, byList, title };
 const syncer = db.startSync();
 const step: { same?: boolean } = db.syncStep(syncer, db.answerSync(syncer.request()));
 void step;
-db.answerSync({ v: 1, nodes: "", keys: ["todos/t1"] });
-db.answerSync({ v: 1, changes: [] });
+db.answerSync({
+  v: 2,
+  ranges: [["todos/", null, null]],
+  want: [["todos/t1"], ["todos/t2", ["title"]]],
+});
+db.answerSync({ v: 2, changes: [] });
 // @ts-expect-error a request says its version
 db.answerSync({ changes: [] });
 // @ts-expect-error a request has no such part

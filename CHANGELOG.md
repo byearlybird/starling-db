@@ -8,6 +8,14 @@ write instead.
 
 ### Changed
 
+- **The file has a new format, and files of earlier versions do not open.** They fail with `"damaged"`.
+  Nothing is lost if the records are on a server that you can still sync with: move them there with
+  the old version. Everyday writes and reads by ID are faster, and files are smaller.
+- **Sync has a new protocol, version 2.** Update the server and its devices together. A copy refuses a
+  request of another version with `"version"`. What `Db.root` returns differs from earlier versions
+  too. As before, two copies that hold the same records have the same root.
+- **A collection's name and a record's ID take at most 200 bytes each.** Longer ones fail with
+  `"invalid"`.
 - **A query refuses `undefined` in a condition.** It fails with `"invalid"`. Before, the condition was
   left out, so `{ done: false, list: undefined }` matched the records of every list. To leave a
   condition out, leave out its field.

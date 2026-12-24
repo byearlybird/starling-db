@@ -66,15 +66,15 @@ fn every_error_has_a_code() {
     db.delete("todos", "t1").unwrap(); // deleting again changes nothing
     assert_eq!(code(db.insert("todos", "t1", &json!({}))), "deleted");
     assert_eq!(code(db.update("todos", "t1", &json!({}))), "deleted");
-    assert_eq!(code(db.answer_sync(&json!({ "v": 2 }))), "version");
+    assert_eq!(code(db.answer_sync(&json!({ "v": 3 }))), "version");
     assert_eq!(code(db.answer_sync(&json!({ "v": "1" }))), "invalid");
-    db.answer_sync(&json!({ "v": 1 })).unwrap();
+    db.answer_sync(&json!({ "v": 2 })).unwrap();
     assert_eq!(code(db.answer_sync(&json!({}))), "invalid");
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
     assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
     assert_eq!(
-        code(db.answer_sync(&json!({ "v": 1, "changes": [{ "collection": "todos" }] }))),
+        code(db.answer_sync(&json!({ "v": 2, "changes": [{ "collection": "todos" }] }))),
         "invalid"
     );
     assert_eq!(code(Database::from_bytes(b"not a database".to_vec(), "a")), "damaged");

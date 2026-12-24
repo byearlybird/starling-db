@@ -606,7 +606,7 @@ fn a_suspended_transaction_resumes_with_its_writes_until_something_else_commits(
 #[test]
 fn a_store_in_memory_ends_up_as_one_on_disk_does() {
     let (mut disk, mut memory) = (open("memory-twin", "laptop"), Db::in_memory("laptop").unwrap());
-    // Many commits, so slots are freed and reused.
+    // Many commits, so pages are freed and reused.
     for db in [&mut disk, &mut memory] {
         for i in 0..300 {
             let mut tx = db.begin();

@@ -127,30 +127,22 @@ export type Change = { collection: string; id: string; record: string };
  */
 export type SyncRequest = {
   /**
-   * The version of the sync protocol that the asking copy speaks. It is 1 today. A copy refuses a
-   * request of a later version than it knows, with the error code "version".
+   * The version of the sync protocol that the asking copy speaks. It is 2 today. A copy refuses a
+   * request of another version than its own, with the error code "version".
    */
   v: number;
   /**
-   * The root that the asking copy knows. It is its own in the first request, and then the answering
-   * copy's as of the last answer. If the answering copy's root is another, its answer ends with the
-   * summary of its root, if that fits.
+   * Ranges of records to compare, each with the fingerprint of what the asking copy holds there. A
+   * range goes from one name up to another, not including it. A name is `<collection>/<id>` or the
+   * start of one. Everything is after `""`. `to` is `null` for no end, and `root` is `null` for no
+   * records.
    */
-  root?: string;
+  ranges?: [from: string, to: string | null, root: string | null][];
   /**
-   * The nodes of the answering copy's tree whose summaries the asking copy wants. Each node is 32
-   * hex characters, and all of them come in one string.
+   * The records that the asking copy wants, each as `<collection>/<id>`. With `fields`, it wants only
+   * those fields.
    */
-  nodes?: string;
-  /** The records that the asking copy wants, by their keys in the tree. */
-  keys?: string[];
-  /**
-   * Records that both copies hold and that differ. Each is a key with the outline of the asking
-   * copy's record. The outline is the record's text without the values. The answer brings the
-   * fields that the other copy's record wins. In `want`, it names the fields that the other record
-   * does not win.
-   */
-  have?: [key: string, outline: string][];
+  want?: [name: string, fields?: string[]][];
   /** Records that the asking copy sends. The answering copy merges them in first. */
   changes?: Change[];
 };
@@ -162,28 +154,27 @@ export type SyncRequest = {
 export type SyncReply = {
   /** The answering copy's root when it answers. It is `null` when the copy holds no records. */
   root: string | null;
+  /** What it says of each range the request asked about, in the order asked, for as many as fit. */
+  ranges?: SyncRangeReply[];
   /**
-   * Summaries of the nodes that the request asked for, as many as fit. Then the summary of the
-   * root, if the asking copy does not know it. A summary holds a node's keys and the hashes of its
-   * values and children.
-   */
-  nodes?: string[];
-  /**
-   * The records that the request asked for, as many as fit. For records in `have`, it holds only
-   * the fields that win.
+   * The records that the request asked for, as many as fit. Then the records of each range where the
+   * asking copy holds none.
    */
   changes?: Change[];
-  /**
-   * The keys in `have` whose record on the asking copy wins some fields. Each key comes with the
-   * names of those fields. The asking copy sends those fields next.
-   */
-  want?: [key: string, fields: string[]][];
-  /**
-   * Says that the answering copy no longer holds something that the request asked for, because the
-   * copy was written to in the meantime.
-   */
-  gone?: boolean;
 };
+
+/**
+ * What a copy says of a range of its records. One of these:
+ * - `null`: it holds the same there.
+ * - The range cut into parts, with the fingerprint of what it holds in each. There is one more part
+ *   than there are cuts.
+ * - A list of the records it holds there. `outline` is the record's text without the values, and
+ *   `version` is the start of its hash. `next` is where the list stopped, if the rest did not fit.
+ */
+export type SyncRangeReply =
+  | null
+  | { cuts: string[]; roots: (string | null)[] }
+  | { records: [name: string, outline: string, version: string][]; next?: string };
 
 /**
  * A record that a merge changed in this database, so the app should read it again. Its collection
@@ -214,7 +205,7 @@ export type SyncFile = {
  * - "exists": `insert` was given an ID that a live record already has
  * - "not-found": `update` or `delete` was given an ID that no record has ever had
  * - "deleted": `insert` or `update` was given the ID of a deleted record, which stays retired
- * - "version": the other copy speaks a newer sync protocol, so update this one
+ * - "version": the other copy speaks another version of the sync protocol, so update the older one
  * - "damaged": the file, or a record from another copy, does not hold what it should
  * - "busy": the file is open elsewhere
  * - "unusable": a write failed earlier, so open the database again
@@ -406,7 +397,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   toBytes(): Uint8Array<ArrayBuffer>;
   /**
-   * Reads everything in the file and checks it against its hashes. Throws where the file is
+   * Reads everything in the file and checks it. Throws where the file is
    * damaged. Other calls check only what they read, against a cheaper checksum. So damage
    * elsewhere goes unfound until something reads it.
    */
@@ -417,7 +408,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * as fits in 512 KB. It keeps nothing about who asked. So any copy may ask at any time, and a
    * lost request or answer needs no repair.
    *
-   * @throws {DbError} "version" if the request is of a newer protocol than this copy knows, and
+   * @throws {DbError} "version" if the request is of another protocol than this copy's, and
    * "invalid" if it is not a request.
    */
   answerSync(request: SyncRequest): SyncReply;

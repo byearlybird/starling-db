@@ -20,7 +20,6 @@ StarlingDB is in alpha, so the file format and the API can still change. The doc
 ```bash
 cargo test --release --workspace
 SIM_SEEDS=5000 cargo test --release --test simulation        # the simulation, over more seeds than the default 100
-cargo run --release --example bench_store 10000 "$(mktemp -d)"   # timings of the underlying store, as JSON
 cargo run --release --example bench_queries 10000            # the same queries on StarlingDB and on SQLite
 cargo run --release --example bench_crud 10000 "$(mktemp -d)"    # timings of everyday reads, writes and syncs
 ```
@@ -85,8 +84,8 @@ or a `Db`. It runs `db.startSync` and `db.syncStep`, and waits for each answer b
 copy remembers the other between syncs, and the answering copy keeps nothing between requests.
 
 Each request goes through `exchange`, which resolves to the other copy's `db.answerSync(request)`.
-A request says which version of the protocol it speaks, as `v`. A copy refuses a later version than
-it knows, with the error code `"version"`.
+A request says which version of the protocol it speaks, as `v`. A copy refuses another version than
+its own, with the error code `"version"`.
 Requests and answers are plain JSON.
 
 - `sync(db, exchange, { onChange })` calls `onChange` with the records each answer changed on the
@@ -96,17 +95,23 @@ Requests and answers are plain JSON.
 
 ### How a sync works
 
-The two copies compare the trees that hold their records, starting from the root. A node's hash
-covers every record under it. So if the device also holds a node, the sync skips that node and
-everything below it. For the other nodes, the device fetches their summaries one level at a time.
-A summary holds keys and the hashes of values and children, never the records. From these, the
-device works out exactly which records differ. It then fetches the other copy's version of each
-one, and sends its own.
+Records have an order: by collection, then by ID. The device names a range of them, and sends the
+fingerprint of what it holds there. It starts with one range for everything. If the server holds the
+same there, that range is done. If not, the server cuts the range into parts and sends its own
+fingerprint of each, and the device asks about the parts that differ. Once a part holds 64 records or
+fewer, the server lists them, with the stamp of each field but not the values. From these, the device
+works out exactly which fields each copy lacks. It then fetches some and sends others.
+
+A fingerprint is a hash of a sum: the hashes of the records, added up. A sum is cheap to keep up to
+date. The file is a B+tree, and each entry of its upper pages holds the sum of the records below it.
+This way to sync is called
+[range-based set reconciliation](https://arxiv.org/abs/2212.13567). The top of `sync.rs` describes the
+protocol.
 
 ### Sync cost
 
-A sync is one request when nothing changed. When one record changed on each side, a sync takes five
-to seven requests and about 25 KB of JSON in all. This holds from 10,000 records to a million, and
+A sync is one request when nothing changed. When one record changed on each side, a sync takes four
+or five requests and 10 to 20 KB of JSON in all. This holds from 10,000 records to a million, and
 only the changed records travel. To measure it, run
 `cargo run --release --example bench_sync <records> <dir>`.
 
@@ -115,7 +120,7 @@ record larger than that limit travels alone.
 
 Every sync works the same way, even if one copy has no records. The device compares, trades the
 records that differ, and repeats until both roots are the same. Each comparison stops at about 512 KB
-of summaries or keys, and the next one finds the rest. So a sync that moves many records, such as a
+of lists, and the next one finds the rest. So a sync that moves many records, such as a
 first one, holds little of them in memory at a time.
 
 Some cases need no repair: a lost answer, or a copy the server has never seen. Just sync again.
@@ -209,20 +214,20 @@ Where the tests and examples are:
 
 Each layer uses only the layers above it. Paths are within `packages/core`.
 
-| File                                 | What it does                                                                                                                                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/hash.rs`, `src/text.rs`         | The hash the tree is built on, and the escaping of the text it hashes                                                                                                                                        |
-| `src/mst.rs`                         | Merkle search tree: get, range, put, remove, diff, and the node hashes a sync compares                                                                                                                       |
-| `src/file.rs`                        | The one file a store lives in: a file on disk, an OPFS file, or bytes in memory. Each sits behind the `Storage` trait, which the simulation's disk also implements. This is the only platform-specific code. |
-| `src/slots.rs`, `src/slot_format.rs` | The tree's layout in that file: reusable slots and transactions (`SlotStore`)                                                                                                                                |
-| `src/records.rs`                     | A record's encoding and the merge rule (pure)                                                                                                                                                                |
-| `src/query.rs`                       | Filters, ordering and counts (pure)                                                                                                                                                                          |
-| `src/db.rs`                          | Collections, writes, queries and merging (`Db`)                                                                                                                                                              |
-| `src/sync.rs`                        | The rules for syncing one copy with another by comparing the hashes of their trees' nodes, and the JSON they exchange                                                                                        |
-| `src/api.rs`                         | `Db` as every language's binding exposes it: JSON in and out, errors with a code, and a handle to share                                                                                                      |
-| `src/wasm.rs`, `src/wasm.d.ts`       | `api` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                                |
+| File                           | What it does                                                                                                                                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/hash.rs`                  | The hash of a record, and the sum of the hashes of many                                                                                                                                                         |
+| `src/file.rs`                  | The one file a database lives in: a file on disk, an OPFS file, or bytes in memory. Each sits behind the `Storage` trait, which the simulation's disk also implements. This is the only platform-specific code. |
+| `src/pages.rs`                 | A sorted map of bytes in that file: a copy-on-write B+tree with transactions, which knows the sum of any range                                                                                                  |
+| `src/records.rs`               | A record's encoding and the merge rule (pure)                                                                                                                                                                   |
+| `src/keys.rs`                  | A record's key in the map                                                                                                                                                                                       |
+| `src/query.rs`                 | Filters, ordering and counts (pure)                                                                                                                                                                             |
+| `src/db.rs`                    | Collections, writes, queries and merging (`Db`)                                                                                                                                                                 |
+| `src/sync.rs`                  | The rules for syncing one copy with another by comparing ranges, and the JSON they exchange                                                                                                                     |
+| `src/api.rs`                   | `Db` as every language's binding exposes it: JSON in and out, errors with a code, and a handle to share                                                                                                         |
+| `src/wasm.rs`, `src/wasm.d.ts` | `api` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                                   |
 
-The file format is described at the top of `slots.rs` and `slot_format.rs`. A record's format is
+The file format is described at the top of `pages.rs` and `keys.rs`. A record's format is
 described at the top of `records.rs`.
 
 ## Example apps

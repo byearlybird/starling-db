@@ -59,8 +59,8 @@ test("two devices sync through a server's copy", async () => {
   expect(await syncAll(laptop, exchange)).toEqual({ changed: [], same: true });
   // The laptop sent its root, learned that the server holds nothing, and sent its record.
   expect(requests).toEqual([
-    { v: 1, root: (await laptop.use((db) => db.root()))! },
-    { v: 1, changes: [expect.objectContaining({ id: "a" })] },
+    { v: 2, ranges: [["", null, (await laptop.use((db) => db.root()))!]] },
+    { v: 2, changes: [expect.objectContaining({ id: "a" })] },
   ]);
   expect(await syncAll(phone, exchange)).toEqual({
     changed: [{ collection: "todos", id: "a" }],
@@ -89,8 +89,8 @@ test("two devices sync through a server's copy", async () => {
 
   requests.length = replies.length = 0;
   await sync(phone, exchange);
-  expect(requests).toEqual([{ v: 1, root: db.root()! }]);
-  expect(replies).toEqual([{ root: db.root()! }]);
+  expect(requests).toEqual([{ v: 2, ranges: [["", null, db.root()!]] }]);
+  expect(replies).toEqual([{ root: db.root()!, ranges: [null] }]);
 });
 
 test("a sync moves what differs, within 512 KB a message", async () => {
@@ -146,7 +146,7 @@ test("an answer that never arrives needs no making up for", async () => {
 
 test("onChange hears of what arrived before a sync failed", async () => {
   const { db, exchange } = server();
-  db.transaction(todos(9000));
+  db.transaction(todos(20_000));
   const phone = await inMemory("phone");
   const lists: Changed[][] = [];
   const failsOnceSomeArrived: Exchange = (request) =>
@@ -203,7 +203,7 @@ test("a Db syncs too, any copy can answer, and an error in onChange leaves what 
   await phone.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
   const answer: Exchange = (request) => phone.use((db) => db.answerSync(request));
 
-  // The phone's root differs, so it answers with its root's summary. From that, the laptop knows
+  // The phone's root differs, so it answers with a list of its records. From that, the laptop knows
   // which records differ. It asks for one and sends the other.
   const requests: SyncRequest[] = [];
   const synced = await syncAll(laptop, async (request) => {
@@ -212,11 +212,10 @@ test("a Db syncs too, any copy can answer, and an error in onChange leaves what 
   });
   expect(synced).toEqual({ changed: [{ collection: "todos", id: "b" }], same: true });
   expect(requests).toEqual([
-    { v: 1, root: expect.any(String) },
+    { v: 2, ranges: [["", null, expect.any(String)]] },
     {
-      v: 1,
-      root: expect.any(String),
-      keys: ["todos/b"],
+      v: 2,
+      want: [["todos/b"]],
       changes: [expect.objectContaining({ id: "a" })],
     },
   ]);
@@ -233,9 +232,9 @@ test("a Db syncs too, any copy can answer, and an error in onChange leaves what 
 
 test("a request that is not one changes nothing", async () => {
   const { db } = server();
-  expect(() => db.answerSync({ v: 1, nodes: "abc" })).toThrow("`nodes`");
+  expect(() => db.answerSync({ v: 2, ranges: "abc" as any })).toThrow("`ranges`");
   expect(() =>
-    db.answerSync({ v: 1, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
+    db.answerSync({ v: 2, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
   ).toThrow("not a record");
   expect(db.root()).toBeUndefined();
 });
@@ -418,10 +417,10 @@ test("a request says which protocol it speaks, and a newer one is refused", asyn
   const laptop = await inMemory("laptop");
   await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
   await sync(laptop, exchange);
-  expect(requests.every((request) => request.v === 1)).toBe(true);
-  expect(() => db.answerSync({ v: 2 })).toThrow(expect.objectContaining({ code: "version" }));
-  // A request that knows no root is told the summary of this one.
-  expect(db.answerSync({ v: 1 })).toEqual({ root: db.root() ?? null, nodes: [expect.any(String)] });
+  expect(requests.every((request) => request.v === 2)).toBe(true);
+  expect(() => db.answerSync({ v: 3 })).toThrow(expect.objectContaining({ code: "version" }));
+  // A request that asks for nothing is told the root.
+  expect(db.answerSync({ v: 2 })).toEqual({ root: db.root()! });
 });
 
 test("sync over HTTP: a bad request is answered 400, and a failure carries its status", async () => {
@@ -429,13 +428,13 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
   const post = (body: string) =>
     handleSync(new Request("https://example.test/sync", { method: "POST", body }), db);
   expect((await post("not json")).status).toBe(400);
-  const notOne = await post(JSON.stringify({ v: 1, nodes: "abc" }));
-  expect([notOne.status, await notOne.text()]).toEqual([400, expect.stringContaining("`nodes`")]);
-  const newer = await post(JSON.stringify({ v: 2 }));
-  expect([newer.status, await newer.text()]).toEqual([400, expect.stringContaining("version 2")]);
+  const notOne = await post(JSON.stringify({ v: 2, ranges: "abc" }));
+  expect([notOne.status, await notOne.text()]).toEqual([400, expect.stringContaining("`ranges`")]);
+  const newer = await post(JSON.stringify({ v: 3 }));
+  expect([newer.status, await newer.text()]).toEqual([400, expect.stringContaining("version 3")]);
   // A record that is not one is the request's fault too, and not damage in the server's file.
   const badRecord = await post(
-    JSON.stringify({ v: 1, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
+    JSON.stringify({ v: 2, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
   );
   expect([badRecord.status, await badRecord.text()]).toEqual([
     400,
@@ -443,7 +442,7 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
   ]);
   expect(db.root()).toBeUndefined();
   expect((await post("{}")).status).toBe(400);
-  expect((await post(JSON.stringify({ v: 1 }))).status).toBe(200);
+  expect((await post(JSON.stringify({ v: 2 }))).status).toBe(200);
   expect((await handleSync(new Request("https://example.test/sync"), db)).status).toBe(405);
 
   // The client's half, with `fetch` going straight to the server's half.
@@ -495,7 +494,7 @@ test("an answer that is not one is refused, not taken for a copy with no records
   // For example, the body of a server's error, passed on without checking its status.
   const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
   await expect(sync(laptop, exchange)).rejects.toThrow("`root`");
-  expect(server().db.answerSync({ v: 1 })).toEqual({ root: null });
+  expect(server().db.answerSync({ v: 2 })).toEqual({ root: null });
 });
 
 test("an answer that brings nothing asked for ends the sync, where it would have asked again without end", async () => {

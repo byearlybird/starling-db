@@ -2,20 +2,20 @@
 //! other copy.
 //!
 //! Each layer uses only the ones above it in this list:
-//! - `mst`: a Merkle search tree. Equal contents have equal root hashes, and differences are cheap to find
-//! - `file`: the one file that holds a store. It is on disk natively, and in OPFS in a browser
-//! - `slots`, `slot_format`: the tree's layout in that file, with transactions (`SlotStore`)
+//! - `file`: the one file that holds a database. It is on disk natively, and in OPFS in a browser
+//! - `pages`: a sorted map of bytes in that file, with transactions (`Pages`). It knows the sum of the
+//!   records in any range of keys (`hash`), so differences are cheap to find
 //! - `records`: what a record is, its encoding, and the rule that merges two copies
+//! - `keys`: a record's key in the map
 //! - `query`: filters, ordering and counts over records
-//! - `db`: collections of records in a store: writes, queries and merging (`Db`)
-//! - `sync`: how one copy syncs with another by comparing their trees, and the JSON of the sync messages
+//! - `db`: collections of records in a file: writes, queries and merging (`Db`)
+//! - `sync`: how one copy syncs with another by comparing ranges, and the JSON of the sync messages
 //! - `api`: `Db` as the JavaScript binding exposes it: JSON in and out, behind a handle to share
 //! - `wasm`: `api` as a JavaScript class, when built for a browser
 //!
 //! The API is `Db` and what it gives and takes, `api` for bindings, and `file` for a database kept
-//! somewhere of your own. The modules under them (`mst`, `slots`, `slot_format`, `hash`, `text`)
-//! are reachable for this crate's own tests and benchmarks. They are not part of the API, and may
-//! change in any release.
+//! somewhere of your own. The modules under them (`pages`, `keys`, `hash`) are reachable for this crate's
+//! own tests and benchmarks. They are not part of the API, and may change in any release.
 //!
 //! ```
 //! use serde_json::json;
@@ -62,21 +62,15 @@ pub mod wasm;
 pub mod hash;
 #[doc(hidden)]
 #[allow(missing_docs)]
-pub mod mst;
+pub mod keys;
 #[doc(hidden)]
 #[allow(missing_docs)]
-pub mod slot_format;
-#[doc(hidden)]
-#[allow(missing_docs)]
-pub mod slots;
-#[doc(hidden)]
-#[allow(missing_docs)]
-pub mod text;
+pub mod pages;
 
 pub use db::{Change, Changed, Db, Found, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Stamp, Values};
-pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer};
+pub use sync::{MIN_SYNC_BUDGET_BYTES, Range, RangeReply, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer, Want};
 
 /// Why a call failed. `code` names the kind in one word, the same in every language's API.
 ///
@@ -102,7 +96,7 @@ pub enum Error {
     /// The file is open elsewhere, in this process or another. The file itself is fine. Opening it
     /// again works once the other user has closed it.
     Busy(String),
-    /// A sync request is of a later version than this copy reads. Update the copy that answers.
+    /// A sync request is of another version than this copy reads. Update the copy that is behind.
     Version(String),
     /// The database was closed, so it must be opened again.
     Closed(String),
@@ -119,7 +113,7 @@ impl Error {
     /// - `"not-found"`: an update or a delete named a record that this copy has never held
     /// - `"deleted"`: a write named an ID that was deleted
     /// - `"busy"`: the file is open elsewhere
-    /// - `"version"`: a sync request is of a later version than this copy reads
+    /// - `"version"`: a sync request is of another version than this copy reads
     /// - `"closed"`: the database was closed
     ///
     /// ```

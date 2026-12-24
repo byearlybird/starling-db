@@ -15,7 +15,7 @@ const REQUEST_AT_FAULT = new Set(["invalid", "version"]);
 /**
  * Answers one request of a device's sync, using `db`.
  * Pass `undefined` for `db` when the server no longer has the database. The answer is then 410.
- * A request that is not a sync request, or that speaks a newer protocol than this server knows,
+ * A request that is not a sync request, or that speaks another protocol than this server,
  * is answered 400 with the reason as text. Anything else that fails is thrown.
  *
  * @example

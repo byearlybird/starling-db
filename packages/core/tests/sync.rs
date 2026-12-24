@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use starlingdb::file::{File, Storage};
+use starlingdb::hash::hex;
 use starlingdb::{Change, Changed, Db, Error, MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
 
 fn db(device: &str) -> Db {
@@ -44,12 +45,19 @@ fn changed(ids: &[&str]) -> Vec<Changed> {
 /// One request as a test counts it.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 struct Trip {
-    /// Node summaries asked for and received.
-    nodes: usize,
+    /// Ranges asked about.
+    ranges: usize,
     /// Records sent, and records received.
     sent: usize,
     received: usize,
 }
+
+/// The first request of every sync: whether the two copies are the same.
+const ASK: Trip = Trip {
+    ranges: 1,
+    sent: 0,
+    received: 0,
+};
 
 /// What a sync cost: one `Trip` for each request, and the size of the largest request or answer, as
 /// JSON.
@@ -66,8 +74,8 @@ impl Cost {
     fn received(&self) -> usize {
         self.trips.iter().map(|trip| trip.received).sum()
     }
-    fn nodes(&self) -> usize {
-        self.trips.iter().map(|trip| trip.nodes).sum()
+    fn ranges(&self) -> usize {
+        self.trips.iter().map(|trip| trip.ranges).sum()
     }
 }
 
@@ -110,7 +118,7 @@ fn sync_within(device: &mut Db, server: &mut Db, budget_bytes: usize) -> (Vec<Ch
             assert!(reply_bytes <= budget_bytes, "an answer of {reply_bytes} bytes");
             cost.largest_bytes = cost.largest_bytes.max(request_bytes).max(reply_bytes);
             cost.trips.push(Trip {
-                nodes: reply.nodes.len(),
+                ranges: request.ranges.len(),
                 sent: request.changes.len(),
                 received: reply.changes.len(),
             });
@@ -137,10 +145,9 @@ fn two_devices_sync_through_a_servers_copy() {
     assert_eq!(
         cost.trips,
         [
-            Trip::default(),
-            // The answer brings the summary of the server's new root.
+            ASK,
             Trip {
-                nodes: 1,
+                ranges: 0,
                 sent: 1,
                 received: 0
             }
@@ -152,7 +159,7 @@ fn two_devices_sync_through_a_servers_copy() {
     assert_eq!(phone.root(), server.root());
 
     // With nothing new on either side, one request settles it and nothing travels.
-    assert_eq!(sync(&mut phone, &mut server).1.trips, [Trip::default()]);
+    assert_eq!(sync(&mut phone, &mut server).1.trips, [ASK]);
 
     // While apart, each device writes a different field of the record. Each field goes to the other
     // device.
@@ -178,14 +185,13 @@ fn a_sync_costs_by_what_differs_not_by_what_is_held() {
     assert!(cost.trips.len() > 3, "{} requests", cost.trips.len());
     assert_eq!(laptop.root(), server.root());
 
-    // One record changed on each side. Only the nodes on the paths to those two records are
-    // fetched. Each record's changed field travels one way, to the copy that lacks it.
+    // One record changed on each side. Only the ranges that hold those two records are asked about. Each record's changed field travels one way, to the copy that lacks it.
     update(&mut laptop, "t00042", json!({ "done": true }));
     update(&mut server, "t04200", json!({ "done": true }));
     let (arrived, cost) = sync(&mut laptop, &mut server);
     assert_eq!(arrived, changed(&["t04200"]));
     assert_eq!((cost.sent(), cost.received()), (1, 1));
-    assert!(cost.nodes() <= 12, "{} nodes", cost.nodes());
+    assert!(cost.ranges() <= 12, "{} ranges", cost.ranges());
     assert!(cost.trips.len() <= 6, "{} requests", cost.trips.len());
     assert!(cost.largest_bytes < 16 * 1024, "{} bytes", cost.largest_bytes);
     assert_eq!(laptop.root(), server.root());
@@ -550,8 +556,8 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
     sync(&mut laptop, &mut server);
     update(&mut laptop, "t00500", json!({ "done": true }));
 
-    // Another device's record reaches the server between the laptop's requests. So the nodes the
-    // laptop goes on to ask for are gone, or its root differs at the end. The sync compares again,
+    // Another device's record reaches the server between the laptop's requests. So the
+    // server's root differs at the end. The sync compares again,
     // so one call still ends with the same records.
     let mut requests = 0;
     let synced = laptop
@@ -600,11 +606,11 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
         strip(&mut reply);
         Ok(reply)
     };
-    let no_nodes: fn(&mut SyncReply) = |reply| reply.nodes.clear();
+    let no_ranges: fn(&mut SyncReply) = |reply| reply.ranges.clear();
     let refused = laptop
-        .sync_all(SYNC_BUDGET_BYTES, |request| empty(&mut server, request, no_nodes))
+        .sync_all(SYNC_BUDGET_BYTES, |request| empty(&mut server, request, no_ranges))
         .unwrap_err();
-    assert!(refused.to_string().contains("none of the nodes"), "{refused}");
+    assert!(refused.to_string().contains("none of the ranges"), "{refused}");
 
     let no_records: fn(&mut SyncReply) = |reply| reply.changes.clear();
     let refused = laptop
@@ -612,12 +618,12 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
         .unwrap_err();
     assert!(refused.to_string().contains("none of the records"), "{refused}");
 
-    // A root that keeps changing, with its summary and nothing that was asked for.
+    // A root that keeps changing, and nothing that was asked for.
     let only_root: fn(&mut SyncReply) = |reply| {
         let mut other = db("other");
         insert(&mut other, "elsewhere", "Unrelated");
         reply.root = other.root();
-        reply.nodes = vec![root_summary(&mut other)];
+        reply.ranges.clear();
         reply.changes.clear();
     };
     let mut requests = 0;
@@ -628,7 +634,7 @@ fn an_answer_that_brings_nothing_asked_for_is_refused() {
         }
         empty(&mut server, request, only_root)
     });
-    assert!(refused.unwrap_err().to_string().contains("none of the nodes"));
+    assert!(refused.unwrap_err().to_string().contains("none of the ranges"));
 
     // Unhindered, the same sync ends.
     assert!(
@@ -671,17 +677,21 @@ fn a_record_too_large_for_the_budget_travels_alone() {
     insert(&mut laptop, "small-here", "From the laptop");
     insert(&mut server, "small-there", "From the server");
 
-    // A message over the budget holds one record and nothing else.
-    let alone = |nodes: usize, keys: usize, changes: usize| (nodes, keys, changes) == (0, 0, 1);
+    // A message over the budget holds one record and nothing else, but for where a list of records
+    // stopped.
+    let alone = |ranges: usize, want: usize, changes: usize| ranges <= 1 && (want, changes) == (0, 1);
     let mut over = 0;
     let mut within = |request: &SyncRequest, server: &mut Db| {
         let reply = server.answer_sync_within(request, MIN_SYNC_BUDGET_BYTES)?;
         if request.to_json().to_string().len() > MIN_SYNC_BUDGET_BYTES {
-            assert!(alone(request.nodes.len(), request.keys.len(), request.changes.len()), "{request:?}");
+            assert!(
+                request.ranges.is_empty() && alone(0, request.want.len(), request.changes.len()),
+                "{request:?}"
+            );
             over += 1;
         }
         if reply.to_json().to_string().len() > MIN_SYNC_BUDGET_BYTES {
-            assert!(alone(reply.nodes.len(), 0, reply.changes.len()), "{reply:?}");
+            assert!(alone(reply.ranges.len(), 0, reply.changes.len()), "{reply:?}");
             over += 1;
         }
         Ok(reply)
@@ -708,57 +718,31 @@ fn a_record_too_large_for_the_budget_travels_alone() {
 }
 
 #[test]
-fn summaries_that_name_a_node_twice_are_refused() {
-    // Each node names the node below it as both of its children. Walked as a tree, forty of them
-    // would be a million million nodes.
-    let value = "0".repeat(32);
-    let mut summary = format!("0 - todos/a {value} -");
-    for level in 1..40 {
-        let (below, _) = starlingdb::mst::parse_summary(&summary).unwrap();
-        let below = starlingdb::hash::hex(&below);
-        summary = format!("{level} {below} todos/a {value} {below}");
-    }
-    let (root, _) = starlingdb::mst::parse_summary(&summary).unwrap();
-
-    let mut laptop = db("laptop");
-    insert(&mut laptop, "a", "Buy milk");
-    let mut syncer = laptop.start_sync().unwrap();
-    let reply = SyncReply {
-        root: Some(root),
-        nodes: vec![summary],
-        changes: Vec::new(),
-        want: Vec::new(),
-        gone: false,
-    };
-    let refused = laptop.sync_step(&mut syncer, &reply).unwrap_err().to_string();
-    assert!(refused.contains("twice"), "{refused}");
-}
-
-#[test]
 fn requests_and_replies_travel_as_json() {
     let (mut server, mut laptop) = (db("server"), db("laptop"));
     insert(&mut laptop, "a", "Buy milk");
     insert(&mut server, "b", "Call home");
 
+    // It asks about everything, from the start to no end.
     let mut syncer = laptop.start_sync().unwrap();
     let request = syncer.request().clone();
     let sent = request.to_json();
-    let laptop_root = starlingdb::hash::hex(&laptop.root().unwrap());
-    assert_eq!(sent, json!({ "v": 1, "root": laptop_root }));
+    let laptop_root = hex(&laptop.root().unwrap());
+    assert_eq!(sent, json!({ "v": 2, "ranges": [["", null, laptop_root]] }));
     assert_eq!(
         SyncRequest::from_json(&serde_json::from_str(&sent.to_string()).unwrap()).unwrap(),
         request
     );
 
-    // The roots differ, so the answer starts with the summary of the server's root. The summary
-    // holds the node's level and first child, then each key with its value's hash and the child
-    // after it.
+    // The roots differ, and the server holds few records, so it lists them: each one's name, its
+    // outline and the start of its hash.
     let reply = server.answer_sync(&request).unwrap();
     let answered = reply.to_json();
-    let server_root = starlingdb::hash::hex(&server.root().unwrap());
-    let summary = answered["nodes"][0].as_str().unwrap();
-    assert!(summary.starts_with("0 - todos/b ") && summary.ends_with(" -"), "{summary}");
-    assert_eq!(answered, json!({ "root": server_root, "nodes": [summary] }));
+    let server_root = hex(&server.root().unwrap());
+    let version = answered["ranges"][0]["records"][0][2].as_str().unwrap();
+    assert_eq!(version.len(), 16);
+    let listed = json!([["todos/b", "1.server\ndone\ntitle", version]]);
+    assert_eq!(answered, json!({ "root": server_root, "ranges": [{ "records": listed }] }));
     assert_eq!(SyncReply::from_json(&answered).unwrap(), reply);
 
     // The laptop now knows which records differ. It sends `a` and asks for `b`.
@@ -773,20 +757,17 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(
         sent,
         json!({
-            "v": 1,
-            "root": server_root,
-            "keys": ["todos/b"],
+            "v": 2,
+            "want": [["todos/b"]],
             "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ndone false\ntitle \"Buy milk\"" }],
         })
     );
     assert_eq!(&SyncRequest::from_json(&sent).unwrap(), syncer.request());
-    // The record it sent changed the server's root, so the answer ends with the new one's summary.
     let reply = server.answer_sync(syncer.request()).unwrap();
     assert_eq!(
         reply.to_json(),
         json!({
-            "root": starlingdb::hash::hex(&server.root().unwrap()),
-            "nodes": [reply.nodes[0]],
+            "root": hex(&server.root().unwrap()),
             "changes": [{ "collection": "todos", "id": "b", "record": "1.server\ndone false\ntitle \"Call home\"" }],
         })
     );
@@ -798,32 +779,58 @@ fn requests_and_replies_travel_as_json() {
         }
     );
 
-    // An empty copy knows no root. An empty copy's answer says it has none.
-    assert_eq!(db("empty").start_sync().unwrap().request().to_json(), json!({ "v": 1 }));
-
-    // A request from a newer protocol is refused, and the error says which side to update.
-    // A request must say its version.
-    let newer = SyncRequest::from_json(&json!({ "v": 2, "root": laptop_root })).unwrap_err();
-    assert!(matches!(newer, Error::Version(_)), "{newer}");
-    assert_eq!(newer.code(), "version");
-    let unversioned = SyncRequest::from_json(&json!({ "root": laptop_root })).unwrap_err();
-    assert_eq!(unversioned.code(), "invalid");
-    let nothing = db("empty").answer_sync(&SyncRequest::default()).unwrap();
-    assert_eq!(nothing.to_json(), json!({ "root": null }));
-    assert_eq!(SyncReply::from_json(&nothing.to_json()).unwrap(), nothing);
+    // An empty copy has no root. An empty copy's answer says it has none.
+    let mut empty = db("empty");
+    let request = empty.start_sync().unwrap().request().clone();
+    assert_eq!(request.to_json(), json!({ "v": 2, "ranges": [["", null, null]] }));
+    // So the records come at once.
+    let whole = server.answer_sync(&request).unwrap();
+    assert_eq!(
+        (whole.to_json()["ranges"].clone(), whole.changes.len()),
+        (json!([{ "records": [] }]), 2)
+    );
+    let same = empty.answer_sync(&request).unwrap();
+    assert_eq!(same.to_json(), json!({ "root": null, "ranges": [null] }));
+    assert_eq!(SyncReply::from_json(&same.to_json()).unwrap(), same);
     // A request may ask for nothing.
-    assert_eq!(SyncRequest::from_json(&json!({ "v": 1 })).unwrap(), SyncRequest::default());
+    assert_eq!(SyncRequest::from_json(&json!({ "v": 2 })).unwrap(), SyncRequest::default());
+
+    // Many records are answered in parts.
+    fill(&mut server, 1000);
+    let reply = server.answer_sync(&laptop.start_sync().unwrap().request().clone()).unwrap();
+    let answered = reply.to_json();
+    let part = &answered["ranges"][0];
+    let (cuts, roots) = (part["cuts"].as_array().unwrap(), part["roots"].as_array().unwrap());
+    assert!(cuts.len() > 5 && roots.len() == cuts.len() + 1, "{part}");
+    assert!(cuts.iter().all(|cut| cut.as_str().unwrap().starts_with("todos/")), "{part}");
+    assert_eq!(SyncReply::from_json(&answered).unwrap(), reply);
+
+    // A request of another version is refused, and the error says which side to update. A request
+    // must say its version.
+    for (version, behind) in [(3, "copy that answers"), (1, "copy that asks")] {
+        let refused = SyncRequest::from_json(&json!({ "v": version })).unwrap_err();
+        assert_eq!(refused.code(), "version");
+        assert!(refused.to_string().contains(behind), "{refused}");
+    }
+    let unversioned = SyncRequest::from_json(&json!({ "ranges": [] })).unwrap_err();
+    assert_eq!(unversioned.code(), "invalid");
 
     for (bad, problem) in [
         (json!([]), "an object"),
-        (json!({ "v": 1, "nodes": ["abc"] }), "`nodes`"),
-        (json!({ "v": 1, "nodes": "abc" }), "`nodes`"),
-        (json!({ "v": 1, "nodes": "ABCDEF0123456789ABCDEF0123456789" }), "`nodes`"),
-        (json!({ "v": 1, "root": "abc" }), "`root`"),
-        (json!({ "v": 1, "keys": "todos/a" }), "`keys`"),
-        (json!({ "v": 1, "changes": 7 }), "`changes`"),
+        (json!({ "v": 2, "ranges": "abc" }), "`ranges`"),
+        (json!({ "v": 2, "ranges": [["", null]] }), "`ranges`"),
+        (json!({ "v": 2, "ranges": [["", null, "abc"]] }), "`ranges`"),
         (
-            json!({ "v": 1, "changes": [{ "collection": "todos", "id": "a" }] }),
+            json!({ "v": 2, "ranges": [["", null, "ABCDEF0123456789ABCDEF0123456789"]] }),
+            "`ranges`",
+        ),
+        (json!({ "v": 2, "ranges": [["", 7, null]] }), "`ranges`"),
+        (json!({ "v": 2, "want": "todos/a" }), "`want`"),
+        (json!({ "v": 2, "want": ["todos/a"] }), "`want`"),
+        (json!({ "v": 2, "want": [["todos/a", "title"]] }), "`want`"),
+        (json!({ "v": 2, "changes": 7 }), "`changes`"),
+        (
+            json!({ "v": 2, "changes": [{ "collection": "todos", "id": "a" }] }),
             "string `record`",
         ),
     ] {
@@ -833,8 +840,10 @@ fn requests_and_replies_travel_as_json() {
     for bad in [
         json!({ "root": "abc" }),
         json!({ "root": 7 }),
-        json!({ "root": null, "nodes": "abc" }),
-        json!({ "root": null, "gone": "yes" }),
+        json!({ "root": null, "ranges": "abc" }),
+        json!({ "root": null, "ranges": [{}] }),
+        json!({ "root": null, "ranges": [{ "cuts": ["a"], "roots": [null] }] }),
+        json!({ "root": null, "ranges": [{ "records": [["todos/a", "live"]] }] }),
         json!(null),
         // Text that is not an answer at all, such as the body of a server's error. It must not be
         // read as a copy with no records.
@@ -846,44 +855,127 @@ fn requests_and_replies_travel_as_json() {
     assert!(Change::from_json(&json!("a")).is_err());
     // A record is carried unread. It is refused when it is merged in, if it is not in its one
     // spelling.
-    let misspelt = json!({ "v": 1, "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
+    let misspelt = json!({ "v": 2, "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
     let refused = server.answer_sync(&SyncRequest::from_json(&misspelt).unwrap()).unwrap_err();
     assert!(refused.to_string().contains("canonical"), "{refused}");
-    // A budget too small to hold a record is refused, and so is a key that names no record.
+    // A budget too small to hold a record is refused, and so is a key that names no record, and a
+    // range that ends before it starts.
     assert!(
         server
             .answer_sync_within(&SyncRequest::default(), MIN_SYNC_BUDGET_BYTES - 1)
             .is_err()
     );
-    let asking = SyncRequest {
-        keys: vec!["no slash".into()],
-        ..SyncRequest::default()
-    };
-    assert!(server.answer_sync(&asking).is_err());
+    for bad in [
+        json!({ "v": 2, "want": [["no slash"]] }),
+        json!({ "v": 2, "ranges": [["b", "a", null]] }),
+    ] {
+        let refused = server.answer_sync(&SyncRequest::from_json(&bad).unwrap()).unwrap_err();
+        assert!(matches!(refused, Error::Invalid(_)), "{bad}: {refused}");
+    }
 }
 
 #[test]
-fn a_node_summary_that_was_not_asked_for_or_does_not_parse_is_refused() {
-    let (mut server, mut laptop) = (db("server"), db("laptop"));
-    fill(&mut server, 100);
-    insert(&mut laptop, "a", "Buy milk");
-    let mut syncer = laptop.start_sync().unwrap();
-    let mut reply = server.answer_sync(syncer.request()).unwrap();
-    let good = reply.nodes[0].clone();
-    reply.nodes[0] = good.replacen(' ', "  ", 1);
-    assert!(laptop.sync_step(&mut syncer, &reply).is_err());
-
-    let mut syncer = laptop.start_sync().unwrap();
-    let mut reply = server.answer_sync(syncer.request()).unwrap();
-    // The summary of the laptop's own root. It is well formed, but it is not what was asked for.
-    reply.nodes[0] = starlingdb::mst::summary(&starlingdb::mst::parse_summary(&good).unwrap().1);
-    reply.nodes.push(root_summary(&mut laptop));
-    assert!(laptop.sync_step(&mut syncer, &reply).is_err());
+fn a_reply_that_does_not_fit_what_was_asked_is_refused() {
+    let mut laptop = db("laptop");
+    insert(&mut laptop, "m", "Buy milk");
+    let other = "0".repeat(32);
+    let listed = |name: &str| json!([name, "1.server\ntitle", "0".repeat(16)]);
+    for bad in [
+        // Not cut at all, so asking about the parts would be asking the same again without end.
+        json!([{ "cuts": [], "roots": [other] }]),
+        json!([{ "cuts": [""], "roots": [null, other] }]),
+        // Cut in no order.
+        json!([{ "cuts": ["todos/b", "todos/a"], "roots": [other, other, other] }]),
+        json!([{ "cuts": ["todos/b", "todos/b"], "roots": [other, other, other] }]),
+        // Lists that are in no order, that go on past where they stop, and that stop where they start.
+        json!([{ "records": [listed("todos/b"), listed("todos/a")] }]),
+        json!([{ "records": [listed("todos/a"), listed("todos/a")] }]),
+        json!([{ "records": [listed("todos/b")], "next": "todos/b" }]),
+        json!([{ "records": [], "next": "" }]),
+        // Not a record's name, and not an outline.
+        json!([{ "records": [listed("todos")] }]),
+        json!([{ "records": [["todos/m", "junk", "0".repeat(16)]] }]),
+        // More than was asked about.
+        json!([{ "records": [] }, { "records": [] }]),
+    ] {
+        let mut syncer = laptop.start_sync().unwrap();
+        let reply = SyncReply::from_json(&json!({ "root": other, "ranges": bad })).unwrap();
+        let refused = laptop.sync_step(&mut syncer, &reply).unwrap_err();
+        assert!(matches!(refused, Error::Invalid(_)), "{bad}: {refused}");
+        // The sync is over.
+        assert!(laptop.sync_step(&mut syncer, &reply).unwrap_err().to_string().contains("over"));
+    }
 }
 
-/// The summary of `db`'s root, in the form an answer to another copy would hold it.
-fn root_summary(db: &mut Db) -> String {
-    db.answer_sync(&SyncRequest::default()).unwrap().nodes.remove(0)
+#[test]
+fn records_of_any_name_and_size_sync() {
+    // Names that sort differently as text than collection by collection, that hold a zero byte, and
+    // that are as long as they may be. Records of one entry in the file, and of many.
+    let collections = ["a", "a.b", "a\0", "a\0b", "é", &"c".repeat(200)];
+    let ids = ["1", "1\0", "1\0\u{1}", "10", "2", "\0", "é", "\u{10ffff}", &"i".repeat(200)];
+    let (mut server, mut laptop) = (db("server"), db("laptop"));
+    let mut size = 0;
+    for db in [&mut server, &mut laptop] {
+        let mut tx = db.begin();
+        for collection in collections {
+            for id in ids {
+                size = (size + 377) % 3000;
+                tx.insert(collection, id, json!({ "text": "x".repeat(size) })).unwrap();
+            }
+        }
+        tx.commit().unwrap();
+        fill(db, 500);
+        db.verify().unwrap();
+    }
+    sync_within(&mut laptop, &mut server, MIN_SYNC_BUDGET_BYTES);
+    assert_eq!(laptop.root(), server.root());
+    laptop.verify().unwrap();
+    server.verify().unwrap();
+    let mut names = collections.to_vec();
+    names.push("todos");
+    names.sort_unstable();
+    assert_eq!(laptop.begin().collections().unwrap(), names);
+    let mut sorted = ids.to_vec();
+    sorted.sort_unstable();
+    for collection in collections {
+        let found = laptop.begin().query(collection, &Default::default()).unwrap();
+        assert_eq!(
+            found.iter().map(|found| found.id.as_str()).collect::<Vec<_>>(),
+            sorted,
+            "{collection}"
+        );
+    }
+    let mut tx = laptop.begin();
+    assert!(matches!(tx.insert("todos", &"i".repeat(201), json!({})), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn a_list_too_long_for_one_answer_goes_on_in_the_next() {
+    // Few enough records to be listed, with more names of fields than one answer holds.
+    let mut server = db("server");
+    let mut tx = server.begin();
+    for i in 0..60 {
+        let fields = (0..100).map(|field| (format!("a-field-with-a-long-name-{field}"), json!(1)));
+        tx.insert("todos", &format!("t{i:02}"), fields.collect::<serde_json::Map<_, _>>().into())
+            .unwrap();
+    }
+    tx.commit().unwrap();
+    let mut laptop = Db::from_bytes(server.to_bytes().unwrap(), "laptop").unwrap();
+    for i in 0..60 {
+        update(&mut server, &format!("t{i:02}"), json!({ "done": true }));
+    }
+    let (mut comparisons, mut stopped) = (0, 0);
+    let exchange = |request: &SyncRequest| {
+        comparisons += usize::from(request.ranges.iter().any(|range| range.from.is_empty() && range.to.is_none()));
+        let reply = server.answer_sync_within(request, MIN_SYNC_BUDGET_BYTES)?;
+        stopped += reply.to_json().to_string().matches("\"next\":").count();
+        Ok(reply)
+    };
+    let synced = laptop.sync_all(MIN_SYNC_BUDGET_BYTES, exchange).unwrap();
+    assert_eq!((synced.changed.len(), synced.same), (60, true));
+    assert!(stopped > 2, "the lists stopped {stopped} times");
+    // It found every record without starting over.
+    assert_eq!(comparisons, 1);
 }
 
 #[test]
@@ -907,12 +999,6 @@ fn a_request_that_brings_what_is_not_a_record_is_at_fault_and_changes_nothing() 
     let refused = server.answer_sync(&request).unwrap_err();
     assert!(matches!(refused, Error::Invalid(_)), "{refused}");
     assert!(refused.to_string().contains("todos/c"), "{refused}");
-    // An outline that is not one.
-    let request = SyncRequest {
-        have: vec![("todos/a".into(), "junk".into())],
-        ..SyncRequest::default()
-    };
-    assert!(matches!(server.answer_sync(&request), Err(Error::Invalid(_))));
     assert_eq!(server.root(), root);
 }
 

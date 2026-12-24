@@ -247,7 +247,7 @@ test("it syncs with the server after each action, and reports its status", async
 test("onChange is called during a long sync, a few times a second, and for one that fails", async () => {
   const server = new Db<Schema>(memoryFile(), "server");
   server.transaction((tx) => {
-    for (let n = 0; n < 9000; n++) add(tx, `t${n}`, "x".repeat(200));
+    for (let n = 0; n < 20_000; n++) add(tx, `t${n}`, "x".repeat(200));
   });
   let left = Infinity;
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
@@ -266,7 +266,7 @@ test("onChange is called during a long sync, a few times a second, and for one t
   await nextTask();
   const arrived = await cut.query.count();
   expect(arrived).toBeGreaterThan(0);
-  expect(arrived).toBeLessThan(9000);
+  expect(arrived).toBeLessThan(20_000);
   expect(heard).toBe(1);
 
   // While an answer takes its time, the page hears of what arrived before it.
@@ -285,7 +285,7 @@ test("onChange is called during a long sync, a few times a second, and for one t
   expect(slow.status).toBe("syncing");
   resume();
   await slow.sync();
-  expect(await slow.query.count()).toBe(9000);
+  expect(await slow.query.count()).toBe(20_000);
 });
 
 test("a server that's down makes it offline; one that answers 410 makes it gone, for good", async () => {

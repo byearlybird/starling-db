@@ -218,7 +218,7 @@ pub struct WasmDb {
 }
 
 /// One sync on the asking copy, from `startSync` to the `syncStep` that ends it. It holds
-/// what this copy has learned of the other copy's tree, and nothing of its own file.
+/// what this copy has learned of the other copy, and nothing of its own file.
 #[wasm_bindgen(js_name = Syncer, skip_typescript)]
 pub struct WasmSyncer {
     syncer: Syncer,
@@ -350,7 +350,7 @@ impl WasmDb {
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
     /// answers with what the request asks for. The answer is
-    /// `{ root, nodes, changes, want, gone }`. Each part except the root is left out when empty.
+    /// `{ root, ranges, changes }`. Each part except the root is left out when empty.
     #[wasm_bindgen(js_name = answerSync)]
     pub fn answer_sync(&self, request: JsValue) -> Thrown<JsValue> {
         let reply = from_js(&request, "a sync request").and_then(|request| self.db.answer_sync(&request));

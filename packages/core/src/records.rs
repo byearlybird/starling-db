@@ -18,7 +18,7 @@
 // A merge picks each field from one of the two records and never reads a value. So apart from
 // `decode`, `encode` and the reads of values, this module handles each field as the text it came in.
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
 use serde_json::Value as Json;
@@ -59,14 +59,14 @@ pub enum Record {
 
 const KEY_SEPARATOR: char = '/';
 
-/// Builds a record's tree key, `<collection>/<id>`. This makes each collection one key range.
+/// Builds a record's name in messages, `<collection>/<id>`.
 pub fn record_key(collection: &str, id: &str) -> Result<String> {
     check_name(collection, "collection")?;
     check_name(id, "record id")?;
     Ok(format!("{collection}{KEY_SEPARATOR}{id}"))
 }
 
-/// Splits a stored key into its collection and ID. Gives `None` for a key that is not a record's.
+/// Splits what `record_key` built into its collection and ID. Gives `None` for any other text.
 pub fn parse_record_key(key: &str) -> Option<(&str, &str)> {
     let (collection, id) = key.split_once(KEY_SEPARATOR)?;
     let valid = !collection.is_empty() && !id.is_empty() && !id.contains(KEY_SEPARATOR);
@@ -293,61 +293,52 @@ pub fn select(text: &str, names: &[String]) -> Result<String> {
     Ok(text_of(&kept))
 }
 
-/// What one copy of a record sends to, and wants from, a copy that holds another version of it.
+/// What one copy of a record sends to, and wants from, a copy that holds another version of it. Each
+/// is a list of field names for `select`. For a deletion, the list is empty.
 #[derive(Debug, PartialEq)]
 pub struct Trade {
-    /// The fields where this copy's record wins, as a record of only those fields. Or the deletion,
-    /// if this copy's record is deleted.
-    pub send: Option<String>,
-    /// The names of the fields where the other copy's record wins. An empty list asks for the
-    /// deletion.
+    /// The fields where this copy's record wins.
+    pub send: Option<Vec<String>>,
+    /// The fields where the other copy's record wins.
     pub want: Option<Vec<String>>,
 }
 
-/// Works out what two copies of a record must send each other, from our text and their outline.
+/// Works out what two copies whose versions of a record differ must send each other. It takes our
+/// text or outline, and their outline.
 pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
-    if is_deleted(their_outline) {
-        // Want it even if ours is deleted too, so that every record asked about gets an answer.
-        return Ok(Trade {
-            send: None,
-            want: Some(Vec::new()),
-        });
-    }
-    if is_deleted(ours) {
-        return Ok(Trade {
-            send: Some(DELETED.into()),
-            want: None,
-        });
-    }
-    let (ours_lines, theirs_lines) = (lines(ours)?, lines(their_outline)?);
-    let (mut send, mut want) = (Vec::new(), Vec::new());
-    let (mut left, mut right) = (ours_lines.iter().peekable(), theirs_lines.iter().peekable());
-    loop {
-        let order = match (left.peek(), right.peek()) {
-            (None, None) => break,
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (Some(a), Some(b)) => a.name.cmp(b.name),
-        };
-        match (left.next_if(|_| order.is_le()), right.next_if(|_| order.is_ge())) {
-            (Some(a), Some(b)) if a.stamp > b.stamp => send.push(*a),
-            (Some(a), Some(b)) if a.stamp < b.stamp => want.push(b.name.to_owned()),
-            (Some(a), None) => send.push(*a),
-            (None, Some(b)) => want.push(b.name.to_owned()),
-            _ => {}
+    match (is_deleted(ours), is_deleted(their_outline)) {
+        (true, true) => return Ok(Trade { send: None, want: None }),
+        (true, false) => {
+            return Ok(Trade {
+                send: Some(Vec::new()),
+                want: None,
+            });
         }
+        (false, true) => {
+            return Ok(Trade {
+                send: None,
+                want: Some(Vec::new()),
+            });
+        }
+        (false, false) => {}
     }
+    let (ours, theirs) = (lines(ours)?, lines(their_outline)?);
+    // The names of the lines that `lines` holds and `others` does not hold at that stamp or later.
+    let wins = |lines: &[Line], others: &[Line]| -> Vec<String> {
+        let others: HashMap<&str, StampRef> = others.iter().map(|line| (line.name, line.stamp)).collect();
+        let winning = lines
+            .iter()
+            .filter(|line| others.get(line.name).is_none_or(|other| line.stamp > *other));
+        winning.map(|line| line.name.to_owned()).collect()
+    };
+    let (send, mut want) = (wins(&ours, &theirs), wins(&theirs, &ours));
     if send.is_empty() && want.is_empty() {
-        // The stamps are the same, but this record came up because the two versions differ. So two
-        // copies wrote under one device name. Both records travel whole, and the merges settle each
-        // field by its value.
-        return Ok(Trade {
-            send: Some(ours.into()),
-            want: Some(theirs_lines.iter().map(|line| line.name.to_owned()).collect()),
-        });
+        // The stamps are the same, but the versions differ. So two copies wrote under one device name.
+        // The values settle it, so this copy must see theirs first.
+        want = theirs.iter().map(|line| line.name.to_owned()).collect();
     }
     Ok(Trade {
-        send: (!send.is_empty()).then(|| text_of(&send)),
+        send: (!send.is_empty()).then_some(send),
         want: (!want.is_empty()).then_some(want),
     })
 }
@@ -445,7 +436,7 @@ fn json_of(rest: &str) -> &str {
 }
 
 /// Reads the values of a live record this store holds, and leaves the stamps unread. Everything a
-/// store holds was written here or passed `check`. Its slot is also checked against its checksum.
+/// store holds was written here or passed `check`. Its page is also checked against its checksum.
 /// So the spelling of the text is not checked again.
 pub fn stored_values(text: &str) -> Result<Values> {
     let mut values = Values::new();

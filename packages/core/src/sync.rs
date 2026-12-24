@@ -1,11 +1,6 @@
 // The sync protocol. README.md ("Syncing through a server") gives the overview. The answering copy
 // keeps nothing between requests.
 //
-// For a record that both copies hold, the asking copy sends the outline of its own record. The
-// outline is the stamp of each field, which is all that a merge compares (records.rs). The other
-// copy answers with the fields that its record wins, and names the fields it wants. So a field
-// travels one way, and a field that is the same on both copies does not travel.
-//
 //   let mut syncer = device.start_sync()?;                  // on the device
 //   let same = loop {
 //       let reply = server.answer_sync(syncer.request())?;  // on the server, however the request got there
@@ -18,70 +13,106 @@
 // waits for each answer, such as JavaScript's, runs it itself. Every caller's loop is that one, so
 // the rules of a sync live in `sync_step` alone.
 //
-// Every sync does the same thing, whatever either copy holds: compare, trade, and repeat until the
-// roots are the same.
-// - Compare: fetch the nodes of the other copy's tree that this copy lacks, and list the records that
-//   differ, in key order. The nodes and the list each stop at about the size of one message.
-// - Trade: fetch and send the records listed.
-// What one comparison leaves out, the next one finds, because everything before it is then the same
-// on both copies. So a sync holds a few messages' worth of memory, not all that differs.
+// Records have an order: by collection, then by ID. The asking copy names a range of them and the
+// fingerprint of what it holds there (`Sum::fingerprint`). It starts with the range of everything.
+// The answering copy says one of these:
+// - It holds the same there.
+// - It holds many records there. It cuts the range in parts, and gives its own fingerprint of each.
+//   The asking copy goes on with the parts that differ.
+// - It holds few records there. It lists each one's outline, which is the stamp of each field, and
+//   the start of its hash. A stamp is all that a merge compares, unless two copies wrote under one
+//   device name. So the asking copy knows which fields each copy lacks. It asks for some, and sends
+//   others. A field travels one way, and a field that is the same on both copies does not travel.
+// - The asking copy holds nothing there. So it sends its records there, whole.
 //
-// An answer must bring some of what its request asked for, or say that it is `gone`. An answer that
-// brings none is refused. A comparison must get further through the keys than any before it, and
-// only `STALLED` in a row may fail to. So no answer can keep a sync asking forever.
-use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+// This is range-based set reconciliation: https://arxiv.org/abs/2212.13567. The parts are where the
+// answering copy's file starts a new page, but the asking copy needs to know nothing of that. The
+// two copies' trees need not have the same shape.
+//
+// Once nothing is left to ask or send, both copies hold the same, unless one was written to in the
+// meantime. Then the sync compares everything again, up to `ROUNDS` times.
+use std::collections::HashMap;
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Change, Changed, Db};
-use crate::hash::{Hash, hex, parse_hex};
-use crate::mst::{self, Node, Pointer};
-use crate::records;
-use crate::{Error, Result};
+use crate::db::{Change, Changed, Db, each_record, read_record};
+use crate::hash::{Hash, hex, parse_hex, record_hash};
+use crate::{Error, Result, keys, records};
 
-/// How many comparisons in a row may get no further than an earlier one, before the sync leaves the
-/// rest to the next sync. That happens when a copy is written to while they sync.
-const STALLED: usize = 4;
+/// How many times a sync compares everything, before it leaves the rest to the next sync.
+const ROUNDS: usize = 4;
 
-/// The version of the sync messages that this copy writes, and the latest that it reads. A request
-/// says its version in `v`.
-pub const SYNC_VERSION: u64 = 1;
+/// The version of the sync messages that this copy writes and reads. A request says its version in
+/// `v`.
+pub const SYNC_VERSION: u64 = 2;
 
 /// The most bytes of JSON that any one request or answer of a sync takes. A record too large to
 /// fit travels alone, in a message as large as the record.
 pub const SYNC_BUDGET_BYTES: usize = 512 * 1024;
 
-/// The smallest budget that the tests may sync within, to make a sync take many steps. A node's
-/// summary should fit in one answer. A summary of a few hundred keys is rare but not unheard of.
+/// The smallest budget that the tests may sync within, to make a sync take many steps.
 #[doc(hidden)]
 pub const MIN_SYNC_BUDGET_BYTES: usize = 32 * 1024;
 
-/// The most that a request or answer takes besides its records, nodes and keys.
-const ENVELOPE_BYTES: usize = 256;
+/// Room for what a request or answer takes besides its records, ranges and wants, and for where a
+/// list stops. A name with many control characters takes six bytes for each.
+const ENVELOPE_BYTES: usize = 4096;
 
-/// About how large a node's summary is: some thirty keys, each with a hash. It decides how many
-/// nodes to ask for at once. Asking for one costs little, so this need not be exact.
-const NODE_BYTES: usize = 2048;
+/// A range of up to this many records is answered with a list, not in parts.
+const LISTED: u64 = 64;
 
-/// About how large a record is, before any record has arrived.
-const GUESSED_RECORD_BYTES: usize = 256;
+/// The most ranges and records to ask for at once. What the answer has no room for is asked for
+/// again.
+const ASKED_RANGES: usize = 200;
+const ASKED_RECORDS: usize = 2000;
+
+/// A range of records, and the fingerprint of those that the asking copy holds in it. Each end is a
+/// cut between records, written as the start of `<collection>/<id>`. A record belongs to the
+/// range if its name is not before `from` and is before `to`, collection first and then ID.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Range {
+    /// Where the range starts. Everything is after `""`.
+    pub from: String,
+    /// Where the range ends, or `None` if it has no end.
+    pub to: Option<String>,
+    /// The fingerprint of the records there. `None` if there are none.
+    pub root: Option<Hash>,
+}
+
+/// What the answering copy says of a range.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RangeReply {
+    /// It holds the same records there.
+    Same,
+    /// The range in parts.
+    Parts {
+        /// Where each part but the first starts.
+        cuts: Vec<String>,
+        /// The fingerprint of the answering copy's records in each part. There is one more than there
+        /// are cuts.
+        roots: Vec<Option<Hash>>,
+    },
+    /// The records it holds there, in order.
+    Records {
+        /// Each record's `<collection>/<id>`, its outline, and the start of its hash. Empty if the
+        /// asking copy holds nothing there: the records themselves are then in the reply.
+        listed: Vec<(String, String, String)>,
+        /// Where the list stops, if the reply had no room for the rest.
+        next: Option<String>,
+    },
+}
+
+/// A record to fetch: its `<collection>/<id>`, and the names of the fields, or `None` for all. No
+/// names ask for a deletion.
+pub type Want = (String, Option<Vec<String>>);
 
 /// What an asking copy sends. Each part is optional, and the answering copy handles each one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SyncRequest {
-    /// The root that the asking copy knows. It is its own in the first request, and then the
-    /// answering copy's as of the last answer. If the answering copy's root is another, its answer
-    /// ends with the summary of its root, if that fits.
-    pub root: Option<Hash>,
-    /// Nodes of the answering copy's tree whose summaries the asking copy wants.
-    pub nodes: Vec<Hash>,
-    /// Records the asking copy wants, by their keys in the tree.
-    pub keys: Vec<String>,
-    /// Records that both copies hold and that differ. Each is a key with the outline of the asking
-    /// copy's record. The answering copy sends the fields that its own record wins, and wants the
-    /// fields that the other record wins.
-    pub have: Vec<(String, String)>,
+    /// Ranges to compare.
+    pub ranges: Vec<Range>,
+    /// Records the asking copy wants.
+    pub want: Vec<Want>,
     /// Records the asking copy sends, for the answering copy to merge in first.
     pub changes: Vec<Change>,
 }
@@ -92,18 +123,11 @@ pub struct SyncReply {
     /// The answering copy's root as it answers, after it merges what the request brought. `None`
     /// if it holds no records.
     pub root: Option<Hash>,
-    /// Summaries of the nodes asked for, as many as fit, in the order asked. Then the summary of the
-    /// root, if the asking copy does not know it.
-    pub nodes: Vec<String>,
-    /// Records asked for, as many as fit, in the order asked. For records in `have`, only the
-    /// fields that win over the asking copy's record.
+    /// What it says of each range asked about, in the order asked, for as many as fit.
+    pub ranges: Vec<RangeReply>,
+    /// The records wanted, in the order asked, as many as fit. Then the records of each range where the
+    /// asking copy holds nothing.
     pub changes: Vec<Change>,
-    /// The keys in `have` whose record on the asking copy wins some fields, each with the names of
-    /// those fields. The asking copy sends them next. An empty list of names asks for a deletion.
-    pub want: Vec<(String, Vec<String>)>,
-    /// The answering copy no longer holds a node or a record that was asked for. It was written to
-    /// after the asking copy read its tree.
-    pub gone: bool,
 }
 
 /// What one `Db::sync_step` did.
@@ -112,39 +136,27 @@ pub struct SyncStep {
     /// The records that this answer changed here. A later step may change one of them again.
     pub changed: Vec<Changed>,
     /// `None` while there is more to do. Once the sync is over, whether the two copies ended with
-    /// the same records. If not, one of them was written to while they synced, and several
-    /// comparisons in a row got no further. The rest goes with the next sync.
+    /// the same records. If not, one of them was written to again and again while they synced. The
+    /// rest goes with the next sync.
     pub same: Option<bool>,
 }
 
-/// A record left to send: whole, or only the fields that the other copy named.
-struct Sending {
-    key: String,
-    fields: Option<Vec<String>>,
-}
-
 /// One sync on the asking copy, from `Db::start_sync` to the `Db::sync_step` that ends it. It holds
-/// what the asking copy has learned of the other copy's tree, and the records left to trade. It
-/// holds nothing of its own file, so the asking copy may be read and written between steps, and may
-/// even be closed and opened again.
+/// what is left to ask and to send. It holds nothing of its own file, so the asking copy may be
+/// read and written between steps, and may even be closed and opened again.
 pub struct Syncer {
     budget_bytes: usize,
     request: SyncRequest,
-    /// The nodes of the other copy's tree that this copy lacks, as far as it has fetched them.
-    /// Each comparison drops those it no longer needs.
-    nodes: HashMap<Hash, Arc<Node>>,
-    /// About how large a record is, judging by the last answer that brought any.
-    record_bytes: usize,
-    /// The records that differ and are left to trade, in key order. `fetch` holds those that only
-    /// the other copy holds. `have` holds those that both hold, left to ask which fields win.
-    /// `send` holds those left to send.
-    fetch: VecDeque<String>,
-    have: VecDeque<String>,
-    send: VecDeque<Sending>,
-    /// The last key of the comparison that got furthest without getting to the end.
-    reached: Option<String>,
-    /// How many comparisons have started since then.
-    stalled: usize,
+    /// What is left to do, each as a stack.
+    ///
+    /// Ranges to ask about, by their two ends.
+    ranges: Vec<(String, Option<String>)>,
+    want: Vec<Want>,
+    /// Fields of records to send.
+    send: Vec<Want>,
+    /// Ranges of keys (keys.rs) to send whole, because the other copy holds nothing there.
+    upload: Vec<(Vec<u8>, Vec<u8>)>,
+    rounds: usize,
     over: bool,
 }
 
@@ -153,79 +165,10 @@ impl Syncer {
     pub fn request(&self) -> &SyncRequest {
         &self.request
     }
-
-    /// Whether any records are left to trade.
-    fn has_trades(&self) -> bool {
-        !(self.fetch.is_empty() && self.have.is_empty() && self.send.is_empty())
-    }
-
-    /// Takes in what `reply` brought. It must bring some of what was `asked` for, or say that it is
-    /// gone.
-    fn take_in(&mut self, asked: &SyncRequest, reply: &SyncReply) -> Result<()> {
-        let brought_nodes = self.take_nodes(asked, reply)?;
-        let brought_records = self.take_records(reply)?;
-        if reply.gone {
-            // The other copy was written to, so compare with what it holds now.
-            self.fetch.clear();
-            self.have.clear();
-            self.send.clear();
-        } else if !asked.nodes.is_empty() && !brought_nodes {
-            return invalid("a sync reply brings none of the nodes asked for");
-        } else if !(asked.keys.is_empty() && asked.have.is_empty()) && !brought_records {
-            return invalid("a sync reply brings none of the records asked for");
-        }
-        Ok(())
-    }
-
-    /// Takes in the summaries that `reply` brought. Returns whether any was asked for.
-    fn take_nodes(&mut self, asked: &SyncRequest, reply: &SyncReply) -> Result<bool> {
-        let mut brought = false;
-        for summary in &reply.nodes {
-            let Some((hash, node)) = mst::parse_summary(summary) else {
-                return invalid("a sync reply holds a node summary that does not parse");
-            };
-            let was_asked = asked.nodes.contains(&hash);
-            brought |= was_asked;
-            if !was_asked && reply.root != Some(hash) {
-                return invalid(format!("a sync reply holds node {}, which was not asked for", hex(&hash)));
-            }
-            self.nodes.insert(hash, Arc::new(node));
-        }
-        Ok(brought)
-    }
-
-    /// Takes what `reply` answered off the lists of records left to trade. Returns whether it
-    /// answered any.
-    fn take_records(&mut self, reply: &SyncReply) -> Result<bool> {
-        let mut brought = false;
-        // Handle `want` before the records. A record where each copy wins some fields is both wanted
-        // and brought.
-        for (key, names) in &reply.want {
-            if settle(&mut self.have, key) {
-                brought = true;
-                self.send.push_back(Sending {
-                    key: key.clone(),
-                    fields: Some(names.clone()),
-                });
-            }
-        }
-        for change in &reply.changes {
-            let key = change.key()?;
-            brought |= settle(&mut self.fetch, &key) || settle(&mut self.have, &key);
-        }
-        if !reply.changes.is_empty() {
-            self.record_bytes = reply.changes.iter().map(Change::json_len).sum::<usize>() / reply.changes.len();
-        }
-        Ok(brought)
-    }
 }
 
 fn invalid<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(message.into()))
-}
-
-fn string_json_len(text: &str) -> usize {
-    serde_json::to_string(text).expect("strings serialize").len()
 }
 
 fn check_budget(budget_bytes: usize) -> Result<()> {
@@ -259,25 +202,43 @@ impl Room {
     fn take(&mut self, size_bytes: usize) -> bool {
         // One more for the comma before it.
         let size_bytes = size_bytes + 1;
-        if self.full {
-            return false;
-        }
-        if size_bytes <= self.left_bytes || !self.taken {
+        self.full |= self.taken && size_bytes > self.left_bytes;
+        if !self.full {
             self.left_bytes = self.left_bytes.saturating_sub(size_bytes);
             self.taken = true;
-            return true;
         }
-        self.full = true;
-        false
+        !self.full
     }
 }
 
-fn want_json_len(key: &str, names: &[String]) -> usize {
-    r#"[,[]],"#.len() + string_json_len(key) + names.iter().map(|name| string_json_len(name) + 1).sum::<usize>()
+fn string_json_len(text: &str) -> usize {
+    serde_json::to_string(text).expect("strings serialize").len()
 }
 
-fn changes_to_json(changes: &[Change]) -> Json {
-    Json::Array(changes.iter().map(Change::to_json).collect())
+fn range_ends(from: &str, to: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+    (keys::cut(from), to.map_or(keys::END.to_vec(), keys::cut))
+}
+
+fn key_of(name: &str) -> Result<Vec<u8>> {
+    match records::parse_record_key(name) {
+        Some((collection, id)) => keys::of_record(collection, id),
+        None => invalid(format!("{name:?} is not the key of a record")),
+    }
+}
+
+/// The start of a record's hash. It tells two versions of one record apart, which their outlines
+/// do not if two copies wrote under one device name.
+fn version(key: &[u8], text: &str) -> String {
+    hex(&record_hash(key, text.as_bytes())[..8])
+}
+
+fn json_array<T>(json: &Json, name: &str, of: &str, shape: &str, read: impl Fn(&Json) -> Option<T>) -> Result<Vec<T>> {
+    let items = match &json[name] {
+        Json::Null => return Ok(Vec::new()),
+        Json::Array(items) => items.iter().map(read).collect(),
+        _ => None,
+    };
+    items.ok_or_else(|| Error::Invalid(format!("{of}'s `{name}` must be an array of {shape}")))
 }
 
 fn changes_from_json(json: &Json, of: &str) -> Result<Vec<Change>> {
@@ -288,84 +249,28 @@ fn changes_from_json(json: &Json, of: &str) -> Result<Vec<Change>> {
     }
 }
 
-fn have_from_json(json: &Json) -> Result<Vec<(String, String)>> {
-    let pair = |pair: &Json| match pair.as_array()?.as_slice() {
-        [Json::String(key), Json::String(outline)] => Some((key.clone(), outline.clone())),
-        _ => None,
-    };
-    let pairs = match &json["have"] {
-        Json::Null => return Ok(Vec::new()),
-        Json::Array(pairs) => pairs.iter().map(pair).collect(),
-        _ => None,
-    };
-    pairs.ok_or_else(|| Error::Invalid("a sync request's `have` must be an array of [key, outline]".into()))
+fn root_to_json(root: &Option<Hash>) -> Json {
+    root.as_ref().map(|root| hex(root)).into()
 }
 
-fn want_from_json(json: &Json) -> Result<Vec<(String, Vec<String>)>> {
-    let pair = |pair: &Json| match pair.as_array()?.as_slice() {
-        [Json::String(key), Json::Array(names)] => {
-            let names = names.iter().map(|name| name.as_str().map(String::from)).collect::<Option<_>>()?;
-            Some((key.clone(), names))
-        }
+/// A string or null. Gives `None` for anything else.
+fn text_or_null(json: &Json) -> Option<Option<String>> {
+    match json {
+        Json::Null => Some(None),
+        Json::String(text) => Some(Some(text.clone())),
         _ => None,
-    };
-    let pairs = match &json["want"] {
-        Json::Null => return Ok(Vec::new()),
-        Json::Array(pairs) => pairs.iter().map(pair).collect(),
-        _ => None,
-    };
-    pairs.ok_or_else(|| Error::Invalid("a sync reply's `want` must be an array of [key, [field names]]".into()))
-}
-
-fn strings_from_json(json: &Json, name: &str, of: &str) -> Result<Vec<String>> {
-    let items = match &json[name] {
-        Json::Null => return Ok(Vec::new()),
-        Json::Array(items) => items.iter().map(|item| item.as_str().map(String::from)).collect(),
-        _ => None,
-    };
-    items.ok_or_else(|| Error::Invalid(format!("{of}'s `{name}` must be an array of strings")))
-}
-
-/// Takes `key` out of `queue`, and returns whether it was there.
-fn settle(queue: &mut VecDeque<String>, key: &str) -> bool {
-    // Answers come in the order asked, so the key is nearly always the first.
-    if queue.front().is_some_and(|first| first == key) {
-        queue.pop_front();
-        return true;
-    }
-    let before = queue.len();
-    queue.retain(|asked| asked != key);
-    queue.len() < before
-}
-
-fn optional_string(json: &Json, name: &str, of: &str) -> Result<Option<String>> {
-    match &json[name] {
-        Json::Null => Ok(None),
-        Json::String(text) => Ok(Some(text.clone())),
-        _ => invalid(format!("{of}'s `{name}` must be a string")),
     }
 }
 
-fn optional_hash(json: &Json, name: &str, of: &str) -> Result<Option<Hash>> {
-    optional_string(json, name, of)?
-        .map(|text| parse_hex(text.as_bytes()).ok_or_else(|| Error::Invalid(format!("{of}'s `{name}` must be 32 hex characters"))))
-        .transpose()
+fn root_or_null(json: &Json) -> Option<Option<Hash>> {
+    match text_or_null(json)? {
+        Some(text) => parse_hex(&text).map(Some),
+        None => Some(None),
+    }
 }
 
-fn hashes_to_json(hashes: &[Hash]) -> Json {
-    hashes.iter().map(hex).collect::<String>().into()
-}
-
-fn hashes_from_json(json: &Json, name: &str, of: &str) -> Result<Vec<Hash>> {
-    let Some(text) = optional_string(json, name, of)? else {
-        return Ok(Vec::new());
-    };
-    let hashes = if text.len() % 32 == 0 {
-        text.as_bytes().chunks(32).map(parse_hex).collect()
-    } else {
-        None
-    };
-    hashes.ok_or_else(|| Error::Invalid(format!("{of}'s `{name}` must be hashes of 32 hex characters each, in one string")))
+fn strings(json: &Json) -> Option<Vec<String>> {
+    json.as_array()?.iter().map(|item| item.as_str().map(String::from)).collect()
 }
 
 impl Change {
@@ -392,8 +297,8 @@ impl Change {
         })
     }
 
-    fn key(&self) -> Result<String> {
-        records::record_key(&self.collection, &self.id)
+    fn name(&self) -> String {
+        format!("{}/{}", self.collection, self.id)
     }
 
     fn json_len(&self) -> usize {
@@ -404,48 +309,86 @@ impl Change {
     }
 }
 
-/// Fails with `Error::Invalid` if a record or an outline that the request brings is not one. This
-/// is checked before anything is merged, so the copy that answers can tell a bad request, which is
-/// the asking copy's fault, from damage in its own file, which fails with `Error::Damaged`.
-fn check_records(request: &SyncRequest) -> Result<()> {
-    let bad = |key: &str, problem: Error| match problem {
-        Error::Damaged(problem) => Error::Invalid(format!("a sync request brought {key} as {problem}")),
-        other => other,
-    };
-    for change in &request.changes {
-        records::check(&change.record).map_err(|problem| bad(&format!("{}/{}", change.collection, change.id), problem))?;
+impl Range {
+    fn to_json(&self) -> Json {
+        json!([self.from, self.to, root_to_json(&self.root)])
     }
-    for (key, outline) in &request.have {
-        records::outline(outline).map_err(|problem| bad(key, problem))?;
+
+    fn from_json(json: &Json) -> Option<Range> {
+        match json.as_array()?.as_slice() {
+            [from, to, root] => Some(Range {
+                from: from.as_str()?.into(),
+                to: text_or_null(to)?,
+                root: root_or_null(root)?,
+            }),
+            _ => None,
+        }
     }
-    Ok(())
+}
+
+impl RangeReply {
+    fn to_json(&self) -> Json {
+        match self {
+            RangeReply::Same => Json::Null,
+            RangeReply::Parts { cuts, roots } => json!({ "cuts": cuts, "roots": roots.iter().map(root_to_json).collect::<Json>() }),
+            RangeReply::Records { listed, next: None } => json!({ "records": listed }),
+            RangeReply::Records { listed, next } => json!({ "records": listed, "next": next }),
+        }
+    }
+
+    fn from_json(json: &Json) -> Option<RangeReply> {
+        if json.is_null() {
+            return Some(RangeReply::Same);
+        }
+        if json["cuts"].is_null() {
+            let listed = |item: &Json| match strings(item)?.try_into() {
+                Ok::<[String; 3], _>([name, outline, version]) => Some((name, outline, version)),
+                Err(_) => None,
+            };
+            return Some(RangeReply::Records {
+                listed: json["records"].as_array()?.iter().map(listed).collect::<Option<_>>()?,
+                next: text_or_null(&json["next"])?,
+            });
+        }
+        let cuts = strings(&json["cuts"])?;
+        let roots = json["roots"].as_array()?.iter().map(root_or_null).collect::<Option<Vec<_>>>()?;
+        (roots.len() == cuts.len() + 1).then_some(RangeReply::Parts { cuts, roots })
+    }
+}
+
+fn want_to_json((name, fields): &Want) -> Json {
+    match fields {
+        Some(fields) => json!([name, fields]),
+        None => json!([name]),
+    }
+}
+
+fn want_from_json(json: &Json) -> Option<Want> {
+    match json.as_array()?.as_slice() {
+        [name] => Some((name.as_str()?.into(), None)),
+        [name, fields] => Some((name.as_str()?.into(), Some(strings(fields)?))),
+        _ => None,
+    }
 }
 
 impl SyncRequest {
-    /// `{ v, root, nodes, keys, have, changes }`, leaving out each part but `v` that is
-    /// empty. `v` is `SYNC_VERSION`. The root is 32 hex characters. `nodes` is one string, with 32
-    /// hex characters per hash. `have` is an array of `[key, outline]`.
+    /// `{ v, ranges, want, changes }`, leaving out each part but `v` that is empty. `v` is
+    /// `SYNC_VERSION`. A range is `[from, to, root]`, and a want is `[name]` or `[name, fields]`.
     pub fn to_json(&self) -> Json {
         let mut json = json!({ "v": SYNC_VERSION });
-        if let Some(root) = &self.root {
-            json["root"] = hex(root).into();
+        if !self.ranges.is_empty() {
+            json["ranges"] = self.ranges.iter().map(Range::to_json).collect();
         }
-        if !self.nodes.is_empty() {
-            json["nodes"] = hashes_to_json(&self.nodes);
-        }
-        if !self.keys.is_empty() {
-            json["keys"] = self.keys.clone().into();
-        }
-        if !self.have.is_empty() {
-            json["have"] = self.have.iter().map(|(key, outline)| json!([key, outline])).collect();
+        if !self.want.is_empty() {
+            json["want"] = self.want.iter().map(want_to_json).collect();
         }
         if !self.changes.is_empty() {
-            json["changes"] = changes_to_json(&self.changes);
+            json["changes"] = self.changes.iter().map(Change::to_json).collect();
         }
         json
     }
 
-    /// Reads a request from its JSON. Fails with `Error::Version` for a request of a later version
+    /// Reads a request from its JSON. Fails with `Error::Version` for a request of another version
     /// than `SYNC_VERSION`, and with `Error::Invalid` for anything else that is not a request.
     pub fn from_json(json: &Json) -> Result<SyncRequest> {
         const OF: &str = "a sync request";
@@ -453,42 +396,47 @@ impl SyncRequest {
             return invalid("a sync request must be an object");
         }
         match json["v"].as_u64() {
-            Some(1..=SYNC_VERSION) => {}
-            Some(version) if version > SYNC_VERSION => {
+            Some(SYNC_VERSION) => {}
+            Some(version) if version > 0 => {
+                let behind = if version > SYNC_VERSION { "answers" } else { "asks" };
                 return Err(Error::Version(format!(
-                    "this sync request is version {version}, and this copy reads up to version {SYNC_VERSION}: update the copy that answers"
+                    "this sync request is version {version}, and this copy reads version {SYNC_VERSION}: update the copy that {behind}"
                 )));
             }
             _ => return invalid("a sync request's `v` must be a whole number, 1 or more"),
         }
         Ok(SyncRequest {
-            root: optional_hash(json, "root", OF)?,
-            nodes: hashes_from_json(json, "nodes", OF)?,
-            keys: strings_from_json(json, "keys", OF)?,
-            have: have_from_json(json)?,
+            ranges: json_array(json, "ranges", OF, "[from, to, root]", Range::from_json)?,
+            want: json_array(json, "want", OF, "[name, [field names]]", want_from_json)?,
             changes: changes_from_json(json, OF)?,
+        })
+    }
+
+    /// Fails with `Error::Invalid` if a record that the request brings is not one. This is checked
+    /// before anything is merged, so the copy that answers can tell a bad request, which is the
+    /// asking copy's fault, from damage in its own file, which fails with `Error::Damaged`.
+    fn check_changes(&self) -> Result<()> {
+        self.changes.iter().try_for_each(|change| {
+            records::check(&change.record).map_err(|problem| match problem {
+                Error::Damaged(problem) => Error::Invalid(format!("a sync request brought {} as {problem}", change.name())),
+                other => other,
+            })
         })
     }
 }
 
 impl SyncReply {
-    /// `{ root, nodes, changes, want, gone }`, leaving out each part that is empty except
-    /// the root. The root is `null` when the copy holds no records. So no other JSON, such as the
-    /// body of a server's error, reads as the answer of a copy with no records. `want` is an array
-    /// of `[key, [field names]]`.
+    /// `{ root, ranges, changes }`, leaving out each part that is empty except the root. The root is
+    /// `null` when the copy holds no records. So no other JSON, such as the body of a server's error,
+    /// reads as the answer of a copy with no records. What is said of a range is `null` for the
+    /// same, `{ cuts, roots }` or `{ records, next }`.
     pub fn to_json(&self) -> Json {
-        let mut json = json!({ "root": self.root.as_ref().map(hex) });
-        if !self.nodes.is_empty() {
-            json["nodes"] = self.nodes.clone().into();
+        let mut json = json!({ "root": root_to_json(&self.root) });
+        if !self.ranges.is_empty() {
+            json["ranges"] = self.ranges.iter().map(RangeReply::to_json).collect();
         }
         if !self.changes.is_empty() {
-            json["changes"] = changes_to_json(&self.changes);
-        }
-        if !self.want.is_empty() {
-            json["want"] = self.want.iter().map(|(key, names)| json!([key, names])).collect();
-        }
-        if self.gone {
-            json["gone"] = true.into();
+            json["changes"] = self.changes.iter().map(Change::to_json).collect();
         }
         json
     }
@@ -501,25 +449,57 @@ impl SyncReply {
         if !json.is_object() {
             return invalid("a sync reply must be an object");
         }
-        if json.get("root").is_none() {
+        let Some(root) = json.get("root") else {
             return invalid("a sync reply needs a `root`: null from a copy with no records");
-        }
-        let gone = match &json["gone"] {
-            Json::Null => false,
-            Json::Bool(gone) => *gone,
-            _ => return invalid("a sync reply's `gone` must be true or false"),
         };
         Ok(SyncReply {
-            root: optional_hash(json, "root", OF)?,
-            nodes: strings_from_json(json, "nodes", OF)?,
+            root: root_or_null(root).ok_or_else(|| Error::Invalid("a sync reply's `root` must be 32 hex characters".into()))?,
+            ranges: json_array(
+                json,
+                "ranges",
+                OF,
+                "null, { cuts, roots } or { records, next }",
+                RangeReply::from_json,
+            )?,
             changes: changes_from_json(json, OF)?,
-            want: want_from_json(json)?,
-            gone,
         })
     }
 }
 
 impl Db {
+    fn range_root(&self, from: &str, to: Option<&str>) -> Result<Option<Hash>> {
+        let (from, to) = range_ends(from, to);
+        Ok(self.pages.sum(&from, &to)?.fingerprint())
+    }
+
+    /// The record of that name, or only the fields that are wanted. `None` if it is not here.
+    fn change_of(&self, (name, fields): &Want) -> Result<Option<Change>> {
+        let key = key_of(name)?;
+        let Some(mut text) = read_record(&self.pages, &key)? else {
+            return Ok(None);
+        };
+        if let Some(fields) = fields {
+            text = records::select(&text, fields)?;
+        }
+        Change::new(&key, &text).map(Some)
+    }
+
+    /// Adds the records with `from <= key < to` to `changes`, as many as there is room for. Returns the
+    /// key it stopped at, if that is before the end.
+    fn take_records(&self, from: &[u8], to: &[u8], room: &mut Room, changes: &mut Vec<Change>) -> Result<Option<Vec<u8>>> {
+        let mut stopped = None;
+        each_record(&self.pages, from, to, &mut |key, text| {
+            let change = Change::new(key, text)?;
+            if !room.take(change.json_len()) {
+                stopped = Some(key.to_vec());
+                return Ok(false);
+            }
+            changes.push(change);
+            Ok(true)
+        })?;
+        Ok(stopped)
+    }
+
     /// Starts a sync with another copy. Send `syncer.request()` to the other copy, and give its
     /// answer to `sync_step`. Use it when the answers come back later, and `sync` otherwise.
     pub fn start_sync(&mut self) -> Result<Syncer> {
@@ -531,21 +511,18 @@ impl Db {
     #[doc(hidden)]
     pub fn start_sync_within(&mut self, budget_bytes: usize) -> Result<Syncer> {
         check_budget(budget_bytes)?;
-        Ok(Syncer {
+        let mut syncer = Syncer {
             budget_bytes,
-            request: SyncRequest {
-                root: self.root(),
-                ..SyncRequest::default()
-            },
-            nodes: HashMap::new(),
-            record_bytes: GUESSED_RECORD_BYTES,
-            fetch: VecDeque::new(),
-            have: VecDeque::new(),
-            send: VecDeque::new(),
-            reached: None,
-            stalled: 0,
+            request: SyncRequest::default(),
+            ranges: vec![(String::new(), None)],
+            want: Vec::new(),
+            send: Vec::new(),
+            upload: Vec::new(),
+            rounds: 1,
             over: false,
-        })
+        };
+        self.fill_request(&mut syncer)?;
+        Ok(syncer)
     }
 
     /// Takes the answer to `syncer.request()`, and merges in the records it brought. If the sync is
@@ -558,30 +535,169 @@ impl Db {
         let changed = self.merge(&reply.changes)?;
         // The sync is over, even if this fails, unless there is more to ask.
         syncer.over = true;
-        let asked = std::mem::take(&mut syncer.request);
         if self.root() == reply.root {
             return Ok(SyncStep { changed, same: Some(true) });
         }
-        syncer.take_in(&asked, reply)?;
-        if !syncer.has_trades() {
-            // Fetching the nodes for one comparison may take several requests.
-            let comparing = !asked.nodes.is_empty() && !reply.gone;
-            syncer.stalled += usize::from(!comparing);
-            if syncer.stalled <= STALLED {
-                self.compare(syncer, reply.root)?;
+        let asked = std::mem::take(&mut syncer.request);
+        self.take_in(syncer, asked, reply)?;
+        self.fill_request(syncer)?;
+        if syncer.request == SyncRequest::default() {
+            if syncer.rounds == ROUNDS {
+                return Ok(SyncStep {
+                    changed,
+                    same: Some(false),
+                });
             }
+            syncer.rounds += 1;
+            syncer.ranges.push((String::new(), None));
+            self.fill_request(syncer)?;
         }
-        if syncer.has_trades() {
-            self.trade(syncer)?;
-        } else if syncer.request.nodes.is_empty() {
-            return Ok(SyncStep {
-                changed,
-                same: Some(false),
-            });
-        }
-        syncer.request.root = reply.root;
         syncer.over = false;
         Ok(SyncStep { changed, same: None })
+    }
+
+    /// Works out what `reply` leaves to do, once its records are merged in. It must bring some of what
+    /// was asked for, or the sync would ask the same again without end.
+    fn take_in(&self, syncer: &mut Syncer, asked: SyncRequest, reply: &SyncReply) -> Result<()> {
+        let brought: HashMap<String, &Change> = reply.changes.iter().map(|change| (change.name(), change)).collect();
+        let any_wanted = asked.want.iter().any(|(name, _)| brought.contains_key(name));
+        if !asked.want.is_empty() && !any_wanted {
+            return invalid("a sync reply brings none of the records asked for");
+        }
+        if asked.want.is_empty() && !asked.ranges.is_empty() && reply.ranges.is_empty() {
+            return invalid("a sync reply answers none of the ranges asked about");
+        }
+        if reply.ranges.len() > asked.ranges.len() {
+            return invalid("a sync reply answers more ranges than it was asked about");
+        }
+        for want in asked.want.into_iter().rev() {
+            match brought.get(&want.0) {
+                None => syncer.want.push(want),
+                // What this copy asks for beats its own, unless two copies wrote under one device
+                // name. Then its own may be the greater value, which the other copy lacks.
+                Some(change) if want.1.is_some() && self.change_of(&want)?.as_ref() != Some(change) => syncer.send.push(want),
+                Some(_) => {}
+            }
+        }
+        // Last first, so that the top of each stack is the first in order.
+        for (i, range) in asked.ranges.into_iter().enumerate().rev() {
+            match reply.ranges.get(i) {
+                Some(answer) => self.take_range(syncer, range, answer)?,
+                None => syncer.ranges.push((range.from, range.to)),
+            }
+        }
+        Ok(())
+    }
+
+    fn take_range(&self, syncer: &mut Syncer, range: Range, answer: &RangeReply) -> Result<()> {
+        let (start, end) = range_ends(&range.from, range.to.as_deref());
+        match answer {
+            RangeReply::Same => {}
+            RangeReply::Parts { cuts, roots } => {
+                let mut edges = vec![(Some(range.from), start)];
+                edges.extend(cuts.iter().map(|cut| (Some(cut.clone()), keys::cut(cut))));
+                edges.push((range.to, end));
+                if cuts.is_empty() || roots.len() != cuts.len() + 1 || !edges.is_sorted_by(|a, b| a.1 < b.1) {
+                    return invalid("a sync reply does not cut a range into parts, in order");
+                }
+                for (part, root) in edges.windows(2).zip(roots).rev() {
+                    let [(from, start), (to, end)] = part else {
+                        unreachable!("windows of 2")
+                    };
+                    let ours = self.pages.sum(start, end)?.fingerprint();
+                    if root.is_none() && ours.is_some() {
+                        syncer.upload.push((start.clone(), end.clone()));
+                    } else if *root != ours {
+                        syncer.ranges.push((from.clone().unwrap_or_default(), to.clone()));
+                    }
+                }
+            }
+            RangeReply::Records { listed, next } => {
+                let stop = next.as_deref().map_or(end.clone(), keys::cut);
+                if stop > end || (next.is_some() && stop <= start) {
+                    return invalid("a sync reply lists records outside the range it was asked about");
+                }
+                if next.is_some() {
+                    syncer.ranges.push((next.clone().unwrap_or_default(), range.to));
+                }
+                if range.root.is_none() {
+                    return Ok(()); // the records came whole, and are merged in
+                }
+                // What this copy holds between the records listed is what the other copy lacks.
+                let mut from = start;
+                let mut gaps = Vec::new();
+                for (name, outline, their_version) in listed {
+                    let key = key_of(name)?;
+                    if key < from || key >= stop {
+                        return invalid("a sync reply lists records in no order, or outside the range it was asked about");
+                    }
+                    gaps.push((from, key.clone()));
+                    from = keys::after(&key);
+                    let Some(ours) = read_record(&self.pages, &key)? else {
+                        syncer.want.push((name.clone(), None));
+                        continue;
+                    };
+                    if version(&key, &ours) == *their_version {
+                        continue;
+                    }
+                    let trade = records::trade(&ours, outline).map_err(|problem| match problem {
+                        Error::Damaged(problem) => Error::Invalid(format!("a sync reply lists {name} as {problem}")),
+                        other => other,
+                    })?;
+                    syncer.want.extend(trade.want.map(|fields| (name.clone(), Some(fields))));
+                    syncer.send.extend(trade.send.map(|fields| (name.clone(), Some(fields))));
+                }
+                gaps.push((from, stop));
+                for (from, to) in gaps.into_iter().rev() {
+                    if self.pages.sum(&from, &to)?.count > 0 {
+                        syncer.upload.push((from, to));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Builds the next request from what is left to do, as much as fits: records to send first, then
+    /// records to ask for, then ranges to ask about.
+    fn fill_request(&self, syncer: &mut Syncer) -> Result<()> {
+        let mut room = Room::new(syncer.budget_bytes);
+        let request = &mut syncer.request;
+        while let Some(send) = syncer.send.last() {
+            // A record this copy no longer holds was lost to a crash. The next comparison finds it.
+            if let Some(change) = self.change_of(send)? {
+                if !room.take(change.json_len()) {
+                    break;
+                }
+                request.changes.push(change);
+            }
+            syncer.send.pop();
+        }
+        while !room.full
+            && let Some((from, to)) = syncer.upload.pop()
+        {
+            if let Some(stopped) = self.take_records(&from, &to, &mut room, &mut request.changes)? {
+                syncer.upload.push((stopped, to));
+            }
+        }
+        while request.want.len() < ASKED_RECORDS
+            && let Some(want) = syncer.want.pop_if(|want| room.take(want_to_json(want).to_string().len()))
+        {
+            request.want.push(want);
+        }
+        while request.ranges.len() < ASKED_RANGES
+            && let Some((from, to)) = syncer.ranges.last()
+        {
+            let root = self.range_root(from, to.as_deref())?;
+            let (from, to) = (from.clone(), to.clone());
+            let range = Range { from, to, root };
+            if !room.take(range.to_json().to_string().len()) {
+                break;
+            }
+            request.ranges.push(range);
+            syncer.ranges.pop();
+        }
+        Ok(())
     }
 
     /// Answers a request on the copy that was asked. It merges in the records the request brings,
@@ -595,177 +711,90 @@ impl Db {
     #[doc(hidden)]
     pub fn answer_sync_within(&mut self, request: &SyncRequest, budget_bytes: usize) -> Result<SyncReply> {
         check_budget(budget_bytes)?;
-        check_records(request)?;
+        request.check_changes()?;
         self.merge(&request.changes)?;
-        let root = self.root();
-        let mut reply = SyncReply {
-            root,
-            nodes: Vec::new(),
-            changes: Vec::new(),
-            want: Vec::new(),
-            gone: false,
-        };
         let mut room = Room::new(budget_bytes);
-
-        if !request.nodes.is_empty() {
-            let pointers = self.node_pointers()?;
-            for hash in &request.nodes {
-                let Some(pointer) = pointers.get(hash) else {
-                    reply.gone = true;
-                    continue;
-                };
-                let summary = self.summary(pointer)?;
-                if !room.take(string_json_len(&summary)) {
-                    break;
-                }
-                reply.nodes.push(summary);
-            }
-        }
-
-        for key in &request.keys {
-            if records::parse_record_key(key).is_none() {
-                return invalid(format!("{key:?} is not the key of a record"));
-            }
-            let Some(change) = self.change_at(key)? else {
-                reply.gone = true;
-                continue;
-            };
+        let mut reply = SyncReply {
+            root: self.root(),
+            ranges: Vec::new(),
+            changes: Vec::new(),
+        };
+        for want in &request.want {
+            // A record this copy no longer holds was lost to a crash or a restored backup.
+            let Some(change) = self.change_of(want)? else { continue };
             if !room.take(change.json_len()) {
-                break;
+                return Ok(reply);
             }
             reply.changes.push(change);
         }
-
-        for (key, theirs) in &request.have {
-            let Some((collection, id)) = records::parse_record_key(key) else {
-                return invalid(format!("{key:?} is not the key of a record"));
-            };
-            // If this copy does not hold the record after all, it wants every field of it.
-            let ours = self.change_at(key)?;
-            let ours = ours.as_ref().map_or(records::LIVE, |ours| &ours.record);
-            let trade = records::trade(ours, theirs)?;
-            let change = trade.send.map(|record| Change {
-                collection: collection.into(),
-                id: id.into(),
-                record,
-            });
-            // Take both the want and the change, or neither. An asking copy that sent its fields
-            // and got none back would have to find the record again in another comparison.
-            let want_bytes = trade.want.as_ref().map_or(0, |names| want_json_len(key, names));
-            let change_bytes = change.as_ref().map_or(0, Change::json_len);
-            if !room.take(want_bytes + change_bytes) {
+        for range in &request.ranges {
+            let Some(answer) = self.answer_range(range, &mut room, &mut reply.changes)? else {
                 break;
-            }
-            reply.want.extend(trade.want.map(|names| (key.clone(), names)));
-            reply.changes.extend(change);
-        }
-
-        if request.root != root
-            && let Some(summary) = self.root_summary()?
-            && room.take(string_json_len(&summary))
-        {
-            reply.nodes.push(summary);
+            };
+            reply.ranges.push(answer);
         }
         Ok(reply)
     }
 
-    /// Asks for the nodes of the other copy's tree, whose root is `theirs`, that this copy lacks.
-    /// Once it knows all but those at the bottom, it takes one answer's worth of them at a time,
-    /// and lists the records that differ there. It leaves `syncer` with records to trade, or with
-    /// nodes to ask for, or with neither if it found no difference.
-    fn compare(&mut self, syncer: &mut Syncer, theirs: Option<Hash>) -> Result<()> {
-        // Read afresh at each step, because this copy may have been written to since the last step.
-        let local = self.node_pointers()?;
-        let at_once = syncer.budget_bytes / NODE_BYTES;
-        let (missing, all_above_known) = match theirs {
-            Some(root) => mst::missing(root, &local, &mut syncer.nodes, at_once)?,
-            None => (Vec::new(), true),
-        };
-        let bottom_fetched = syncer.nodes.values().any(|node| node.level == 0);
-        if missing.is_empty() || (all_above_known && bottom_fetched) {
-            self.list_differences(syncer, theirs, &local)?;
+    /// Gives `None` if there is no room for any of the answer.
+    fn answer_range(&self, range: &Range, room: &mut Room, changes: &mut Vec<Change>) -> Result<Option<RangeReply>> {
+        let (from, to) = range_ends(&range.from, range.to.as_deref());
+        if from >= to {
+            return invalid(format!("a sync request's range ends at {:?}, before it starts", range.to));
         }
-        if !syncer.has_trades() {
-            syncer.request.nodes = missing;
+        let sum = self.pages.sum(&from, &to)?;
+        if sum.fingerprint() == range.root {
+            return Ok(room.take("null".len()).then_some(RangeReply::Same));
         }
-        Ok(())
-    }
-
-    /// Lists the records that differ, in key order, as far as the nodes fetched and one message's
-    /// worth of keys go.
-    fn list_differences(&mut self, syncer: &mut Syncer, theirs: Option<Hash>, local: &HashMap<Hash, Pointer>) -> Result<()> {
-        let Syncer { fetch, have, send, .. } = syncer;
-        let mut room = Room::new(syncer.budget_bytes);
-        let mut last = None;
-        let ended = self.diff_remote(local, theirs, &syncer.nodes, &mut |difference| {
-            if !room.take(string_json_len(&difference.key)) {
-                return false;
+        // The start of a list. It does not keep a record too large for any message from being the first
+        // thing in this one.
+        let taken = room.taken;
+        if !room.take(r#"{"records":[],"next":}"#.len()) {
+            return Ok(None);
+        }
+        room.taken = taken;
+        let next_of = |stopped: Option<Vec<u8>>| stopped.map(|key| keys::cut_text(&key));
+        if range.root.is_none() {
+            let before = changes.len();
+            let next = next_of(self.take_records(&from, &to, room, changes)?);
+            return Ok((changes.len() > before).then_some(RangeReply::Records { listed: Vec::new(), next }));
+        }
+        if sum.count > LISTED {
+            // As text, a cut may be a little before the key it is made from, and so not after the last one.
+            let (mut cuts, mut last) = (Vec::new(), from.clone());
+            for cut in self.pages.cuts(&from, &to)?.iter().map(|key| keys::cut_text(key)) {
+                let key = keys::cut(&cut);
+                if key > last {
+                    cuts.push(cut);
+                    last = key;
+                }
             }
-            let key = String::from(&*difference.key);
-            match (difference.before, difference.after) {
-                (true, true) => have.push_back(key),
-                (true, false) => send.push_back(Sending { key, fields: None }),
-                (false, _) => fetch.push_back(key),
+            if !cuts.is_empty() {
+                let starts = std::iter::once(&range.from).chain(&cuts);
+                let ends = cuts.iter().map(Some).chain([range.to.as_ref()]);
+                let roots = starts.zip(ends).map(|(from, to)| self.range_root(from, to.map(String::as_str)));
+                let parts = RangeReply::Parts {
+                    roots: roots.collect::<Result<_>>()?,
+                    cuts,
+                };
+                return Ok(room.take(parts.to_json().to_string().len()).then_some(parts));
             }
-            last = Some(difference.key);
-            true
+        }
+        let (mut listed, mut stopped) = (Vec::new(), None);
+        each_record(&self.pages, &from, &to, &mut |key, text| {
+            let (collection, id) = keys::names(key)?;
+            let item = (format!("{collection}/{id}"), records::outline(text)?, version(key, text));
+            if !room.take(json!(item).to_string().len()) {
+                stopped = Some(key.to_vec());
+                return Ok(false);
+            }
+            listed.push(item);
+            Ok(true)
         })?;
-        let last = last.map(|key| String::from(&*key));
-        if !ended && last > syncer.reached {
-            syncer.reached = last;
-            syncer.stalled = 0;
-        }
-        Ok(())
-    }
-
-    /// Builds the next request, as much as fits. It asks for the records left to fetch, asks which
-    /// fields each copy wins for records that both have, and sends the records left to send.
-    fn trade(&mut self, syncer: &mut Syncer) -> Result<()> {
-        let mut room = Room::new(syncer.budget_bytes);
-        // Ask for only as many records as an answer is likely to hold.
-        let fits = room.left_bytes / syncer.record_bytes;
-        let request = &mut syncer.request;
-        // Records first, up to half the budget, then keys, then records again in what is left.
-        // That way neither waits for the other to finish.
-        self.take_sends(&mut syncer.send, &mut room, &mut request.changes, syncer.budget_bytes / 2)?;
-        for key in syncer.fetch.iter().take(fits.max(1)) {
-            if !room.take(string_json_len(key)) {
-                break;
-            }
-            request.keys.push(key.clone());
-        }
-        for key in &syncer.have {
-            // If this copy lost the record to a crash, it wants every field of it.
-            let ours = self.change_at(key)?;
-            let outline = records::outline(ours.as_ref().map_or(records::LIVE, |ours| &ours.record))?;
-            // `[`, `,` and `]` around the pair.
-            if !room.take(string_json_len(key) + string_json_len(&outline) + 3) {
-                break;
-            }
-            request.have.push((key.clone(), outline));
-        }
-        self.take_sends(&mut syncer.send, &mut room, &mut request.changes, 0)
-    }
-
-    /// Moves records from the front of `send` into `changes`, while they fit in `room` and leave
-    /// `keep_bytes` of it.
-    fn take_sends(&mut self, send: &mut VecDeque<Sending>, room: &mut Room, changes: &mut Vec<Change>, keep_bytes: usize) -> Result<()> {
-        while let Some(Sending { key, fields }) = send.front() {
-            // A record this copy no longer holds was lost to a crash. The next comparison finds it.
-            if let Some(mut change) = self.change_at(key)? {
-                if let Some(names) = fields {
-                    change.record = records::select(&change.record, names)?;
-                }
-                let size_bytes = change.json_len();
-                let leaves_too_little = room.taken && room.left_bytes.saturating_sub(size_bytes + 1) < keep_bytes;
-                if leaves_too_little || !room.take(size_bytes) {
-                    break;
-                }
-                changes.push(change);
-            }
-            send.pop_front();
-        }
-        Ok(())
+        Ok((stopped.is_none() || !listed.is_empty()).then_some(RangeReply::Records {
+            listed,
+            next: next_of(stopped),
+        }))
     }
 
     /// Syncs with the copy that `exchange` reaches. `exchange` takes a request to that copy and

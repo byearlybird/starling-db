@@ -31,6 +31,7 @@ export type {
   Stamp,
   SyncFile,
   Syncer,
+  SyncRangeReply,
   SyncReply,
   SyncRequest,
   Tx,
