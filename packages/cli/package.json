@@ -1,6 +1,6 @@
 {
   "name": "@starlingdb/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "starlingdb, the command line tool for StarlingDB files: read, write, diff and merge. Runs on Node and Bun.",
   "keywords": [
     "cli",

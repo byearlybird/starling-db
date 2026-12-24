@@ -4,7 +4,7 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
-## Unreleased
+## 0.3.0 — 2026-12-23
 
 ### Added
 
@@ -19,9 +19,13 @@ write instead.
 
 ### Changed
 
+- **The file format changed, and there is no migration.** Opening a file that an earlier version wrote
+  fails with `"damaged"`, on devices and servers. To keep its records, read them with 0.2.0 and
+  insert them into a new file with this version. Otherwise, delete the file or use a new name.
+- **Copies on 0.2.0 and 0.3.0 cannot sync with each other.** The hashes that a sync compares are now
+  BLAKE3, not SHA-256. Update every device and server at the same time.
 - **Every sync now works the same way.** A sync with a copy that has no records no longer has a path
-  of its own, and `after` is gone from `SyncRequest` and `SyncReply`. Update every copy at the same
-  time, because an earlier version cannot do a first sync with this one. A large sync
+  of its own, and `after` is gone from `SyncRequest` and `SyncReply`. A large sync
   between copies that both have records needs much less memory. A first sync, where one copy is
   empty, takes more requests, and a first download also more data.
 - **`db.sync` tells you what changed as it arrives.** It no longer returns `changed`. Pass `onChange`,
