@@ -11,8 +11,8 @@ can:
 It is styled with Starling Mono, so the page must load Starling Mono's tokens and stylesheet.
 
 ```sh
-pnpm --filter @starlingdb/editor build
-pnpm --filter @starlingdb/editor test
+bun run --filter @starlingdb/editor build
+bun run --filter @starlingdb/editor test
 ```
 
 `src/index.ts` holds the entry point, `mount(element, db, name)`. `src/render.ts` builds its DOM.

@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test } from "bun:test";
 import { mergeReport, parseEdit, parseRecord, valueText } from "../src/edit";
 
 const original = { title: "Buy milk", done: false, place: { city: "Oslo", floor: 2 } };

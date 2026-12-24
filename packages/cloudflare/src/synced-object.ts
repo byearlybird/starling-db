@@ -122,8 +122,3 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
 
 /** The key in the object's storage that records that `destroy` was called. */
 const DESTROYED_KEY = "starling_destroyed";
-
-declare const WebSocketPair: new () => Record<
-  string,
-  { send(message: string): void; close(code?: number, reason?: string): void }
->;

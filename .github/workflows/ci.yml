@@ -35,20 +35,23 @@ jobs:
       - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
 
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: true
+      # Installs the version that package.json's `packageManager` names.
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
 
       # The crate's own tests, with the simulation over its default 100 seeds. The tests in
       # tests/web.rs need a browser, so they do not run here.
       - run: cargo test --release --workspace
 
       # The builds come first, because the type checks read each package's built declarations.
-      - run: vp run -r build
-      - run: vp check
-      - run: vp run -r check
-      - run: vp run -r test
+      - run: bun run --filter '*' build
+      - run: bun fmt --check
+      - run: bun lint
+      - run: bun run --filter '*' check
+      - run: bun run --filter '*' test
 
       # `open`, the browser's entry point, in a real browser: tabs that share one OPFS file pass it
       # between them through Web Locks. The browser's version is the one the playwright package pins.

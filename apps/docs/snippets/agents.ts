@@ -1,4 +1,4 @@
-// The Parallel agents page shows the regions of this file. `pnpm --filter docs check` checks their types.
+// The Parallel agents page shows the regions of this file. `bun run --filter docs check` checks their types.
 import { memory, open } from "@starlingdb/core";
 import type { SharedDb } from "@starlingdb/core";
 

@@ -1,4 +1,4 @@
-// The Records and queries page shows the regions of this file. `pnpm --filter docs check` checks their types.
+// The Records and queries page shows the regions of this file. `bun run --filter docs check` checks their types.
 import { open } from "@starlingdb/core";
 
 // #region schema

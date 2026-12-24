@@ -1,4 +1,4 @@
-// The landing page's hero shows the region in this file. `pnpm --filter docs check` checks its types.
+// The landing page's hero shows the region in this file. `bun run --filter docs check` checks its types.
 type Todo = { title: string; done: boolean };
 
 // #region hero

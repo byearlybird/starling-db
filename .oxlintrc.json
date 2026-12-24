@@ -1,0 +1,31 @@
+{
+  "rules": {
+    // Off, because every finding in this repository was an idiom that the code uses on purpose.
+    "typescript/unbound-method": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/require-array-sort-compare": "off"
+  },
+  "overrides": [
+    {
+      // These files declare what the type checker must accept and refuse, and use none of it.
+      "files": ["packages/ts/tests/types.ts", "packages/*/tests/*.test.{ts,tsx}"],
+      "rules": {
+        "no-unused-vars": "off",
+        "no-unused-expressions": "off"
+      }
+    },
+    {
+      // wasm-bindgen's classes, merged with the methods that the hand-written interfaces add to them.
+      "files": ["packages/core/src/wasm.d.ts"],
+      "rules": {
+        "typescript/no-unsafe-declaration-merging": "off"
+      }
+    }
+  ],
+  "options": {
+    "typeAware": true,
+    "typeCheck": true
+  }
+}

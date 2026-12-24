@@ -39,18 +39,20 @@ jobs:
       - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
 
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: true
+      # Installs the version that package.json's `packageManager` names.
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
 
-      - run: vp run -F @starlingdb/core build
-      - run: vp run -F @starlingdb/editor build
-      - run: vp run -F @starlingdb/worker build
-      - run: vp run -F docs check
-      - run: vp run -F docs build
+      - run: bun run --filter @starlingdb/core build
+      - run: bun run --filter @starlingdb/editor build
+      - run: bun run --filter @starlingdb/worker build
+      - run: bun run --filter docs check
+      - run: bun run --filter docs build
 
-      - run: vp dlx wrangler@4 deploy
+      - run: bunx wrangler@4 deploy
         working-directory: apps/docs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

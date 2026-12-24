@@ -78,21 +78,22 @@ jobs:
       - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
 
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: true
+      # Installs the version that package.json's `packageManager` names.
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
 
       # The same checks as CI, except the browser test. CI runs that on the release's pull request.
       - run: cargo test --release --workspace
-      - run: vp run -r build
-      - run: vp check
-      - run: vp run -r check
-      - run: vp run -r test
+      - run: bun run --filter '*' build
+      - run: bun fmt --check
+      - run: bun lint
+      - run: bun run --filter '*' check
+      - run: bun run --filter '*' test
 
-      # Skips private packages, and versions that npm already has. It writes real versions in place
-      # of `workspace:`. The checkout is a detached commit, which pnpm's git checks refuse.
-      - run: vp pm publish --recursive --no-git-checks
+      - run: bun scripts/publish.ts
 
       # Made here rather than pushed by hand, so a tag always means a published version.
       - run: |

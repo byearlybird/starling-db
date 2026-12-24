@@ -1,4 +1,4 @@
-// The Worker that tests/cloudflare.js runs. `pnpm test` bundles it with wrangler into
+// The Worker that tests/cloudflare.js runs. `bun run test` bundles it with wrangler into
 // tests/.wrangler/test, the same way an app's Worker is bundled.
 {
   "name": "starlingdb-cloudflare-test",

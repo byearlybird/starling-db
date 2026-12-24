@@ -239,7 +239,7 @@ The two apps in [`apps/`](../../apps) use the hooks.
 ## Tests
 
 ```bash
-pnpm --filter @starlingdb/react test
+bun run --filter @starlingdb/react test
 ```
 
 The tests render the hooks in StrictMode, in happy-dom, on databases in memory.

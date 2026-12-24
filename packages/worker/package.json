@@ -18,7 +18,8 @@
     "directory": "packages/worker"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/*.aot.ts"
   ],
   "type": "module",
   "exports": {
@@ -40,14 +41,12 @@
   },
   "scripts": {
     "prepack": "cp ../../LICENSE .",
-    "build": "vp pack -F worker",
-    "check": "tsc",
-    "test": "tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom tests/worker.test.ts && vp test --root ../.. --project worker"
+    "build": "rm -rf dist && bun build src/index.ts src/serve.ts src/memory.ts --outdir dist --target browser --packages external --splitting --dts",
+    "check": "bun check --no-script",
+    "test": "bun test"
   },
   "devDependencies": {
-    "@starlingdb/core": "workspace:*",
-    "typescript": "^5",
-    "vite-plus": "catalog:"
+    "@starlingdb/core": "workspace:*"
   },
   "peerDependencies": {
     "@starlingdb/core": "workspace:^"

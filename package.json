@@ -1,14 +1,22 @@
 {
   "name": "starlingdb",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "type": "module",
   "scripts": {
-    "prepare": "vp config --no-agent"
+    "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "vite-plus": "catalog:"
+    "bun-types": "^1.5.0"
   },
-  "packageManager": "pnpm@10.28.0"
+  "packageManager": "bun@1.5.0",
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
 }

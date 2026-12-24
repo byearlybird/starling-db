@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test } from "bun:test";
 import { Component, StrictMode, Suspense, act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { defineDatabase } from "@starlingdb/worker";

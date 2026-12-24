@@ -9,17 +9,17 @@ database with the server's copy whenever either one changes.
 First, build the database packages once, from the repository's root (see the main README):
 
 ```bash
-pnpm install
-pnpm --filter @starlingdb/core build
-pnpm --filter @starlingdb/cloudflare build
-pnpm --filter @starlingdb/worker build
-pnpm --filter @starlingdb/react build
+bun install
+bun run --filter @starlingdb/core build
+bun run --filter @starlingdb/cloudflare build
+bun run --filter @starlingdb/worker build
+bun run --filter @starlingdb/react build
 ```
 
 Then, in this folder:
 
 ```bash
-pnpm dev          # http://localhost:5173
+bun run dev          # http://localhost:5173
 ```
 
 ### On your phone too
@@ -28,8 +28,8 @@ Browsers give a page its own files (OPFS) only on `https://` or `localhost`. So 
 `http://<your-laptop>:5173`. Instead, do one of these:
 
 - **Tunnel** the dev server to a temporary `https://` address, with no account:
-  `pnpm dlx cloudflared tunnel --url http://localhost:5173`
-- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `pnpm run deploy`
+  `bunx cloudflared tunnel --url http://localhost:5173`
+- **Deploy** it to your Cloudflare account, at a `*.workers.dev` address: `bun run deploy`
 
 Open the app on your laptop, tap **Add a device**, and scan the code with your phone.
 

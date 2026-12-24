@@ -213,7 +213,7 @@ await db.mutate.add("Buy milk");
 ## Tests
 
 ```bash
-pnpm --filter @starlingdb/worker test
+bun run --filter @starlingdb/worker test
 ```
 
 The tests run the page's half and the worker's half in one process, joined by a `MessageChannel`,

@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test } from "bun:test";
 import { memory, open } from "@starlingdb/core";
 import type { FileAdapter } from "@starlingdb/core";
 

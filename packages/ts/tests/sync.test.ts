@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test } from "bun:test";
 import { memory, memoryFile, open } from "@starlingdb/core";
 import { handleSync, httpExchange } from "@starlingdb/core/http";
 import type { Changed, SharedDb, SyncReply, SyncRequest, Tx } from "@starlingdb/core";
@@ -402,7 +402,7 @@ test("a request says which protocol it speaks, and a newer one is refused", asyn
   expect(requests.every((request) => request.v === 1)).toBe(true);
   expect(() => db.answerSync({ v: 2 })).toThrow(expect.objectContaining({ code: "version" }));
   // A request that knows no root is told the summary of this one.
-  expect(db.answerSync({ v: 1 })).toEqual({ root: db.root(), nodes: [expect.any(String)] });
+  expect(db.answerSync({ v: 1 })).toEqual({ root: db.root() ?? null, nodes: [expect.any(String)] });
 });
 
 test("sync over HTTP: a bad request is answered 400, and a failure carries its status", async () => {

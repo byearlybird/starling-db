@@ -63,7 +63,7 @@ sync works and shows a client.
 ## Work on it
 
 ```bash
-pnpm --filter @starlingdb/core build
-pnpm --filter @starlingdb/cloudflare build
-pnpm --filter @starlingdb/cloudflare test   # bundles tests/worker.js with wrangler, and runs it in Miniflare
+bun run --filter @starlingdb/core build
+bun run --filter @starlingdb/cloudflare build
+bun run --filter @starlingdb/cloudflare test   # bundles tests/worker.js with wrangler, and runs it in Miniflare
 ```

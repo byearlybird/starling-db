@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test } from "bun:test";
 import { Db, diskFile, memoryFile } from "@starlingdb/core/node";
 import {
   existsSync,
@@ -49,7 +49,7 @@ test("a file on disk reads back what a file would", () => {
   const file = diskFile(path);
   const model = checkFile(file, { steps: 3000, span: 5000 });
   file.close();
-  expect(new Uint8Array(readFileSync(path))).toEqual(model);
+  expect<Uint8Array>(new Uint8Array(readFileSync(path))).toEqual(model);
 });
 
 test("a database lives in a file on disk, which one Db has at a time", () => {

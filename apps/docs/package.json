@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "tsc -p snippets"
+    "check": "bun check --no-script -p snippets"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
@@ -17,7 +17,6 @@
     "satteri": "^0.10.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "typescript": "^5"
+    "@types/node": "^26.6.11"
   }
 }

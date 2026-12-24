@@ -17,7 +17,7 @@ StarlingDB is in alpha, so the file format and the API can still change. The doc
 | `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                                |
 | `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                          |
 | `packages/editor`     | `@starlingdb/editor`, an in-page editor for a database's records                                                                           |
-| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `pnpm --filter docs check` compiles.          |
+| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `bun run --filter docs check` compiles.       |
 
 ```bash
 cargo test --release --workspace
@@ -114,11 +114,11 @@ file system (OPFS). `packages/ts` is the npm package of that build:
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked   # the version in Cargo.lock
-pnpm install
-pnpm --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
-pnpm --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
-pnpm --filter docs dev               # the documentation site, which needs the package built
-pnpm exec vp check                    # formatting, lint and types, across the repository
+bun install
+bun run --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
+bun run --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
+bun run --filter docs dev                    # the documentation site, which needs the package built
+bun fmt --check && bun lint                  # formatting, lint and types, across the repository
 ```
 
 The entry point is `open(name, { device })` in `packages/ts/src/index.ts`. It returns a database that
@@ -139,7 +139,7 @@ wasm-pack test --headless --chrome packages/core --test web
 
 `packages/ts/tests/tabs.html` tests how tabs share one file, using several workers. CI runs it in
 headless Chromium. To run it yourself, build the package, then run
-`pnpm --filter @starlingdb/core test:browser`. The first time, run `npx playwright install chromium`
+`bun run --filter @starlingdb/core test:browser`. The first time, run `npx playwright install chromium`
 in `packages/ts`.
 
 To watch it in a browser instead, run `python3 -m http.server 8765` in the repository's root, and
@@ -299,6 +299,7 @@ your laptop and phone.
 | ------------------- | ---------------------------------------------------------------------- |
 | `apps/tasks`        | One person's tasks, synced between their devices                       |
 | `apps/tasks-shared` | Projects shared between people, with the server deciding who's in each |
+| `scripts`           | Bun scripts that build `@starlingdb/core` and publish the packages.    |
 
 The apps are built from these packages:
 
@@ -330,7 +331,9 @@ Merging a version bump to `main` publishes the npm packages. They share one vers
 request:
 
 ```bash
-pnpm -r --filter './packages/*' --filter '!@starlingdb/mono' exec npm version minor --no-git-tag-version   # or patch, major
+for package in cli cloudflare editor react ts worker; do
+  (cd packages/$package && bun pm version minor --no-git-tag-version) # or patch, major
+done
 ```
 
 1. Set the same version in `packages/core/Cargo.toml`, then run `cargo update -p starlingdb --offline`

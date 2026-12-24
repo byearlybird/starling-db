@@ -1,7 +1,7 @@
 // Runs tests/tabs.html in headless Chromium, and fails unless its last line reads "passed".
 // It serves the repository's root, as the page's own instructions do with python's server.
 //
-//   node tests/tabs.js        (after `pnpm build`)
+//   node tests/tabs.js        (after `bun run build`)
 //
 // CHROMIUM_PATH, if set, names the Chromium to run. Otherwise Playwright's own is used.
 import { createServer } from "node:http";

@@ -8,7 +8,7 @@
     // src imports ./starlingdb.js, which wasm-bindgen writes into dist, and which the built entries
     // in dist import as it is.
     "rootDirs": ["src", "dist"],
-    "types": ["node"],
+    "types": ["node", "bun-types/test"],
     "skipLibCheck": true,
     "noEmit": true
   },

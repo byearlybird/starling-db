@@ -1,4 +1,4 @@
-// The Merging and Files pages show the regions of this file. `pnpm --filter docs check` checks their types.
+// The Merging and Files pages show the regions of this file. `bun run --filter docs check` checks their types.
 import { memory, open } from "@starlingdb/core";
 import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 

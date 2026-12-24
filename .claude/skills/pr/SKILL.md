@@ -19,7 +19,7 @@ PRs here are squash-merged. The PR title becomes the commit subject on `main` an
 Check the title with the same rules as the hook, instead of judging it by eye:
 
 ```bash
-echo "<title>" | pnpm exec commitlint
+echo "<title>" | bunx --no-install commitlint
 ```
 
 ## Description

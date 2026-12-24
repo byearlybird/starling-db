@@ -18,7 +18,8 @@
     "directory": "packages/ts"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/*.aot.ts"
   ],
   "type": "module",
   "exports": {
@@ -49,15 +50,13 @@
   },
   "scripts": {
     "prepack": "cp ../../LICENSE .",
-    "build": "rm -rf dist && cargo build -p starlingdb --lib --release --target wasm32-unknown-unknown && ../../target/tools/bin/wasm-bindgen --target web --out-dir dist ../../target/wasm32-unknown-unknown/release/starlingdb.wasm && vp pack -F core",
-    "check": "tsc",
-    "test": "tsc --noEmit --strict --target es2022 --lib es2022,webworker --skipLibCheck tests/types.ts && vp test --root ../.. --project core && node tests/node.js && node tests/node-main.js",
+    "build": "bun ../../scripts/build-core.ts",
+    "check": "bun check --no-script",
+    "test": "bun check --no-script --strict --target es2022 --lib es2022,webworker --skipLibCheck tests/types.ts && bun test && node tests/node.js && node tests/node-main.js",
     "test:browser": "node tests/tabs.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "playwright": "1.63.0",
-    "typescript": "^5",
-    "vite-plus": "catalog:"
+    "playwright": "1.63.0"
   }
 }

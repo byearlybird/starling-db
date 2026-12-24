@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test } from "bun:test";
 import { memory, open, type Tx } from "@starlingdb/core";
 import type { SyncFetch } from "@starlingdb/core/http";
 import { createClient } from "../src/client";

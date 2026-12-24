@@ -1,4 +1,4 @@
-// The "Sync through a server" guide shows the regions of this file. `pnpm --filter docs check` checks their types.
+// The "Sync through a server" guide shows the regions of this file. `bun run --filter docs check` checks their types.
 import { Db, diskFile } from "@starlingdb/core/node";
 import { handleSync, httpExchange } from "@starlingdb/core/http";
 import { open } from "@starlingdb/core";

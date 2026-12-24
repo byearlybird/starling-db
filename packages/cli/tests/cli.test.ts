@@ -12,10 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vite-plus/test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 
 type Json = any;
 
+// Each test starts a process per command, which a slow machine cannot finish in the default 5 seconds.
+setDefaultTimeout(30_000);
+
+const hasGit = !spawnSync("git", ["--version"]).error;
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 function tempDir(name: string): string {
@@ -23,7 +27,7 @@ function tempDir(name: string): string {
 }
 
 function run(args: string[], input?: string) {
-  const result = spawnSync(process.execPath, [cli, ...args], {
+  const result = spawnSync("node", [cli, ...args], {
     input: input ?? "",
     encoding: "utf8",
   });
@@ -199,19 +203,15 @@ test("each write has a name of its own, so any copy merges", () => {
 });
 
 /** Git merges a database file through `starlingdb merge`, when it is set up as `starlingdb help` says. */
-test("git merges a database file through starlingdb", (context) => {
+test.skipIf(!hasGit)("git merges a database file through starlingdb", () => {
   const dir = tempDir("git");
   const git = (...args: string[]) => {
     const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
-    if (result.error) return undefined;
     expect(result.status, `git ${args.join(" ")}: ${result.stderr}`).toBe(0);
     return result;
   };
-  if (!git("init", "-q", "-b", "main")) {
-    context.skip();
-    return;
-  }
-  const starlingdb = `"${process.execPath}" "${cli}"`;
+  git("init", "-q", "-b", "main");
+  const starlingdb = `node "${cli}"`;
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "test");
   git("config", "merge.starling.driver", `${starlingdb} merge %A %B --base=%O >&2`);
@@ -228,9 +228,9 @@ test("git merges a database file through starlingdb", (context) => {
   write(file, { op: "update", collection: "todos", id: "t1", values: { title: "Buy oat milk" } });
   git("commit", "-qam", "main");
 
-  expect(git("diff", "HEAD~1", "HEAD")!.stdout).toContain('+{"collection":"todos","id":"t1"');
+  expect(git("diff", "HEAD~1", "HEAD").stdout).toContain('+{"collection":"todos","id":"t1"');
 
-  const merge = git("merge", "agent", "-m", "merge")!;
+  const merge = git("merge", "agent", "-m", "merge");
   expect(merge.stderr).toContain('"conflicts":[]');
   expect(ok(["get", file, "todos", "t1"]).values).toEqual({ title: "Buy oat milk", done: true });
 });

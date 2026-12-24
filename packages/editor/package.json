@@ -6,6 +6,7 @@
   "license": "MPL-2.0",
   "files": [
     "dist",
+    "!dist/**/*.aot.ts",
     "editor.css"
   ],
   "type": "module",
@@ -17,14 +18,12 @@
     "./editor.css": "./editor.css"
   },
   "scripts": {
-    "build": "vp pack -F editor",
-    "check": "tsc",
-    "test": "vp test --root ../.. --project editor"
+    "build": "rm -rf dist && bun build src/index.ts --outdir dist --target browser --packages external --dts",
+    "check": "bun check --no-script",
+    "test": "bun test"
   },
   "devDependencies": {
-    "@starlingdb/core": "workspace:*",
-    "typescript": "^5",
-    "vite-plus": "catalog:"
+    "@starlingdb/core": "workspace:*"
   },
   "peerDependencies": {
     "@starlingdb/core": "workspace:*"

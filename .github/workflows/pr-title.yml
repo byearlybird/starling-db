@@ -19,13 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: true
+      # Installs the version that package.json's `packageManager` names.
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
 
       # The title goes through an environment variable, not ${{ }} in the script, so a title can't
       # inject shell commands.
       - env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | vp exec commitlint
+        run: printf '%s\n' "$PR_TITLE" | bunx --no-install commitlint

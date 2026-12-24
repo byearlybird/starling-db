@@ -1,4 +1,4 @@
-// The "Build a multi-database app" guide shows the regions of this file. `pnpm --filter docs check` checks their types.
+// The "Build a multi-database app" guide shows the regions of this file. `bun run --filter docs check` checks their types.
 import { createClient, defineDatabase } from "@starlingdb/worker";
 import { Db, diskFile } from "@starlingdb/core/node";
 import { handleSync } from "@starlingdb/core/http";
