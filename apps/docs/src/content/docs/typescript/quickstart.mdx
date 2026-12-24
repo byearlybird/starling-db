@@ -43,10 +43,6 @@ Put the rest of the code on this page in the worker.
 
 <Code code={region(source, "open")} lang="ts" title="db-worker.ts" />
 
-`open` takes a file name and a device name. The device name identifies this copy of the data. Use a
-different one on each device, and the same one every time you open that copy.
-[Choose a device name](/merging/#choose-a-device-name) shows one way to make and store it.
-
 The type in angle brackets is your schema. TypeScript uses it to check your collection names,
 records and queries.
 

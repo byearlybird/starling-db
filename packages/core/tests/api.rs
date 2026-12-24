@@ -42,7 +42,6 @@ fn reads_and_writes_cross_as_json() {
         db.count("todos", Some(&json!({ "where": { "done": true }, "limit": 1 }))).unwrap(),
         2
     );
-    assert_eq!(db.count_by("todos", "done", None).unwrap().values().sum::<usize>(), 2);
     assert_eq!(
         db.stamps("todos", "t2").unwrap().unwrap()["title"],
         json!({ "counter": 1, "device": "a" })
@@ -72,7 +71,6 @@ fn every_error_has_a_code() {
     assert_eq!(code(db.answer_sync(&json!({}))), "invalid");
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
-    assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
     assert_eq!(
         code(db.answer_sync(&json!({ "v": 2, "changes": [{ "collection": "todos" }] }))),
         "invalid"

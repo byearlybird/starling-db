@@ -228,7 +228,6 @@ memory. Pass it to `createHooks` in place of the real client:
 
 ```ts
 const client = createClientInMemory(databases, {
-  device: "test",
   open: { tasks: () => ({ file: "tasks.starling" }) },
 });
 const { useDatabase, useQuery } = createHooks(client);

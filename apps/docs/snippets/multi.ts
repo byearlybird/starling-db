@@ -3,7 +3,6 @@ import { createClient, defineDatabase } from "@starlingdb/worker";
 import { Db, diskFile } from "@starlingdb/core/node";
 import { handleSync } from "@starlingdb/core/http";
 
-declare const device: string;
 declare const projectId: string;
 
 type Task = { title: string; done: boolean };
@@ -22,7 +21,6 @@ export const client = createClient(
   { project: Project },
   {
     worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
-    device,
     open: {
       // One file for each project. The ID picks the file and where it syncs.
       project: (projectId: string) => ({
@@ -55,7 +53,7 @@ const copies = new Map<string, Db>();
 function copyFor(projectId: string): Db {
   let db = copies.get(projectId);
   if (!db) {
-    db = new Db(diskFile(`/data/project-${projectId}.starling`), "server");
+    db = new Db(diskFile(`/data/project-${projectId}.starling`));
     copies.set(projectId, db);
   }
   return db;

@@ -17,10 +17,6 @@ type State = ConstructorParameters<typeof DurableObject>[0];
  *
  * @example
  * export class Tasks extends SyncedObject<Env> {
- *   constructor(ctx: DurableObjectState, env: Env) {
- *     super(ctx, env, "tasks-server");
- *   }
- *
  *   addTask(id: string, title: string) {
  *     this.db.insert("tasks", id, { title, done: false });
  *     this.changed();
@@ -32,10 +28,10 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   readonly db: Db;
 
   /**
-   * `device` names this copy in the records it writes, just as a device's name does on a device.
-   * No device may use the same name.
+   * `device` names this copy in the records it writes. When left out, it is a random name that
+   * changes from time to time. If you pass one, no device may use the same name.
    */
-  constructor(ctx: State, env: Env, device: string) {
+  constructor(ctx: State, env: Env, device?: string) {
     super(ctx, env);
     // An object runs one call at a time, and `Db` is synchronous. So nothing comes between a
     // request's merge and its answer.

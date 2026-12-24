@@ -165,8 +165,8 @@ impl Db {
 
     /// Opens the database in `file`. An empty file becomes an empty database. `device` names this
     /// copy in the stamps of its writes. It must differ from every name that another copy of the
-    /// file has written under. Otherwise two different writes could carry the same stamp. Keep the
-    /// name the same across opens where you can, but changing it is safe.
+    /// file has written under. Otherwise two different writes could carry the same stamp. The
+    /// name may differ from one open to the next.
     pub fn open_file(file: File, device: &str) -> Result<Db> {
         records::check_json_build()?;
         records::check_token(device, "device")?;
@@ -496,22 +496,6 @@ impl Tx<'_> {
             Ok(true)
         })?;
         Ok(count)
-    }
-
-    /// Counts how many matching live records hold each value of `field`. Records without a single
-    /// value in it (missing, an array or an object) count under `None`. So the counts add up to the
-    /// number of matches.
-    pub fn count_by(&mut self, collection: &str, field: &str, filter: Option<&Filter>) -> Result<BTreeMap<Option<Scalar>, usize>> {
-        let mut counts = BTreeMap::new();
-        self.each(collection, &mut |_, text| {
-            if selects(filter, text) {
-                *counts
-                    .entry(records::stored_field(text, field).and_then(Scalar::parse))
-                    .or_default() += 1;
-            }
-            Ok(true)
-        })?;
-        Ok(counts)
     }
 
     /// Lists, in order, the names of all collections that anything was ever written to. This

@@ -50,8 +50,6 @@ export const { useDatabase, useQuery, useSyncStatus } = createHooks(client);`}
   title="client.ts"
 />
 
-- **`device`** names this browser's copy of the data. Make it once and keep it, as the code does
-  with `localStorage`.
 - **`sync.url`** is where sync requests go. Your server answers them, as in
   [Sync through a server](/guides/server/).
 - **`sync.live`** is a WebSocket where the server says when another device changed the data.

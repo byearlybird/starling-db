@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
 use starlingdb::records::{Field, Record, decode, encode};
-use starlingdb::{Change, Changed, Db, Error, Filter, Query, Scalar, Stamp, State};
+use starlingdb::{Change, Changed, Db, Error, Query, Stamp, State};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
@@ -271,25 +271,6 @@ fn queries_that_cannot_be_read_are_refused() {
     ] {
         assert!(matches!(Query::parse(&query), Err(Error::Invalid(_))), "{query}");
     }
-}
-
-#[test]
-fn counts_group_by_value_and_sum_to_the_matches() {
-    let mut db = mixed_items("count");
-    let counts = db.begin().count_by("items", "rank", None).unwrap();
-    let expected = BTreeMap::from([
-        (None, 1), // the array
-        (Some(Scalar::Null), 1),
-        (Some(Scalar::Bool(true)), 1),
-        (Some(Scalar::Number(2.0)), 2),
-        (Some(Scalar::Number(10.0)), 1),
-        (Some(Scalar::Text("10".into())), 1),
-    ]);
-    assert_eq!(counts, expected);
-
-    let filter = Filter::parse(&json!({ "tag": "x" })).unwrap();
-    let by_note = db.begin().count_by("items", "note", Some(&filter)).unwrap();
-    assert_eq!(by_note, BTreeMap::from([(None, 2), (Some(Scalar::Null), 1)]));
 }
 
 #[test]

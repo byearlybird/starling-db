@@ -93,8 +93,8 @@ export type Client<
  * same `databases`.
  * `open` says once, for each database, how it's opened: its file, and how it syncs.
  * Nothing starts until a database is opened.
- * `device` names this browser's copy of the data in its writes. The app makes it once, such as with
- * `crypto.randomUUID()`, stores it, and passes the same name every time. It must not be empty or
+ * `device` names this browser's copy of the data in its writes. When left out, it is a random name
+ * that changes from time to time. No other copy may use the same name, and it must not be empty or
  * hold whitespace.
  * `fetch`, if given, sends every sync's requests from the page instead of from the worker. Pass one
  * that only works on the page, such as the `fetch` of Tauri's HTTP plugin, which keeps its own
@@ -105,15 +105,10 @@ export function createClient<
   Open extends Openers<Databases>,
 >(
   databases: Databases,
-  options: { worker: () => Port; device: string; open: Open; fetch?: SyncFetch },
+  options: { worker: () => Port; device?: string; open: Open; fetch?: SyncFetch },
 ): Client<Databases, Open> {
   const { device } = options;
-  if (typeof device !== "string" || device === "") {
-    throw dbError(
-      "invalid",
-      "createClient needs a `device`: a name for this browser's copy, which the app stores",
-    );
-  }
+  if (device === "") throw dbError("invalid", "`device` must not be empty");
   let worker: Port | undefined;
   let nextId = 0;
   const waiting = new Map<

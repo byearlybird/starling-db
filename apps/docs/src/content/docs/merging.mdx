@@ -40,25 +40,13 @@ merged record can hold a mix that no single copy wrote. Put values that must agr
   copy deleted.
 - **Use random IDs for ordinary records.** Two copies that insert the same ID get one merged record.
 
-## Choose a device name
+## Device names
 
-You give each copy a device name when you open it:
+Each write is stamped with the name of the copy that made it. By default that's a random name, so
+you don't need to choose one.
 
-- Give each copy a different name, such as a random ID that you create once and store.
-- Use the same name every time you open that copy.
-- In a browser, use one name for all tabs of your app. They share one copy.
-
-A worker can't read `localStorage`, so a web app usually makes the name on the page and passes it
-to its worker:
-
-```ts
-// On the page. Send `device` to the worker, which passes it to `open`.
-let device = localStorage.getItem("device");
-if (!device) {
-  device = crypto.randomUUID();
-  localStorage.setItem("device", device);
-}
-```
+To see which copy wrote a field, pass a `device` to `open`, and read the name back with `stamps`.
+Two copies must never use the same name.
 
 ## Sync with another copy
 

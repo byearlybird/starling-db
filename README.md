@@ -52,7 +52,7 @@ bun run --filter docs dev                    # the documentation site, which nee
 bun fmt --check && bun lint                  # formatting, lint and types, across the repository
 ```
 
-The entry point is `open(name, { device })` in `packages/ts/src/index.ts`. It returns a `SharedDb`,
+The entry point is `open(name)` in `packages/ts/src/index.ts`. It returns a `SharedDb`,
 which every tab of an app shares. Its `use(run)` waits for the file, then calls `run` with the `Db`
 below. The tabs pass the file between them. They must, because only one synchronous file handle can
 be open on a file at a time, and browsers give one out only in a dedicated worker.
@@ -140,11 +140,7 @@ good. Extend it, and send it each device's requests:
 ```js
 import { SyncedObject } from "@starlingdb/cloudflare";
 
-export class UserDb extends SyncedObject {
-  constructor(ctx, env) {
-    super(ctx, env, "tasks-server"); // the name this copy writes under, which no device may use
-  }
-}
+export class UserDb extends SyncedObject {}
 
 // in the Worker, once it knows whose object the request is for:
 return userDb.fetch(request); // a POST is one request of a sync; a WebSocket upgrade listens for changes

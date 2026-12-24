@@ -27,9 +27,7 @@ import { memory, open, sync } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
 
-// "app.starling" is the file name. `device` names this copy of the data in its writes.
-// Make a name once for each device, store it, and pass it on every open.
-const shared = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
+const shared = await open<{ todos: Todo }>("app.starling"); // the file name
 
 // `use` waits until this tab has the file, then gives you `db`. Its calls return results directly,
 // so the function must not be async.
@@ -42,7 +40,7 @@ const notDone = await shared.use((db) => {
 
 // Any two copies sync. Here the second copy is in memory. In your app, it is on another device or
 // a server, and each request and answer travels between them as JSON.
-const phone = await open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() });
+const phone = await open<{ todos: Todo }>("phone", { adapter: memory() });
 const { same } = await sync(phone, (request) => shared.use((db) => db.answerSync(request)));
 console.log(same); // true: both hold the same records
 ```
@@ -55,7 +53,7 @@ gives you in a browser. A server has its file to itself, so it needs no `use`.
 ```ts
 import { Db, diskFile } from "@starlingdb/core/node";
 
-const db = new Db(diskFile("/data/user.starling"), "server");
+const db = new Db(diskFile("/data/user.starling"));
 const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 

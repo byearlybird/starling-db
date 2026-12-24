@@ -50,10 +50,6 @@ export class Copy extends DurableObject {
 
 /** `SyncedObject` extended as an app would, with its own method that writes to the copy. */
 export class Shared extends SyncedObject {
-  constructor(ctx, env) {
-    super(ctx, env, "server");
-  }
-
   add(id, title) {
     this.db.insert("todos", id, { title });
     this.changed();

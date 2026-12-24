@@ -10,9 +10,9 @@ import type { SyncFile } from "./starlingdb.js";
  * They are copied.
  *
  * @example
- * const shared = await open("test", { device: "test", adapter: memory() });
+ * const shared = await open("test", { adapter: memory() });
  * const bytes = await shared.use((db) => db.toBytes());
- * const copy = await open("copy", { device: "copy", adapter: memory({ copy: bytes }) });
+ * const copy = await open("copy", { adapter: memory({ copy: bytes }) });
  */
 export function memory(initial: Record<string, Uint8Array> = {}): FileAdapter {
   const files = new Map<string, SyncFile>(

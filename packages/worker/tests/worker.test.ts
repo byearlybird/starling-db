@@ -420,7 +420,7 @@ async function typesOnly() {
   starling.open("tasks");
   // @ts-expect-error: every database needs an opener
   createClient(databases, { worker: () => null as never, device: "laptop", open: {} });
-  // @ts-expect-error: the app gives the device name
+  // The device name may be left out.
   createClient(databases, { worker: () => null as never, open: { tasks: () => ({ file: "x" }) } });
   createClient(databases, {
     worker: () => null as never,

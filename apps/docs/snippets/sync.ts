@@ -8,10 +8,10 @@ declare function refresh(collection: string, id: string): void;
 // #region opens
 // A file in the browser, shared by every tab of your app.
 // Works only in a dedicated worker.
-const shared = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
+const shared = await open<{ todos: Todo }>("app.starling");
 
 // In memory. Works anywhere, and is lost when the page closes.
-const scratch = await open<{ todos: Todo }>("scratch", { device: "laptop", adapter: memory() });
+const scratch = await open<{ todos: Todo }>("scratch", { adapter: memory() });
 // #endregion
 
 // #region sync
@@ -43,7 +43,6 @@ async function answer(other: SharedDb<{ todos: Todo }>, request: SyncRequest): P
 // #region bytes
 const bytes = await shared.use((db) => db.toBytes()); // the whole database file
 const copy = await open<{ todos: Todo }>("copy", {
-  device: "laptop",
   adapter: memory({ copy: bytes }),
 });
 // #endregion

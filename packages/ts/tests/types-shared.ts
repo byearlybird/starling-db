@@ -55,8 +55,8 @@ void shared.use((db) => void sync(db, exchange));
 
 const plain: Promise<SharedDb<Schema>> = open<Schema>("app.starling", { device: "laptop" });
 void open<Schema>("test", { device: "test", adapter: memory({ test: new Uint8Array(0) }) });
-// @ts-expect-error the device name is required
-void open<Schema>("app.starling", {});
+void open<Schema>("app.starling");
+void open<Schema>("app.starling", { adapter: memory() });
 // @ts-expect-error the device name goes in the options
 void open<Schema>("app.starling", "laptop");
 void plain.then((shared) =>

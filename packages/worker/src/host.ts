@@ -98,7 +98,7 @@ class Opened {
   private gone = false;
 
   constructor(
-    private readonly options: OpenOptions & { handle: number; database: string; device: string },
+    private readonly options: OpenOptions & { handle: number; database: string; device?: string },
     /** The definition whose queries and mutators the page calls. `undefined` if none has the name. */
     private readonly kind: DatabaseDefinition | undefined,
     private readonly adapter: FileAdapter,

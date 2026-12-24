@@ -49,7 +49,7 @@ export type HeldDb<Schema extends Collections<Schema> = Untyped> = Omit<Db<Schem
  *
  * @example
  * type Todo = { title: string; done: boolean };
- * const shared = await open<{ todos: Todo }>("app.starling", { device });
+ * const shared = await open<{ todos: Todo }>("app.starling");
  * const notDone = await shared.use((db) => {
  *   db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
  *   return db.query("todos", { where: { done: false } });
@@ -85,12 +85,11 @@ type Hold<Schema extends Collections<Schema>> =
 /** What `open` takes. */
 export type OpenOptions = {
   /**
-   * The name of this copy of the data, which stamps its writes. It must be unique to this copy, and
-   * the same on every open: make it once, such as with `crypto.randomUUID()`, and store it. Every
-   * tab of one browser shares one copy, so they pass the same name. It must not be empty or hold
-   * whitespace.
+   * A name for this copy of the data, which stamps its writes. When left out, it is a random name
+   * that changes from time to time. Pass one to tell from `stamps` which copy wrote a field. No other
+   * copy may use the same name, and it must not be empty or hold whitespace.
    */
-  device: string;
+  device?: string;
   /**
    * Where the file is kept. When left out, it is the browser's OPFS. Pass `memory()` for tests, demos
    * and copies that need not last.
@@ -103,18 +102,18 @@ export type OpenOptions = {
  * By default that is every tab, in the browser's OPFS, and `open` must be called in a dedicated
  * worker.
  *
- * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is not a
- * device name.
+ * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is empty or
+ * holds whitespace.
  * @example
  * type Todo = { title: string; done: boolean };
- * const shared = await open<{ todos: Todo }>("app.starling", { device });
+ * const shared = await open<{ todos: Todo }>("app.starling");
  * await shared.use((db) => {
  *   db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
  * });
  */
 export async function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
-  { device, adapter = opfs() }: OpenOptions,
+  { device, adapter = opfs() }: OpenOptions = {},
 ): Promise<SharedDb<Schema>> {
   await load();
   let hold: Hold<Schema> = { kind: "released" };

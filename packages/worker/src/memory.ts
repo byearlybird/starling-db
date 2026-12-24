@@ -12,7 +12,7 @@ import type { Port } from "./protocol";
 export function createClientInMemory<
   Databases extends Record<string, DatabaseDefinition>,
   Open extends Openers<Databases>,
->(databases: Databases, options: { open: Open; device: string }): Client<Databases, Open> {
+>(databases: Databases, options: { open: Open; device?: string }): Client<Databases, Open> {
   const channel = new MessageChannel();
   host(channel.port1 as unknown as Port, databases, memory());
   return createClient(databases, {

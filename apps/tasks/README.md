@@ -53,8 +53,6 @@ Open the app on your laptop, tap **Add a device**, and scan the code with your p
 - **Two devices change the same task:** if they change different fields, such as the title and
   whether it's done, both changes are kept. If they change the same field, one device's value is
   kept (see "Syncing through a server" in the main README).
-- **Device names:** each browser names itself with a random ID. The ID is stored in `localStorage`
-  and shared by the browser's tabs, because the tabs share one database file.
 
 ## Next
 

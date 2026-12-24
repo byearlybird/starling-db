@@ -129,17 +129,6 @@ answers at `url`, and it is the socket at `live`.
   and destroyed in one go, it never syncs.
 - **`client.file`** gives the name of the file that holds a database.
 
-`device` (an option of `createClient`) names this browser's copy in the records it writes. It is
-required. Your app makes it once and stores it, and passes the same name every time:
-
-```ts
-let device = localStorage.getItem("device");
-if (!device) {
-  device = crypto.randomUUID();
-  localStorage.setItem("device", device);
-}
-```
-
 ### Sending sync requests from the page
 
 The worker sends each sync request with its own `fetch`. To send them from the page instead, pass
@@ -204,7 +193,7 @@ import { createClientInMemory } from "@starlingdb/worker/memory";
 
 const client = createClientInMemory(
   { tasks: Tasks },
-  { device: "test", open: { tasks: () => ({ file: "tasks.starling" }) } },
+  { open: { tasks: () => ({ file: "tasks.starling" }) } },
 );
 const db = client.open("tasks");
 await db.mutate.add("Buy milk");

@@ -19,15 +19,13 @@ write instead.
 - **A query refuses `undefined` in a condition.** It fails with `"invalid"`. Before, the condition was
   left out, so `{ done: false, list: undefined }` matched the records of every list. To leave a
   condition out, leave out its field.
-- **`SyncedObject` no longer names its copy "server" for you.** Pass the device name from your
-  constructor. To keep an object's name, pass `"server"`.
+- **The device name is optional.** Leave it out of `open`, `Db`, `createClient`, `createClientInMemory` and
+  `SyncedObject`, and the copy writes under a random name, which changes from time to time. You can delete the
+  code that made and stored a name. To tell from `stamps` which copy wrote a field, pass a name as before.
+  `SyncedObject` no longer names its copy "server" for you, so a subclass needs no constructor.
 
   ```ts
-  export class UserDb extends SyncedObject<Env> {
-    constructor(ctx: DurableObjectState, env: Env) {
-      super(ctx, env, "server");
-    }
-  }
+  const shared = await open("app.starling");
   ```
 
 - **`db.sync(exchange)` is now `sync(db, exchange)`,** a function of `@starlingdb/core`. It takes what `open`
@@ -45,7 +43,7 @@ write instead.
   results directly. The function must not be async.
 
   ```ts
-  const shared = await open("app.starling", { device });
+  const shared = await open("app.starling");
   const todo = await shared.use((db) => {
     db.update("todos", id, { done: true });
     return db.get("todos", id);
@@ -67,6 +65,17 @@ write instead.
 - **`Db.diff`, `Db.conflicts`, `recordDiff` and `recordFields`,** with the types `Conflict`, `RecordChange`,
   `RecordDiff`, `RecordField` and `Side`. Only the command line tool used them. To see what a sync changed, pass
   `onChange` to `sync`.
+- **`countBy`.** Query the records, and count them yourself:
+
+  ```ts
+  const byPriority = new Map();
+  for (const { values } of db.query("todos", { where: { done: false } })) {
+    byPriority.set(values.priority, (byPriority.get(values.priority) ?? 0) + 1);
+  }
+  ```
+
+  In Rust, `Tx::count_by` is gone too.
+
 - **`deletedCount`.** Use the length of `deletedIds`.
 - **The `create` option of `diskFile`.** It always creates a missing file. To refuse one, check for it first.
 - **The client's `onChange` in `@starlingdb/worker`.** Call `onChange` on each database.

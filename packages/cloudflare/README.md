@@ -17,10 +17,6 @@ sync (a POST) and the socket on which a device hears of changes.
 import { SyncedObject } from "@starlingdb/cloudflare";
 
 export class Tasks extends SyncedObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-server"); // The name this copy writes under. No device may use the same name.
-  }
-
   // Your server's own work reads and writes `this.db`. Call `changed` after a write.
   addTask(id: string, title: string) {
     this.db.insert("tasks", id, { title, done: false });

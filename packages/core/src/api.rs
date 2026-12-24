@@ -12,14 +12,13 @@
 //!
 //! A Rust program has no such limits, and uses `Db` directly.
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
 use serde_json::{Value as Json, json};
 
 use crate::db::{Db, Suspended, Tx};
 use crate::hash::hex;
-use crate::query::{Filter, Query, Scalar};
+use crate::query::Query;
 use crate::sync::{SyncReply, SyncRequest, SyncStep, Syncer};
 use crate::{Error, Result};
 
@@ -106,16 +105,6 @@ pub trait Operations {
         self.reading(|tx| tx.count(collection, &query_options(options)?))
     }
 
-    /// How many matching records hold each value of `field`. The key `None` counts the records
-    /// without a single value there. `options` is `{ where }`, or left out. JSON has no map with
-    /// such keys, so each binding gives this in its own language's map.
-    fn count_by(&self, collection: &str, field: &str, options: Option<&Json>) -> Result<BTreeMap<Option<Scalar>, usize>> {
-        self.reading(|tx| {
-            let filter = options.map(count_by_filter).transpose()?.flatten();
-            tx.count_by(collection, field, filter.as_ref())
-        })
-    }
-
     /// The names of the collections that anything was ever written to, in order.
     fn collections(&self) -> Result<Vec<String>> {
         self.reading(|tx| tx.collections())
@@ -143,17 +132,6 @@ pub trait Operations {
 
 fn query_options(options: Option<&Json>) -> Result<Query> {
     options.map_or_else(|| Ok(Query::default()), Query::parse)
-}
-
-/// Reads `{ where }`, the only option that `count_by` takes.
-fn count_by_filter(options: &Json) -> Result<Option<Filter>> {
-    let Json::Object(options) = options else {
-        return invalid("countBy options must be an object");
-    };
-    if let Some(name) = options.keys().find(|name| *name != "where") {
-        return Err(Error::Invalid(format!("unknown countBy option {name:?}")));
-    }
-    options.get("where").map(Filter::parse).transpose()
 }
 
 /// A database, as a handle that a binding can share. Cloning the handle gives another handle to the

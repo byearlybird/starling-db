@@ -2,11 +2,7 @@ import { SyncedObject } from "@starlingdb/cloudflare";
 
 type Env = { ACCOUNTS: DurableObjectNamespace<Account> };
 
-export class Account extends SyncedObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-server"); // The name this copy writes under. No device may use the same name.
-  }
-}
+export class Account extends SyncedObject<Env> {}
 
 // 16 random bytes in base64url.
 const ACCOUNT_KEY = /^[A-Za-z0-9_-]{22}$/;

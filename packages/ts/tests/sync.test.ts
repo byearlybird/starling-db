@@ -268,6 +268,28 @@ test("an error says what kind it is in its code", async () => {
   });
 });
 
+test("a copy that is given no device name writes under a random one of its own", async () => {
+  const adapter = memory();
+  const written = async (id: string) => {
+    const shared = await open<Schema>("todos", { adapter });
+    const device = await shared.use((db) => {
+      db.insert("todos", id, { title: "Buy milk", done: false });
+      return db.stamps("todos", id)!.title!.device;
+    });
+    await shared.close();
+    return device;
+  };
+  const server = new Db<Schema>(memoryFile());
+  server.insert("todos", "c", { title: "Ship", done: false });
+  const devices = [
+    await written("a"),
+    await written("b"), // the same file, opened again
+    server.stamps("todos", "c")!.title!.device,
+  ];
+  for (const device of devices) expect(device).toMatch(/^[0-9a-f]{12}$/);
+  expect(new Set(devices).size).toBe(3);
+});
+
 test("every error StarlingDB throws has a code", async () => {
   await expect(open("app.starling", { device: "", adapter: memory() })).rejects.toMatchObject({
     code: "invalid",
@@ -363,7 +385,6 @@ test("a query refuses `undefined` in a condition instead of matching more record
   const where = { done: false, title: undefined };
   expect(() => db.query("todos", { where })).toThrow(expect.objectContaining(refused));
   expect(() => db.count("todos", { where })).toThrow(expect.objectContaining(refused));
-  expect(() => db.countBy("todos", "done", { where })).toThrow(expect.objectContaining(refused));
   expect(() => db.query("todos", { where: { any: [where] } })).toThrow(
     expect.objectContaining({
       message: expect.stringContaining("at .where.any[0].title"),

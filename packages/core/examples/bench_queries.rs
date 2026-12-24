@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value as Json, json};
-use starlingdb::{Db, Filter, Query, Result, Values};
+use starlingdb::{Db, Query, Result, Values};
 
 const RUNS: usize = 30;
 const LIST_COUNT: u64 = 20;
@@ -204,33 +204,6 @@ fn main() -> Result<()> {
         let sqlite_ms = time(|| drop(sql_rows(&sqlite, sql, params)));
         println!("| {name} | {starlingdb_ms:.3} ms | {sqlite_ms:.3} ms | {} |", ours.len());
     }
-
-    // Counting by a field: SQLite groups in SQL and reads no records.
-    let not_done = Filter::parse(&json!({ "done": false }))?;
-    let count_sql = format!(
-        "SELECT CASE WHEN {r} IS NULL THEN NULL ELSE value -> '$.\"list\"' END AS key, COUNT(*) AS count \
-         FROM records WHERE collection = 'todos' AND {done} GROUP BY key",
-        r = rank("list"),
-        done = bool_is("done", false)
-    );
-    let sql_counts = |sqlite: &Connection| -> Vec<(Option<String>, usize)> {
-        let mut statement = sqlite.prepare_cached(&count_sql).expect("the SQL compiles");
-        let rows = statement
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .expect("the query runs");
-        rows.map(|row| row.expect("a row")).collect()
-    };
-    let groups = db.begin().count_by("todos", "list", Some(&not_done))?;
-    assert_eq!(
-        groups.values().sum::<usize>(),
-        sql_counts(&sqlite).iter().map(|(_, count)| count).sum::<usize>()
-    );
-    let starlingdb_ms = time(|| drop(db.begin().count_by("todos", "list", Some(&not_done)).expect("the count runs")));
-    let sqlite_ms = time(|| drop(sql_counts(&sqlite)));
-    println!(
-        "| count not done, by list | {starlingdb_ms:.3} ms | {sqlite_ms:.3} ms | {} groups |",
-        groups.len()
-    );
 
     // Reads by ID.
     const GET_COUNT: u64 = 10_000;

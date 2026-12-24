@@ -80,11 +80,6 @@ const bytes: Uint8Array = db.toBytes();
 db.insert("lists", "inbox", { name: "Inbox" });
 db.update("todos", "t1", { done: true });
 
-const byPriority: Map<1 | 2 | 3 | undefined, number> = db.countBy("todos", "priority", {
-  where: { done: false },
-});
-const byList: Map<string | null | undefined, number> = db.countBy("todos", "listID");
-
 // @ts-expect-error copies merge through `sync`, and writes go together in a transaction
 db.merge([{ collection: "todos", id: "t1", record: "deleted" }]);
 // @ts-expect-error the same
@@ -144,8 +139,6 @@ db.query("todos", { where: [{ done: true }, { priority: 3 }] });
 db.query("todos", { orderBy: { priority: "desc", due: "asc" } });
 // @ts-expect-error an order that names its field under `field`
 db.query("todos", { orderBy: { field: "due" } });
-// @ts-expect-error a bare where in place of countBy's options
-db.countBy("todos", "priority", { done: false });
 // @ts-expect-error ordering by a field that holds no scalar
 db.query("todos", { orderBy: { tags: "asc" } });
 // @ts-expect-error the same, among several
@@ -160,8 +153,6 @@ db.query("lists", { where: { done: true } });
 db.insert("lists", "inbox", {});
 // @ts-expect-error an update of the wrong type
 db.update("todos", "t1", { done: 1 });
-// @ts-expect-error counting by a field that holds no scalar
-db.countBy("todos", "tags");
 db.transaction((tx) => {
   // @ts-expect-error the same checks apply on a transaction
   tx.query("todos", { where: { done: 1 } });
@@ -174,7 +165,7 @@ db.transaction((tx) => {
 untyped.insert("anything", "a1", { any: ["field"], at: { all: 1 } });
 untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { at: "asc" } });
 
-export { open, byPriority, byList, title };
+export { open, title };
 
 // ---- the steps of a sync ----
 

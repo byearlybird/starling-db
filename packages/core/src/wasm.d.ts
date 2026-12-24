@@ -323,15 +323,6 @@ interface Operations<Schema> {
    */
   count<C extends keyof Schema & string>(collection: C, options?: Query<Schema[C]>): number;
   /**
-   * Counts how many matching records hold each value of `field`. The key `undefined` counts records
-   * that lack a scalar in that field.
-   */
-  countBy<C extends keyof Schema & string, F extends ScalarField<Schema[C]>>(
-    collection: C,
-    field: F,
-    options?: { where?: Where<Schema[C]> },
-  ): Map<Extract<Schema[C][F], Scalar> | undefined, number>;
-  /**
    * Returns the names of the collections that anything was ever written to, in order. The list is
    * what the file holds, which may be more than `Schema` names. A collection whose records are all
    * deleted is still listed.
@@ -367,13 +358,15 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   /**
    * Opens the database in a file, and takes ownership of the file's handle. The handle is an OPFS
    * file's `FileSystemSyncAccessHandle`, or any other `SyncFile`. An empty file becomes an empty
-   * database. `device` names this copy in its writes. It must be unique to this copy. Keep it the
-   * same on every open where you can. A change is still safe.
+   * database.
+   *
+   * `device` names this copy in the stamps of its writes. Leave it out for a random name, new on
+   * every open. If you pass one, no other copy may use it.
    *
    * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is empty or
    * holds whitespace.
    */
-  constructor(handle: SyncFile, device: string);
+  constructor(handle: SyncFile, device?: string);
   /**
    * Returns the root hash, as 32 hex characters. Two databases have equal roots exactly when they
    * hold the same records. Returns `undefined` when the database is empty.
@@ -393,7 +386,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): R;
   /**
    * Returns the database's whole file. You can save it elsewhere, or open it with
-   * `new Db(memoryFile(bytes), device)`.
+   * `new Db(memoryFile(bytes))`.
    */
   toBytes(): Uint8Array<ArrayBuffer>;
   /**

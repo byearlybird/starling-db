@@ -7,22 +7,8 @@ import { databases } from "./db";
 
 export const account = accountKey();
 
-/**
- * The name of this browser's copy of the data, which stamps its writes. It is made once and kept,
- * so the copy has the same name every time.
- */
-function deviceName(): string {
-  let device = localStorage.getItem("starlingdb-device");
-  if (!device) {
-    device = crypto.randomUUID();
-    localStorage.setItem("starlingdb-device", device);
-  }
-  return device;
-}
-
 export const client = createClient(databases, {
   worker: () => new Worker(new URL("./db.worker.ts", import.meta.url), { type: "module" }),
-  device: deviceName(),
   open: {
     tasks: () => ({
       file: `${account}.starling`, // One file for each account, so switching accounts never mixes their tasks.

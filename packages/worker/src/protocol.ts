@@ -37,7 +37,7 @@ export type ToWorker =
       type: "open";
       handle: number;
       database: string;
-      device: string;
+      device?: string;
       fetchOnPage: boolean;
     } & OpenOptions)
   | {

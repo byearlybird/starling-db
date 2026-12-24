@@ -4,10 +4,6 @@ import { base64url, personOf } from "./person";
 type Env = { HOMES: DurableObjectNamespace<Home>; PROJECTS: DurableObjectNamespace<Project> };
 
 export class Home extends SyncedObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-shared-home"); // The name this copy writes under. No device may use the same name.
-  }
-
   // A membership is never deleted, because a deleted ID can't be inserted again and the person may
   // be invited back.
   setMembership(project: string, member: boolean) {
@@ -22,10 +18,6 @@ export type Member = { person: string; name: string; owner: boolean };
 const INVITE_DAYS = 7;
 
 export class Project extends SyncedObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-shared-project"); // The name this copy writes under. No device may use the same name.
-  }
-
   members(): Member[] {
     return this.ctx.storage.kv.get<Member[]>("members") ?? [];
   }

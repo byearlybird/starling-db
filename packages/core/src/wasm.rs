@@ -1,13 +1,13 @@
 // `api` as JavaScript classes. `api` does the work, in JSON. This file only carries each value
 // between JavaScript and JSON, and gives JavaScript the names and shapes it expects: `undefined`
-// for nothing, a `Map` for counts, and an `Error` with a `code` for a failure.
+// for nothing, and an `Error` with a `code` for a failure.
 use serde_json::{Value as Json, json};
 use wasm_bindgen::prelude::*;
 
 use crate::api::{Database, Operations, Transaction};
 use crate::db::Db;
 use crate::file::{File, FileSystemSyncAccessHandle};
-use crate::query::Scalar;
+use crate::hash::hex;
 use crate::sync::Syncer;
 use crate::{Error, Result};
 
@@ -149,11 +149,25 @@ extern "C" {
     fn json_problem(value: &JsValue, is_query: bool) -> Option<String>;
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = crypto, js_name = getRandomValues)]
+    fn fill_with_random(bytes: &mut [u8]);
+}
+
+/// A device name that no other copy has: 48 random bits, as 12 characters. It is short because
+/// every record holds it.
+fn random_device() -> String {
+    let mut bytes = [0; 6];
+    fill_with_random(&mut bytes);
+    hex(&bytes)
+}
+
 /// Like `from_js`, for the options of a query, which JavaScript may leave out.
-fn query_from_js(value: &JsValue, what: &str) -> Result<Option<Json>> {
+fn query_from_js(value: &JsValue) -> Result<Option<Json>> {
     match value.is_undefined() {
         true => Ok(None),
-        false => json_from_js(value, what, true).map(Some),
+        false => json_from_js(value, "query options", true).map(Some),
     }
 }
 
@@ -187,29 +201,12 @@ fn get(on: &impl Operations, collection: &str, id: &str) -> Thrown<JsValue> {
 }
 
 fn query(on: &impl Operations, collection: &str, options: &JsValue) -> Thrown<JsValue> {
-    let found = query_from_js(options, "query options").and_then(|options| on.query(collection, options.as_ref()));
+    let found = query_from_js(options).and_then(|options| on.query(collection, options.as_ref()));
     records_to_js(&thrown(found)?)
 }
 
 fn count(on: &impl Operations, collection: &str, options: &JsValue) -> Thrown<usize> {
-    thrown(query_from_js(options, "query options").and_then(|options| on.count(collection, options.as_ref())))
-}
-
-/// A `Map` from each value to its count. The key `undefined` counts records without a single value.
-fn count_by(on: &impl Operations, collection: &str, field: &str, options: &JsValue) -> Thrown<js_sys::Map> {
-    let counts = query_from_js(options, "countBy options").and_then(|options| on.count_by(collection, field, options.as_ref()));
-    let map = js_sys::Map::new();
-    for (value, count) in thrown(counts)? {
-        let value = match value {
-            None => JsValue::UNDEFINED,
-            Some(Scalar::Null) => JsValue::NULL,
-            Some(Scalar::Bool(value)) => value.into(),
-            Some(Scalar::Number(value)) => value.into(),
-            Some(Scalar::Text(value)) => value.into(),
-        };
-        map.set(&value, &JsValue::from_f64(count as f64));
-    }
-    Ok(map)
+    thrown(query_from_js(options).and_then(|options| on.count(collection, options.as_ref())))
 }
 
 #[wasm_bindgen(js_name = Db, skip_typescript)]
@@ -251,10 +248,11 @@ impl WasmDb {
     /// Opens the database in a file, and takes ownership of the file's handle. The handle is an OPFS
     /// file's handle, or any object with the methods that `file.rs` calls on one. An empty file
     /// becomes an empty database. `device` names this copy in its writes, and must be unique to it.
-    /// Keep it the same on every open where you can, but a change is safe.
+    /// Left out, it is a random name, new on every open.
     #[wasm_bindgen(constructor)]
-    pub fn new(handle: FileSystemSyncAccessHandle, device: &str) -> Thrown<WasmDb> {
-        thrown(Db::open_file(File::from_handle(handle, "the file"), device)).map(WasmDb::from_db)
+    pub fn new(handle: FileSystemSyncAccessHandle, device: Option<String>) -> Thrown<WasmDb> {
+        let device = device.unwrap_or_else(random_device);
+        thrown(Db::open_file(File::from_handle(handle, "the file"), &device)).map(WasmDb::from_db)
     }
 
     /// The root hash, as 32 hex characters. Two databases have equal roots exactly when they hold
@@ -333,13 +331,6 @@ impl WasmDb {
     #[wasm_bindgen(js_name = toBytes)]
     pub fn to_bytes(&self) -> Thrown<Vec<u8>> {
         thrown(self.db.to_bytes())
-    }
-
-    /// A `Map` from each value of `field` to how many matching records hold it. The key `undefined`
-    /// counts records without a single value there. `options` is `{ where }`, or left out.
-    #[wasm_bindgen(js_name = countBy)]
-    pub fn count_by(&self, collection: &str, field: &str, options: JsValue) -> Thrown<js_sys::Map> {
-        count_by(&self.db, collection, field, &options)
     }
 
     /// Reads everything in the file and checks it against its hashes. Throws where the file is
@@ -424,10 +415,5 @@ impl WasmTx {
     #[wasm_bindgen(js_name = deletedIds)]
     pub fn deleted_ids(&self, collection: &str, limit: Option<usize>) -> Thrown<Vec<String>> {
         thrown(self.tx.deleted_ids(collection, limit))
-    }
-
-    #[wasm_bindgen(js_name = countBy)]
-    pub fn count_by(&self, collection: &str, field: &str, options: JsValue) -> Thrown<js_sys::Map> {
-        count_by(&self.tx, collection, field, &options)
     }
 }

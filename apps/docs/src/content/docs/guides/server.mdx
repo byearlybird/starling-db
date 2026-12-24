@@ -53,11 +53,7 @@ a WebSocket when another device changed it. Extend it, and send it each device's
 ```ts
 import { SyncedObject } from "@starlingdb/cloudflare";
 
-export class UserDb extends SyncedObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env, "tasks-server"); // The name this copy writes under. No device may use the same name.
-  }
-}
+export class UserDb extends SyncedObject<Env> {}
 
 // In the Worker, once it knows whose object the request is for:
 return userDb.fetch(request);
@@ -73,8 +69,6 @@ object, for example with `env.USER_DB.idFromName(userId)`.
 open:
 
 <Code code={region(source, "server")} lang="ts" />
-
-Give the server's copy its own device name, such as `"server"`, that no device uses.
 
 Then serve `handle`. Bun's server passes it a `Request` directly. Node's own server doesn't, so the
 Node code converts the request and response:

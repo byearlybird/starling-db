@@ -18,8 +18,7 @@ const copies = new Map<string, Db>();
 function copyFor(userId: string): Db {
   let db = copies.get(userId);
   if (!db) {
-    // "server" is this copy's device name. No device may use the same name.
-    db = new Db(diskFile(`/data/${userId}.starling`), "server");
+    db = new Db(diskFile(`/data/${userId}.starling`));
     copies.set(userId, db);
   }
   return db;
@@ -69,7 +68,7 @@ process.on("SIGTERM", () => {
 // #endregion
 
 // #region device
-const shared = await open("app.starling", { device: "laptop" });
+const shared = await open("app.starling");
 const exchange = httpExchange("https://example.com/sync", { Authorization: `Bearer ${token}` });
 await sync(shared, exchange, { onChange: (changed) => refresh(changed) });
 // #endregion

@@ -6,7 +6,7 @@ import type { DbError } from "@starlingdb/core";
 type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };
 type List = { name: string };
 
-const shared = await open<{ todos: Todo; lists: List }>("app.starling", { device: "laptop" });
+const shared = await open<{ todos: Todo; lists: List }>("app.starling");
 // #endregion
 
 // #region use
@@ -78,11 +78,7 @@ export const found = await shared.use((db) => {
   const total = db.count("todos", query); // all matches, ignoring offset and limit
   // #endregion
 
-  // #region countBy
-  const byPriority = db.countBy("todos", "priority", { where: { done: false } }); // Map { 1 => 1, 3 => 1 }
-  // #endregion
-
-  return { secondPage, total, byPriority };
+  return { secondPage, total };
 });
 
 export { names };

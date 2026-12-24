@@ -6,7 +6,7 @@
 // OPFS file, and values crossing to and from JavaScript.
 #![cfg(target_arch = "wasm32")]
 
-use js_sys::{Function, JSON, Map};
+use js_sys::{Function, JSON};
 use starlingdb::file::FileSystemSyncAccessHandle;
 use starlingdb::wasm::WasmDb;
 use wasm_bindgen::prelude::*;
@@ -39,7 +39,7 @@ fn in_memory(device: &str, bytes: Vec<u8>) -> Result<WasmDb, JsValue> {
 /// one origin, so each test uses file names of its own.
 async fn open(name: &str, device: &str, fresh: bool) -> Result<WasmDb, JsValue> {
     let handle: FileSystemSyncAccessHandle = open_handle(name, fresh).await?.unchecked_into();
-    Ok(WasmDb::new(handle, device)?)
+    Ok(WasmDb::new(handle, Some(device.into()))?)
 }
 
 fn js(json: &str) -> JsValue {
@@ -140,14 +140,6 @@ async fn values_cross_as_plain_javascript() -> Test {
     assert_eq!(js_sys::Array::from(&db.query("todos", JsValue::UNDEFINED)?).length(), 3);
     assert_eq!(db.count("todos", js(r#"{"where":{"list":{"in":["home","work"]}},"limit":1}"#))?, 2);
 
-    let counts: Map = db.count_by("todos", "list", JsValue::UNDEFINED)?;
-    assert_eq!(counts.size(), 3);
-    assert_eq!(counts.get(&"home".into()), 1);
-    assert_eq!(counts.get(&"work".into()), 1);
-    assert_eq!(counts.get(&JsValue::UNDEFINED), 1); // t3 has no list
-    let counts: Map = db.count_by("todos", "list", js(r#"{"where":{"list":{"not":"home"}}}"#))?;
-    assert_eq!(counts.size(), 1);
-    assert!(message(db.count_by("todos", "list", js(r#"{"list":"home"}"#)).unwrap_err()).contains("list"));
     db.close()?;
     Ok(())
 }
