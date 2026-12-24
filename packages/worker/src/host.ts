@@ -1,4 +1,4 @@
-import { open } from "@starlingdb/core";
+import { open, sync } from "@starlingdb/core";
 import type { FileAdapter, SharedDb } from "@starlingdb/core";
 import { GONE_CLOSE_CODE, httpExchange } from "@starlingdb/core/http";
 import type { SyncFetch } from "@starlingdb/core/http";
@@ -207,9 +207,7 @@ class Opened {
       this.changed(true);
     };
     try {
-      await (
-        await this.db
-      ).sync(httpExchange(url, headers, this.send), {
+      await sync(await this.db, httpExchange(url, headers, this.send), {
         onChange: () => (timer ??= setTimeout(tell, TELL_EVERY_MS)),
       });
     } finally {

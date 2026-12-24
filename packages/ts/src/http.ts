@@ -57,7 +57,7 @@ export type SyncFetch = (
 ) => Promise<Response>;
 
 /**
- * Returns the `exchange` for `db.sync` that POSTs each request to `url` with `headers`.
+ * Returns the `exchange` for `sync` that POSTs each request to `url` with `headers`.
  * Pass a function for `headers` when they can change, such as a token that is renewed. It is
  * called before each request.
  * `send` sends each request. It is the global `fetch` unless you pass another, such as one that
@@ -72,7 +72,8 @@ export type SyncFetch = (
  * "invalid" when the answer is not JSON.
  * @example
  * try {
- *   await db.sync(httpExchange("/sync", async () => ({ Authorization: `Bearer ${await token()}` })));
+ *   const headers = async () => ({ Authorization: `Bearer ${await token()}` });
+ *   await sync(shared, httpExchange("/sync", headers));
  * } catch (error) {
  *   if ((error as DbError).status === 401) await signInAgain();
  *   else throw error;

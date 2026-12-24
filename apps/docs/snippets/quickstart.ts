@@ -27,11 +27,11 @@ for (const { id, values } of notDone) console.log(id, values.title);
 // #endregion
 
 // #region merge
-import { memory } from "@starlingdb/core";
+import { memory, sync } from "@starlingdb/core";
 
 const phone = await open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() });
 // The phone asks, and this copy answers each request.
-const { same } = await phone.sync((request) => shared.use((db) => db.answerSync(request)));
+const { same } = await sync(phone, (request) => shared.use((db) => db.answerSync(request)));
 
 console.log(same); // true, because both copies hold the same records
 // #endregion

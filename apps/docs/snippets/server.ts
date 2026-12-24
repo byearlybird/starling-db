@@ -1,7 +1,7 @@
 // The "Sync through a server" guide shows the regions of this file. `bun run --filter docs check` checks their types.
 import { Db, diskFile } from "@starlingdb/core/node";
 import { handleSync, httpExchange } from "@starlingdb/core/http";
-import { open } from "@starlingdb/core";
+import { open, sync } from "@starlingdb/core";
 import type { Changed, DbError } from "@starlingdb/core";
 
 declare function userIdOf(request: Request): Promise<string | undefined>;
@@ -71,12 +71,12 @@ process.on("SIGTERM", () => {
 // #region device
 const shared = await open("app.starling", { device: "laptop" });
 const exchange = httpExchange("https://example.com/sync", { Authorization: `Bearer ${token}` });
-await shared.sync(exchange, { onChange: (changed) => refresh(changed) });
+await sync(shared, exchange, { onChange: (changed) => refresh(changed) });
 // #endregion
 
 // #region errors
 try {
-  await shared.sync(exchange);
+  await sync(shared, exchange);
 } catch (error) {
   const { code, status } = error as DbError;
   if (code === "gone") showAsGone();

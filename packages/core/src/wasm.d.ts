@@ -120,9 +120,10 @@ export type Stamp = { counter: number; device: string };
 export type Change = { collection: string; id: string; record: string };
 
 /**
- * What a copy sends to the copy that it syncs with. `Db.sync` gives each request to its `exchange`.
- * `Db.answerSync` answers it. Every part is optional. Each request and answer takes at most 512 KB.
- * The exception is a record larger than that, which travels alone. A request is plain JSON.
+ * What a copy sends to the copy that it syncs with. `sync` from `@starlingdb/core` gives each
+ * request to its `exchange`, and `Db.answerSync` answers it. Every part is optional. Each request
+ * and answer takes at most 512 KB. The exception is a record larger than that, which travels alone.
+ * A request is plain JSON.
  */
 export type SyncRequest = {
   /**
@@ -183,21 +184,6 @@ export type SyncReply = {
    */
   gone?: boolean;
 };
-
-export type SyncCallOptions = {
-  /**
-   * Called with the records that each reply changed here, so the app can read them again. They are
-   * already saved, even if the sync then fails. A large sync calls it many times, and may list a
-   * record more than once.
-   */
-  onChange?: (changed: Changed[]) => void;
-};
-
-/**
- * What `sync` resolves to. `same` says whether the two copies ended with the same records. They do
- * unless one copy was written to during the sync.
- */
-export type Synced = { same: boolean };
 
 /**
  * A record that a merge changed in this database, so the app should read it again. Its collection
@@ -436,21 +422,17 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   answerSync(request: SyncRequest): SyncReply;
   /**
-   * Syncs with another copy, such as a server's. `exchange` takes each request to that copy and
-   * resolves to that copy's `answerSync` reply. Other calls may read and write the database while
-   * it waits. `options.onChange` hears which records the sync changes here. A sync that fails
-   * partway needs no repair: sync again. An error that `exchange` or `onChange` throws ends the
-   * sync and reaches you as it is.
-   *
-   * @example
-   * await db.sync(async (request) => server.answerSync(request), {
-   *   onChange: (changed) => refresh(changed),
-   * });
+   * Starts a sync with another copy, for a program that runs each step itself. Most should call
+   * `sync` from `@starlingdb/core`, which does so. Send `syncer.request()` to the other copy, and
+   * give its answer to `syncStep`.
    */
-  sync(
-    exchange: (request: SyncRequest) => Promise<SyncReply>,
-    options?: SyncCallOptions,
-  ): Promise<Synced>;
+  startSync(): Syncer;
+  /**
+   * Merges in `reply`, the other copy's answer to `syncer.request()`, and returns the records it
+   * changed here. While there is no `same`, there is more to do: send `syncer.request()` again.
+   * `same` says whether the two copies ended with the same records.
+   */
+  syncStep(syncer: Syncer, reply: SyncReply): { changed: Changed[]; same?: boolean };
   /**
    * Releases the file, so that it can be opened again. Every later call throws "closed".
    */
@@ -466,3 +448,15 @@ export class Tx<Schema extends Collections<Schema> = Untyped> {
   private constructor();
 }
 export interface Tx<Schema extends Collections<Schema> = Untyped> extends Operations<Schema> {}
+
+/**
+ * One sync on the asking copy, from `startSync` to the `syncStep` that ends it. It holds what this
+ * copy has learned of the other copy, and nothing of its own file.
+ */
+export class Syncer {
+  private constructor();
+  /** Returns the request to send next. */
+  request(): SyncRequest;
+  /** Lets go of its memory at once. Without it, that waits for JavaScript's garbage collector. */
+  free(): void;
+}

@@ -1,6 +1,6 @@
 // The databases are in memory, not in OPFS files. So if the file format changes during the alpha,
 // a visitor is not left with files that no longer open.
-import { type HeldDb, memory, open, type SharedDb } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb, sync } from "@starlingdb/core";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
 export type DeviceName = "laptop" | "phone";
@@ -26,8 +26,8 @@ const opened: Promise<Record<DeviceName, Shared>> = Promise.all([
 
 let online = true;
 
-async function sync(laptop: Shared, phone: Shared): Promise<void> {
-  await laptop.sync((request) => phone.use((db) => db.answerSync(request)));
+async function syncDevices(laptop: Shared, phone: Shared): Promise<void> {
+  await sync(laptop, (request) => phone.use((db) => db.answerSync(request)));
 }
 
 function seed(db: HeldDb<Schema>): void {
@@ -76,7 +76,7 @@ async function handle(request: DemoRequest): Promise<DemoReply> {
       online = request.online;
       break;
   }
-  if (online) await sync(dbs.laptop, dbs.phone);
+  if (online) await syncDevices(dbs.laptop, dbs.phone);
   return {
     kind: "state",
     online,

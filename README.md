@@ -80,17 +80,18 @@ open `http://localhost:8765/packages/ts/tests/tabs.html`. Its last line should r
 
 ## Syncing through a server
 
-`db.sync(exchange)` syncs a device with another copy, such as a server's copy. Neither copy
-remembers the other between syncs, and the answering copy keeps nothing between requests.
+`sync(db, exchange)` syncs a device with another copy, such as a server's copy. `db` is a `SharedDb`
+or a `Db`. It runs `db.startSync` and `db.syncStep`, and waits for each answer between them. Neither
+copy remembers the other between syncs, and the answering copy keeps nothing between requests.
 
 Each request goes through `exchange`, which resolves to the other copy's `db.answerSync(request)`.
 A request says which version of the protocol it speaks, as `v`. A copy refuses a later version than
 it knows, with the error code `"version"`.
 Requests and answers are plain JSON.
 
-- `db.sync(exchange, { onChange })` calls `onChange` with the records each answer changed on the
+- `sync(db, exchange, { onChange })` calls `onChange` with the records each answer changed on the
   device. They are already saved, even if the sync then fails.
-- `db.sync` resolves to `{ same }`: whether the two copies ended with the same records. They do,
+- `sync` resolves to `{ same }`: whether the two copies ended with the same records. They do,
   unless one was written to during the sync.
 
 ### How a sync works
@@ -166,7 +167,7 @@ second process on the machine can open it. `Db` is ready on import.
 import { Db, diskFile } from "@starlingdb/core/node";
 
 const db = new Db(diskFile(`/data/${user}.db`), "server"); // once for each user, then kept
-const reply = db.answerSync(request); // for each request a device's `db.sync` sends
+const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 
 ### Over HTTP
@@ -177,7 +178,7 @@ const reply = db.answerSync(request); // for each request a device's `db.sync` s
 - `handleSync(request, db)` answers a device's POST with a `Response`. It works in any runtime with
   `Request` and `Response`. It answers 400, with the reason, for a request that is not a sync
   request or that speaks a newer protocol.
-- `httpExchange(url, headers, send)` is the device's side, for `db.sync`. `headers` is an object,
+- `httpExchange(url, headers, send)` is the device's side, for `sync`. `headers` is an object,
   or a function that gives one before each request, for a token that is renewed. `send` sends each
   request. It is `fetch` unless you pass another, such as one that keeps its own cookies.
 

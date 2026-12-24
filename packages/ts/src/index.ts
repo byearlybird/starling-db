@@ -7,13 +7,13 @@ import type { FileAdapter } from "./adapter";
 import { dbError } from "./error";
 import { load } from "./load";
 import { opfs } from "./opfs";
-import { syncStepwise } from "./sync";
-import type { Engine } from "./sync";
 
 export type { FileAdapter } from "./adapter";
 export { memory } from "./memory";
 export { memoryFile } from "./memory-file";
 export { opfs } from "./opfs";
+export { sync } from "./sync";
+export type { SyncCallOptions, Synced } from "./sync";
 export type {
   Change,
   Changed,
@@ -30,8 +30,7 @@ export type {
   ScalarField,
   Stamp,
   SyncFile,
-  SyncCallOptions,
-  Synced,
+  Syncer,
   SyncReply,
   SyncRequest,
   Tx,
@@ -39,16 +38,13 @@ export type {
   Where,
 } from "./starlingdb.js";
 
-/** The `Db` that `use` lends. It has every call of `Db` but `sync` and `close`, which `SharedDb` has. */
-export type HeldDb<Schema extends Collections<Schema> = Untyped> = Omit<
-  Db<Schema>,
-  "sync" | "close"
->;
+/** The `Db` that `use` lends. It has every call of `Db` but `close`, which `SharedDb` has. */
+export type HeldDb<Schema extends Collections<Schema> = Untyped> = Omit<Db<Schema>, "close">;
 
 /**
  * A database that `open` gives. Its file may be shared with others, such as the app's other tabs,
  * and only one of them has it at a time. `use` waits for the file, then lends the `Db` that reads
- * and writes it. `sync` lets others have the file while it waits for an answer.
+ * and writes it.
  *
  * @example
  * type Todo = { title: string; done: boolean };
@@ -58,7 +54,7 @@ export type HeldDb<Schema extends Collections<Schema> = Untyped> = Omit<
  *   return db.query("todos", { where: { done: false } });
  * });
  */
-export type SharedDb<Schema extends Collections<Schema> = Untyped> = Pick<Db<Schema>, "sync"> & {
+export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   /**
    * Waits for the file, calls `run` with the database, and resolves to what `run` returned. No one
    * else's calls come between those that `run` makes. Each write is a commit of its own, so if `run`
@@ -164,11 +160,11 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
     }
   }
 
-  async function call<R>(run: (db: Engine) => R): Promise<R> {
+  async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
     if (hold.kind === "closed") throw dbError("closed", `${name} is closed`);
     if (hold.kind === "released") hold = { kind: "acquiring", db: acquire(), wanted: false };
     try {
-      return run((hold.kind === "held" ? hold.db : await hold.db) as Engine);
+      return run(hold.kind === "held" ? hold.db : await hold.db);
     } catch (error) {
       return coded(error);
     }
@@ -179,7 +175,6 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
 
   return {
     use: <R>(run: (db: HeldDb<Schema>) => NotAsync<R>) => call((db) => notAsync(run(db) as R)),
-    sync: (exchange, options) => syncStepwise(call, exchange, options),
     async close() {
       // Close after the calls already made, which are waiting for the file.
       while (hold.kind === "acquiring") await hold.db.catch(() => {});

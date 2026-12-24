@@ -176,17 +176,12 @@ untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { at: "asc" } })
 
 export { open, byPriority, byList, title };
 
-// Asking, and the answer.
-const synced: Promise<boolean> = db
-  .sync(async (request) => db.answerSync(request), {
-    onChange: (changed) => void changed.map(({ collection, id }) => `${collection}/${id}`),
-  })
-  .then(({ same }) => same);
-// @ts-expect-error the exchange resolves to a reply
-void db.sync(async () => ({}));
+// ---- the steps of a sync ----
+
+const syncer = db.startSync();
+const step: { same?: boolean } = db.syncStep(syncer, db.answerSync(syncer.request()));
+void step;
 db.answerSync({ v: 1, nodes: "", keys: ["todos/t1"] });
-// @ts-expect-error the steps of a sync are internal
-db.startSync();
 db.answerSync({ v: 1, changes: [] });
 // @ts-expect-error a request says its version
 db.answerSync({ changes: [] });

@@ -1,5 +1,5 @@
 // The Merging and Files pages show the regions of this file. `bun run --filter docs check` checks their types.
-import { memory, open } from "@starlingdb/core";
+import { memory, open, sync } from "@starlingdb/core";
 import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
@@ -26,7 +26,7 @@ async function exchange(request: SyncRequest): Promise<SyncReply> {
 }
 // `onChange` hears which records each answer changed on this copy. Show those again.
 // `same` is false if either copy was written to during the sync. Sync again to send the rest.
-const { same } = await shared.sync(exchange, {
+const { same } = await sync(shared, exchange, {
   onChange(changed) {
     for (const { collection, id } of changed) refresh(collection, id);
   },

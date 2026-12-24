@@ -1,5 +1,5 @@
 // The Parallel agents page shows the regions of this file. `bun run --filter docs check` checks their types.
-import { memory, open } from "@starlingdb/core";
+import { memory, open, sync } from "@starlingdb/core";
 import type { SharedDb } from "@starlingdb/core";
 
 type Contact = { name: string; phone: string; title: string | null };
@@ -26,7 +26,7 @@ await Promise.all(copies.map((copy, index) => runAgent(names[index], copy)));
 
 // #region merge
 for (const copy of copies) {
-  await main.sync((request) => copy.use((db) => db.answerSync(request)), {
+  await sync(main, (request) => copy.use((db) => db.answerSync(request)), {
     onChange: (changed) => console.log(`${changed.length} records changed`),
   });
 }
@@ -35,7 +35,7 @@ for (const copy of copies) {
 const copy = copies[0];
 // #region review
 if (await looksRight(copy)) {
-  await main.sync((request) => copy.use((db) => db.answerSync(request)));
+  await sync(main, (request) => copy.use((db) => db.answerSync(request)));
 }
 await copy.close(); // A copy you do not merge changes nothing.
 // #endregion

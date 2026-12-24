@@ -1,7 +1,16 @@
 // Checks the types of the main entry. Nothing here runs. `tsc` passes it when it finds no error.
 // Each `@ts-expect-error` line marks code the compiler must refuse.
-import { memory, open } from "../src/index";
-import type { HeldDb, Json, Order, Scalar, ScalarField, SharedDb, Untyped } from "../src/index";
+import { memory, open, sync } from "../src/index";
+import type {
+  HeldDb,
+  Json,
+  Order,
+  Scalar,
+  ScalarField,
+  SharedDb,
+  SyncRequest,
+  Untyped,
+} from "../src/index";
 import { httpExchange } from "../src/http";
 import type { Db } from "../../core/src/wasm";
 
@@ -23,8 +32,6 @@ void shared.use((db) => db.insert("todos", "t1", { title: "Buy milk" }));
 void shared.use((db) => db.get("lists", "l1"));
 // @ts-expect-error an async function
 void shared.use(async (db) => db.count("todos"));
-// @ts-expect-error `SharedDb` syncs, because a sync waits between its calls
-void shared.use((db) => db.sync);
 // @ts-expect-error `SharedDb` closes the file it opened
 shared.use((db) => db.close());
 
@@ -32,6 +39,17 @@ shared.use((db) => db.close());
 declare const server: Db<Schema>;
 const countOf = (db: HeldDb<Schema>) => db.count("todos");
 const counts: [Promise<number>, number] = [shared.use(countOf), countOf(server)];
+
+// ---- syncing ----
+
+const exchange = (request: SyncRequest) => shared.use((db) => db.answerSync(request));
+const same: Promise<boolean> = sync(server, exchange, {
+  onChange: (changed) => void changed.map(({ collection, id }) => `${collection}/${id}`),
+}).then((synced) => synced.same);
+// @ts-expect-error the exchange resolves to a reply
+void sync(shared, async () => ({}));
+// @ts-expect-error the `Db` that `use` lends is gone before the first answer
+void shared.use((db) => void sync(db, exchange));
 
 // ---- opening ----
 
@@ -42,7 +60,10 @@ void open<Schema>("app.starling", {});
 // @ts-expect-error the device name goes in the options
 void open<Schema>("app.starling", "laptop");
 void plain.then((shared) =>
-  shared.sync(httpExchange("/sync", async () => ({ Authorization: "Bearer token" }))),
+  sync(
+    shared,
+    httpExchange("/sync", async () => ({ Authorization: "Bearer token" })),
+  ),
 );
 
 // ---- a schema's records hold JSON ----

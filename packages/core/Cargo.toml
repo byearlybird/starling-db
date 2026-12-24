@@ -30,8 +30,6 @@ xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 # The JavaScript API (src/wasm.rs) and the browser's file handle (src/file.rs).
 wasm-bindgen = "0.2"
 js-sys = "0.3"
-# For `Db.sync`, which waits on the app's `exchange` between steps.
-wasm-bindgen-futures = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Only for examples/bench_queries.rs, which runs the same queries on SQLite.
@@ -40,3 +38,4 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 # For tests/web.rs, which runs in a browser.
 wasm-bindgen-test = "0.3"
+wasm-bindgen-futures = "0.4"

@@ -3,13 +3,12 @@
 // for nothing, a `Map` for counts, and an `Error` with a `code` for a failure.
 use serde_json::{Value as Json, json};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
 
 use crate::api::{Database, Operations, Transaction};
-use crate::db::{Changed, Db};
+use crate::db::Db;
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::query::Scalar;
-use crate::sync::{SyncStep, Syncer};
+use crate::sync::Syncer;
 use crate::{Error, Result};
 
 type Thrown<T> = std::result::Result<T, JsValue>;
@@ -358,15 +357,6 @@ impl WasmDb {
         Ok(to_js(&thrown(reply)?))
     }
 
-    /// Syncs with the copy that `exchange` reaches. `exchange` takes each request to that copy and
-    /// resolves to its `answerSync` reply. `options` is `{ onChange }`, or `undefined`. `onChange` is
-    /// called with the records that each answer changed here. Resolves to `{ same }`. An error that
-    /// either function throws reaches the caller as it is.
-    pub fn sync(&self, exchange: js_sys::Function, options: JsValue) -> js_sys::Promise {
-        let db = self.db.clone();
-        wasm_bindgen_futures::future_to_promise(async move { sync_with(&db, &exchange, &options).await })
-    }
-
     /// Starts a sync with another copy. Send `syncer.request()` there, and give its answer to
     /// `syncStep`.
     #[wasm_bindgen(js_name = startSync)]
@@ -379,8 +369,12 @@ impl WasmDb {
     /// with the same records. While there is no `same`, send `syncer.request()` again.
     #[wasm_bindgen(js_name = syncStep)]
     pub fn sync_step(&self, syncer: &mut WasmSyncer, reply: JsValue) -> Thrown<JsValue> {
-        let step = sync_step(&self.db, &mut syncer.syncer, &reply)?;
-        let mut json = json!({ "changed": changed_json(&step.changed) });
+        let step = thrown(from_js(&reply, "a sync reply").and_then(|reply| self.db.sync_step(&mut syncer.syncer, &reply)))?;
+        let changed = step
+            .changed
+            .iter()
+            .map(|record| json!({ "collection": record.collection, "id": record.id }));
+        let mut json = json!({ "changed": changed.collect::<Vec<_>>() });
         if let Some(same) = step.same {
             json["same"] = same.into();
         }
@@ -390,53 +384,6 @@ impl WasmDb {
     /// Releases the file, so it can be opened again. Every later call throws "closed".
     pub fn close(&self) -> Thrown<()> {
         thrown(self.db.close())
-    }
-}
-
-/// Runs a whole sync, with an `exchange` that resolves later. The database is not held while
-/// `exchange` runs, so other calls can read and write it meanwhile.
-async fn sync_with(db: &Database, exchange: &js_sys::Function, options: &JsValue) -> Thrown<JsValue> {
-    let on_change = on_change_of(options)?;
-    let mut syncer = thrown(db.start_sync())?;
-    loop {
-        let answer = exchange.call1(&JsValue::UNDEFINED, &to_js(&syncer.request().to_json()))?;
-        let reply = JsFuture::from(js_sys::Promise::resolve(&answer)).await?;
-        let step = sync_step(db, &mut syncer, &reply)?;
-        if let Some(on_change) = &on_change
-            && !step.changed.is_empty()
-        {
-            on_change.call1(&JsValue::UNDEFINED, &to_js(&changed_json(&step.changed)))?;
-        }
-        if let Some(same) = step.same {
-            return Ok(to_js(&json!({ "same": same })));
-        }
-    }
-}
-
-fn changed_json(changed: &[Changed]) -> Json {
-    let changed = changed
-        .iter()
-        .map(|record| json!({ "collection": record.collection, "id": record.id }));
-    Json::Array(changed.collect())
-}
-
-/// `api::Database::sync_step`, with an answer from JavaScript.
-fn sync_step(db: &Database, syncer: &mut Syncer, reply: &JsValue) -> Thrown<SyncStep> {
-    thrown(from_js(reply, "a sync reply").and_then(|reply| db.sync_step(syncer, &reply)))
-}
-
-/// The `onChange` of a sync's options, if they have one.
-fn on_change_of(options: &JsValue) -> Thrown<Option<js_sys::Function>> {
-    if options.is_null_or_undefined() {
-        return Ok(None);
-    }
-    let on_change = js_sys::Reflect::get(options, &"onChange".into())?;
-    if on_change.is_undefined() {
-        return Ok(None);
-    }
-    match on_change.dyn_into() {
-        Ok(on_change) => Ok(Some(on_change)),
-        Err(_) => thrown(Err(Error::Invalid("sync's `onChange` must be a function".into()))),
     }
 }
 

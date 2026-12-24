@@ -22,7 +22,17 @@ write instead.
   }
   ```
 
-- **What `open` gives has three calls: `use`, `sync` and `close`.** Make every other call inside `use`. It
+- **`db.sync(exchange)` is now `sync(db, exchange)`,** a function of `@starlingdb/core`. It takes what `open`
+  gives, or a `Db`. Every call of `Db` is now synchronous. To run a sync's steps yourself, use `Db.startSync`
+  and `Db.syncStep`.
+
+  ```ts
+  import { sync } from "@starlingdb/core";
+
+  await sync(shared, exchange, { onChange });
+  ```
+
+- **What `open` gives has two calls: `use` and `close`.** Make every other call inside `use`. It
   waits for the file once, then gives your function the same `Db` as a server has, whose calls return
   results directly. The function must not be async.
 
@@ -34,7 +44,7 @@ write instead.
   });
   ```
 
-  The type of `db` is `HeldDb`: `Db` without `sync` and `close`.
+  The type of `db` is `HeldDb`: `Db` without `close`.
 
 - **Repeated gets by ID are about twice as fast,** and gets spread over more records than the cache
   holds are about twice as slow, at about 0.01 ms each.
@@ -42,7 +52,7 @@ write instead.
 ### Removed
 
 - **The command line tool, `@starlingdb/cli`.** To look into a file, open it with `Db`. To merge two
-  files, open both and call `sync`.
+  files, pass one to `sync`.
 - **The editor, `@starlingdb/editor`,** and its page on the documentation site.
 - **`sizeBytes` and `state`,** with the type `State`. Only the editor used them. For the size, use the length of
   `toBytes`. To tell a deleted record from one that was never here, look for its ID in `deletedIds`.

@@ -23,7 +23,7 @@ A record holds JSON. A `Date`, `Map`, `Set`, `NaN` or function in a record is re
 and at run time, because it would read back as something else.
 
 ```ts
-import { memory, open } from "@starlingdb/core";
+import { memory, open, sync } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
 
@@ -43,7 +43,7 @@ const notDone = await shared.use((db) => {
 // Any two copies sync. Here the second copy is in memory. In your app, it is on another device or
 // a server, and each request and answer travels between them as JSON.
 const phone = await open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() });
-const { same } = await phone.sync((request) => shared.use((db) => db.answerSync(request)));
+const { same } = await sync(phone, (request) => shared.use((db) => db.answerSync(request)));
 console.log(same); // true: both hold the same records
 ```
 
@@ -58,6 +58,8 @@ import { Db, diskFile } from "@starlingdb/core/node";
 const db = new Db(diskFile("/data/user.starling"), "server");
 const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
+
+This `Db` can start a sync too: pass it to `sync` from `@starlingdb/core`.
 
 With `adapter: memory()`, `open` from the main entry also works under Node 20.16 or later, and under
 Bun.

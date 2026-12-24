@@ -1,5 +1,5 @@
 // The databases are in memory.
-import { type HeldDb, memory, open, type SharedDb } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb, sync } from "@starlingdb/core";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-home-script";
 
 export type DemoRequest =
@@ -93,7 +93,7 @@ async function handle(request: DemoRequest): Promise<DemoState> {
     case "merge": {
       if (!main) throw new Error("the demo has not started");
       for (const copy of [...copies, ...copies])
-        await main.sync((sent) => copy.use((db) => db.answerSync(sent)));
+        await sync(main, (sent) => copy.use((db) => db.answerSync(sent)));
       break;
     }
   }

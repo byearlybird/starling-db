@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
-import { memory, open } from "@starlingdb/core";
+import { memory, open, sync } from "@starlingdb/core";
 // Sets up the wasm from its file, for the devices in this test. `open` would fetch it, and
 // Node cannot fetch from disk.
 import "@starlingdb/core/node";
@@ -63,19 +63,19 @@ try {
   const phone = await open("phone", { device: "phone", adapter: memory() });
   await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
   await phone.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
-  await laptop.sync(exchange);
+  await sync(laptop, exchange);
   const arrived = [];
   const onChange = (changed) => arrived.push(...changed);
-  assert.deepEqual(await phone.sync(exchange, { onChange }), { same: true });
+  assert.deepEqual(await sync(phone, exchange, { onChange }), { same: true });
   assert.deepEqual(arrived, [{ collection: "todos", id: "a" }]);
-  await laptop.sync(exchange);
+  await sync(laptop, exchange);
 
   // While apart, each device writes a different field of the record. Both changes are kept.
   await laptop.use((db) => db.update("todos", "a", { title: "Buy oat milk" }));
   await phone.use((db) => db.update("todos", "a", { done: true }));
-  await laptop.sync(exchange);
-  await phone.sync(exchange);
-  await laptop.sync(exchange);
+  await sync(laptop, exchange);
+  await sync(phone, exchange);
+  await sync(laptop, exchange);
   assert.deepEqual(await laptop.use((db) => db.get("todos", "a")), {
     title: "Buy oat milk",
     done: true,
@@ -89,14 +89,14 @@ try {
         tx.insert("todos", `bulk-${n}`, { title: `Todo ${n} ${"x".repeat(n % 700)}`, done: false });
     }),
   );
-  await laptop.sync(exchange);
+  await sync(laptop, exchange);
   await laptop.use((db) =>
     db.transaction((tx) => {
       for (let n = 0; n < 1000; n += 2) tx.delete("todos", `bulk-${n}`);
     }),
   );
-  await laptop.sync(exchange);
-  await phone.sync(exchange);
+  await sync(laptop, exchange);
+  await sync(phone, exchange);
   const root = await phone.use((db) => db.root());
   assert.equal(await phone.use((db) => db.count("todos")), 502);
   assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });
@@ -125,15 +125,15 @@ try {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
   const tablet = await open("tablet", { device: "tablet", adapter: memory() });
-  await tablet.sync(post); // Nothing new yet. The copy doesn't change, so no one is told.
+  await sync(tablet, post); // Nothing new yet. The copy doesn't change, so no one is told.
   await settle();
   assert.deepEqual(heard, []);
   await tablet.use((db) => db.insert("todos", "t", { title: "From the tablet" }));
-  await tablet.sync(post);
+  await sync(tablet, post);
   await call("shared", "add", "s", "From the server"); // The app's own method, which calls `changed`.
   await settle();
   assert.deepEqual(heard, ["changed", "changed"]);
-  await tablet.sync(post);
+  await sync(tablet, post);
   assert.deepEqual(await tablet.use((db) => db.get("todos", "s")), { title: "From the server" });
 
   // After destroy, what the object held is deleted and a sync is answered 410. Sockets are closed
@@ -144,7 +144,7 @@ try {
   const hungUp = closeCode(webSocket);
   await call("shared", "destroy");
   assert.equal(await call("shared", "isDestroyed"), true);
-  assert.equal(await tablet.sync(post).catch((error) => error.status), 410);
+  assert.equal(await sync(tablet, post).catch((error) => error.status), 410);
   assert.deepEqual(await Promise.all([hungUp, closeCode(new WebSocket(live))]), [4410, 4410]);
   console.log("a SyncedObject syncs, tells its sockets, and is destroyed: passed");
 
@@ -153,7 +153,7 @@ try {
   worker = start();
   assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });
   await phone.use((db) => db.update("todos", "b", { done: true }));
-  await phone.sync(exchange);
+  await sync(phone, exchange);
   assert.equal((await call("user-1", "inspect")).root, await phone.use((db) => db.root()));
   console.log("the copy is there when the object starts again: passed");
 } finally {
