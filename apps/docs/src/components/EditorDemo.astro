@@ -1,7 +1,7 @@
 <div class="editor-demo not-content" data-editor-demo></div>
 
 <script>
-  import { memory, open, type SharedDb } from "@starlingdb/core";
+  import { type HeldDb, memory, open } from "@starlingdb/core";
   import { mount } from "@starlingdb/editor";
   import "@starlingdb/editor/editor.css";
 
@@ -14,8 +14,8 @@
     "Draft the budget", "Send the invoices", "Buy a birthday present", "Fix the flaky test", "Measure the window",
   ];
 
-  async function seed(db: SharedDb): Promise<void> {
-    await db.transaction((tx) => {
+  function seed(db: HeldDb): void {
+    db.transaction((tx) => {
       lists.forEach((name, index) => {
         tx.insert("lists", name, { name, position: index, archived: false });
       });
@@ -39,16 +39,16 @@
         });
       });
     });
-    await db.update("todos", "t-0002", { done: true });
-    await db.delete("todos", "t-0003");
-    await db.insert("todos", "t-0099", { title: "Merge the phone's changes", list: "work", done: false, due: "2026-12-02", tags: [] });
+    db.update("todos", "t-0002", { done: true });
+    db.delete("todos", "t-0003");
+    db.insert("todos", "t-0099", { title: "Merge the phone's changes", list: "work", done: false, due: "2026-12-02", tags: [] });
   }
 
   const element = document.querySelector<HTMLElement>("[data-editor-demo]");
   if (!element) throw new Error("the page has no editor demo");
-  const db = await open("editor", { device: "editor", adapter: memory() });
-  await seed(db);
-  mount(element, db, "Demo database");
+  const shared = await open("editor", { device: "editor", adapter: memory() });
+  await shared.use(seed);
+  mount(element, shared, "Demo database");
 </script>
 
 <style>

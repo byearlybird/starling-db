@@ -24,6 +24,20 @@ The database doesn't check stored records against the schema. If your schema cha
 an older version of your app can lack a field or hold a different type.
 :::
 
+## Use the database
+
+Your app's tabs share one file, and only one tab can have it at a time. `use` waits for the file,
+then gives your function `db`:
+
+<Code code={region(source, "use")} lang="ts" />
+
+- Inside the function, each call on `db` returns its result directly, not a promise.
+- `use` returns a promise of whatever your function returns.
+- The function must not be `async`, because another tab may take the file as soon as it returns.
+
+The rest of this page shows calls on `db`. On a server, `db` is a `Db` that you open yourself, with
+the same calls and no `use`.
+
 ## Choose an ID
 
 You choose each record's ID:
@@ -50,7 +64,8 @@ You can't reuse the ID of a deleted record, on this copy or any other.
 
 ## Handle an error
 
-Every error that StarlingDB throws has a `code`. Check the code, not the message. For example,
+Every error that StarlingDB throws is a `DbError`, a type from `@starlingdb/core`, with a `code`.
+Check the code, not the message. For example,
 `insert` fails with `"exists"` if a record already has the ID:
 
 <Code code={region(source, "errors")} lang="ts" />
@@ -62,8 +77,7 @@ are.
 
 <Code code={region(source, "transaction")} lang="ts" />
 
-Inside the function, `tx` has the same calls as `db`, but they return results directly, not
-promises. The function must not be `async`.
+Inside the function, use `tx` in place of `db`. The function must not be `async`.
 
 To load many records at once, write them in one transaction:
 

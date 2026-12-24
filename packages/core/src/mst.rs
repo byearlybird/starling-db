@@ -200,12 +200,11 @@ impl Cursor {
     }
 }
 
-/// A key whose value differs between two trees. `before` or `after` is `None` where that tree lacks
-/// the key.
+/// A key whose value differs between two trees, and which of the two trees have the key.
 pub struct Difference {
     pub key: Text,
-    pub before: Option<Value>,
-    pub after: Option<Value>,
+    pub before: bool,
+    pub after: bool,
 }
 
 /// Which of the two trees `diff` is reading. The two trees may live in different stores.
@@ -309,26 +308,35 @@ pub fn diff(
                 }
                 Difference {
                     key,
-                    before: Some(before),
-                    after: Some(after),
+                    before: true,
+                    after: true,
                 }
             }
             // The smaller key is in one tree only, because the other tree's front is already past it.
-            (Front::Key(key), Front::Key(other)) if *key > *other => Difference {
-                key: other,
-                before: None,
-                after: Some(pop_value(&mut right)),
-            },
-            (Front::Key(key), _) => Difference {
-                key,
-                before: Some(pop_value(&mut left)),
-                after: None,
-            },
-            (Front::Done, Front::Key(key)) => Difference {
-                key,
-                before: None,
-                after: Some(pop_value(&mut right)),
-            },
+            (Front::Key(key), Front::Key(other)) if *key > *other => {
+                right.pop();
+                Difference {
+                    key: other,
+                    before: false,
+                    after: true,
+                }
+            }
+            (Front::Key(key), _) => {
+                left.pop();
+                Difference {
+                    key,
+                    before: true,
+                    after: false,
+                }
+            }
+            (Front::Done, Front::Key(key)) => {
+                right.pop();
+                Difference {
+                    key,
+                    before: false,
+                    after: true,
+                }
+            }
         };
         if !found(difference) {
             return Ok(false);

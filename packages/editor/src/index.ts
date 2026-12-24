@@ -3,7 +3,7 @@
 // the device name that the file was opened with.
 // It shows what was there when it last read. Every action reads again, and so does Refresh.
 // "Merge a copy" syncs with the copy in memory, and leaves the copy's file unchanged.
-import { memory, open, type SharedDb } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb } from "@starlingdb/core";
 import type { Query, Untyped } from "@starlingdb/core/wasm";
 import { mergeReport, parseEdit, parseRecord } from "./edit";
 import { parseQuery } from "./query";
@@ -54,17 +54,19 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   async function show(next: View): Promise<void> {
     view = next;
     const read = ++reads;
-    const { db } = source;
     find(element, "[data-source]").textContent = source.name;
     find(element, "[data-unsaved]").hidden = !(source.kind === "file" && source.unsaved);
     notice.hidden = true;
     try {
-      const sidebar = await readSidebar(db);
-      const collection = next.collection ?? sidebar.collections[0]?.name;
-      const page =
-        collection === undefined
-          ? { docs: [], total: 0, deletedIds: [] }
-          : await readPage(db, collection, next);
+      const { sidebar, collection, page } = await source.db.use((db) => {
+        const sidebar = readSidebar(db);
+        const collection = next.collection ?? sidebar.collections[0]?.name;
+        const page =
+          collection === undefined
+            ? { docs: [], total: 0, deletedIds: [] }
+            : readPage(db, collection, next);
+        return { sidebar, collection, page };
+      });
       if (read !== reads) return;
       view = { ...next, collection };
       showSidebar(find(element, "[data-sidebar]"), sidebar, collection);
@@ -92,7 +94,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     showNotice(`Verifying ${name}.`);
     let damage: string | undefined;
     try {
-      await db.verify();
+      await db.use((db) => db.verify());
     } catch (failure) {
       damage = messageOf(failure);
     }
@@ -144,7 +146,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
       // Sync with the copy in memory, which is dropped afterwards. What this database sends it is
       // lost.
       let count = 0;
-      await source.db.sync((request) => copy.answerSync(request), {
+      await source.db.sync((request) => copy.use((db) => db.answerSync(request)), {
         onChange: (changed) => {
           count += changed.length;
           if (source.kind === "file") source = { ...source, unsaved: true };
@@ -163,7 +165,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     const saved = source;
     let bytes: Uint8Array<ArrayBuffer>;
     try {
-      bytes = await saved.db.toBytes();
+      bytes = await saved.db.use((db) => db.toBytes());
     } catch (failure) {
       return showError(`The file could not be read for downloading: ${messageOf(failure)}`);
     }
@@ -180,9 +182,9 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   }
 
   /** Makes a write from a form. Returns true once made. If refused, returns false, and the form says why. */
-  async function write(form: HTMLElement, run: (db: SharedDb) => Promise<void>): Promise<boolean> {
+  async function write(form: HTMLElement, run: (db: HeldDb) => void): Promise<boolean> {
     try {
-      await run(source.db);
+      await source.db.use(run);
     } catch (failure) {
       showFormError(form, messageOf(failure));
       return false;
@@ -196,7 +198,7 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
     if (collection === undefined) return;
     try {
       // Read again, because the card shows what was there when the page was read.
-      const state = await source.db.state(collection, id);
+      const state = await source.db.use((db) => db.state(collection, id));
       if (state.kind !== "live")
         return showError(
           `${id} has been deleted since this page was read. Refresh to see it gone.`,
@@ -313,19 +315,17 @@ export function mount(element: HTMLElement, db: SharedDb, name: string): void {
   void show(view);
 }
 
-async function readSidebar(db: SharedDb): Promise<Sidebar> {
-  const collections = [];
-  for (const name of await db.collections())
-    collections.push({ name, count: await db.count(name) });
-  return { collections, sizeBytes: await db.sizeBytes() };
+function readSidebar(db: HeldDb): Sidebar {
+  const collections = db.collections().map((name) => ({ name, count: db.count(name) }));
+  return { collections, sizeBytes: db.sizeBytes() };
 }
 
-async function readPage(db: SharedDb, collection: string, view: View): Promise<Page> {
+function readPage(db: HeldDb, collection: string, view: View): Page {
   return {
-    docs: await db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE }),
+    docs: db.query(collection, { ...view.query, offset: view.offset, limit: PAGE_SIZE }),
     // Count with the same filter as the records.
-    total: await db.count(collection, view.query),
-    deletedIds: await db.deletedIds(collection, DELETED_SHOWN + 1),
+    total: db.count(collection, view.query),
+    deletedIds: db.deletedIds(collection, DELETED_SHOWN + 1),
   };
 }
 

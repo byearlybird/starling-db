@@ -1,5 +1,5 @@
 // The databases are in memory.
-import { memory, open, type SharedDb } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb } from "@starlingdb/core";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-home-script";
 
 export type DemoRequest =
@@ -28,22 +28,19 @@ export type DemoReply = { id: number } & (
   | { kind: "failed"; message: string }
 );
 
-type Db = SharedDb<Crm>;
-
-let main: Db | undefined;
-let copies: Db[] = [];
+let main: SharedDb<Crm> | undefined;
+let copies: SharedDb<Crm>[] = [];
 
 async function closeAll(): Promise<void> {
-  for (const db of [main, ...copies]) await db?.close();
+  for (const shared of [main, ...copies]) await shared?.close();
   main = undefined;
   copies = [];
 }
 
-async function state(): Promise<DemoState> {
-  if (!main) throw new Error("the demo has not started");
+function mainState(db: HeldDb<Crm>): DemoState["main"] {
   const contacts: ContactRow[] = [];
-  for (const { id, values } of await main.query("contacts")) {
-    const stamps = (await main.stamps("contacts", id)) ?? {};
+  for (const { id, values } of db.query("contacts")) {
+    const stamps = db.stamps("contacts", id) ?? {};
     const writers = [...new Set(Object.values(stamps).map((stamp) => stamp.device))];
     contacts.push({
       id,
@@ -52,10 +49,15 @@ async function state(): Promise<DemoState> {
       writers: writers.filter((device) => device !== "main"),
     });
   }
-  for (const id of await main.deletedIds("contacts")) contacts.push({ id, kind: "deleted" });
+  for (const id of db.deletedIds("contacts")) contacts.push({ id, kind: "deleted" });
+  return { contacts, root: db.root() };
+}
+
+async function state(): Promise<DemoState> {
+  if (!main) throw new Error("the demo has not started");
   return {
-    main: { contacts, root: await main.root() },
-    agents: await Promise.all(AGENTS.map((_, index) => copies[index]?.root())),
+    main: await main.use(mainState),
+    agents: await Promise.all(AGENTS.map((_, index) => copies[index]?.use((db) => db.root()))),
   };
 }
 
@@ -64,32 +66,34 @@ async function handle(request: DemoRequest): Promise<DemoState> {
     case "start":
       await closeAll();
       main = await open<Crm>("main", { device: "main", adapter: memory() });
-      await main.transaction((tx) => {
-        for (const { id, values } of SEED) tx.insert("contacts", id, values);
-      });
+      await main.use((db) =>
+        db.transaction((tx) => {
+          for (const { id, values } of SEED) tx.insert("contacts", id, values);
+        }),
+      );
       break;
     case "run": {
       if (!main) throw new Error("the demo has not started");
-      const bytes = await main.toBytes();
+      const bytes = await main.use((db) => db.toBytes());
       copies = await Promise.all(
         AGENTS.map(({ device }) =>
           open<Crm>(device, { device, adapter: memory({ [device]: bytes }) }),
         ),
       );
       for (const [index, agent] of AGENTS.entries()) {
-        for (const write of agent.writes) {
-          if (write.kind === "update")
-            await copies[index].update("contacts", write.id, write.values);
-          else await copies[index].delete("contacts", write.id);
-        }
+        await copies[index].use((db) => {
+          for (const write of agent.writes) {
+            if (write.kind === "update") db.update("contacts", write.id, write.values);
+            else db.delete("contacts", write.id);
+          }
+        });
       }
       break;
     }
     case "merge": {
       if (!main) throw new Error("the demo has not started");
-      const into = main;
-      for (const copy of copies) await into.sync((sent) => copy.answerSync(sent));
-      for (const copy of copies) await into.sync((sent) => copy.answerSync(sent));
+      for (const copy of [...copies, ...copies])
+        await main.sync((sent) => copy.use((db) => db.answerSync(sent)));
       break;
     }
   }

@@ -114,7 +114,7 @@ fn diff_finds_exactly_the_keys_whose_values_differ() {
         let (pointers, nodes) = (a.node_pointers().unwrap(), summarized_nodes(b));
         let mut found = Vec::new();
         let ended = a.diff_remote(&pointers, b.root(), &nodes, &mut |difference| {
-            found.push((difference.key.to_string(), difference.before.is_some(), difference.after.is_some()));
+            found.push((difference.key.to_string(), difference.before, difference.after));
             true
         });
         assert!(ended.unwrap());

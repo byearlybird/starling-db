@@ -431,7 +431,7 @@ impl SlotStore {
     /// Gives `found` every key whose value differs between this store's tree (`before`) and another
     /// copy's tree (`after`), in key order. The other tree's root is `remote_root`, or `None` if it
     /// has no records. `fetched` holds the other tree's nodes as the other copy sent them. `local`
-    /// holds this tree's nodes by hash, from `node_pointers`. The values of `after` are only hashes.
+    /// holds this tree's nodes by hash, from `node_pointers`.
     ///
     /// It stops when `found` returns false, or when it comes to a node that is in neither `fetched`
     /// nor `local`. Returns whether it got to the end.

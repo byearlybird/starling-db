@@ -61,8 +61,8 @@ try {
   const exchange = (request) => call("user-1", "sync", request);
   const laptop = await open("laptop", { device: "laptop", adapter: memory() });
   const phone = await open("phone", { device: "phone", adapter: memory() });
-  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
-  await phone.insert("todos", "b", { title: "Call home", done: false });
+  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
+  await phone.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
   await laptop.sync(exchange);
   const arrived = [];
   const onChange = (changed) => arrived.push(...changed);
@@ -71,27 +71,34 @@ try {
   await laptop.sync(exchange);
 
   // While apart, each device writes a different field of the record. Both changes are kept.
-  await laptop.update("todos", "a", { title: "Buy oat milk" });
-  await phone.update("todos", "a", { done: true });
+  await laptop.use((db) => db.update("todos", "a", { title: "Buy oat milk" }));
+  await phone.use((db) => db.update("todos", "a", { done: true }));
   await laptop.sync(exchange);
   await phone.sync(exchange);
   await laptop.sync(exchange);
-  assert.deepEqual(await laptop.get("todos", "a"), { title: "Buy oat milk", done: true });
-  assert.equal(await laptop.root(), await phone.root());
+  assert.deepEqual(await laptop.use((db) => db.get("todos", "a")), {
+    title: "Buy oat milk",
+    done: true,
+  });
+  assert.equal(await laptop.use((db) => db.root()), await phone.use((db) => db.root()));
 
   // Write enough records to fill many pages of the object's file, then delete half of them.
-  await laptop.transaction((tx) => {
-    for (let n = 0; n < 1000; n++)
-      tx.insert("todos", `bulk-${n}`, { title: `Todo ${n} ${"x".repeat(n % 700)}`, done: false });
-  });
+  await laptop.use((db) =>
+    db.transaction((tx) => {
+      for (let n = 0; n < 1000; n++)
+        tx.insert("todos", `bulk-${n}`, { title: `Todo ${n} ${"x".repeat(n % 700)}`, done: false });
+    }),
+  );
   await laptop.sync(exchange);
-  await laptop.transaction((tx) => {
-    for (let n = 0; n < 1000; n += 2) tx.delete("todos", `bulk-${n}`);
-  });
+  await laptop.use((db) =>
+    db.transaction((tx) => {
+      for (let n = 0; n < 1000; n += 2) tx.delete("todos", `bulk-${n}`);
+    }),
+  );
   await laptop.sync(exchange);
   await phone.sync(exchange);
-  const root = await phone.root();
-  assert.equal(await phone.count("todos"), 502);
+  const root = await phone.use((db) => db.root());
+  assert.equal(await phone.use((db) => db.count("todos")), 502);
   assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });
   // Another user's object holds another database.
   assert.deepEqual(await call("user-2", "inspect"), { count: 0 });
@@ -121,13 +128,13 @@ try {
   await tablet.sync(post); // Nothing new yet. The copy doesn't change, so no one is told.
   await settle();
   assert.deepEqual(heard, []);
-  await tablet.insert("todos", "t", { title: "From the tablet" });
+  await tablet.use((db) => db.insert("todos", "t", { title: "From the tablet" }));
   await tablet.sync(post);
   await call("shared", "add", "s", "From the server"); // The app's own method, which calls `changed`.
   await settle();
   assert.deepEqual(heard, ["changed", "changed"]);
   await tablet.sync(post);
-  assert.deepEqual(await tablet.get("todos", "s"), { title: "From the server" });
+  assert.deepEqual(await tablet.use((db) => db.get("todos", "s")), { title: "From the server" });
 
   // After destroy, what the object held is deleted and a sync is answered 410. Sockets are closed
   // with 4410: both the one that was open and one opened afterwards. Node's socket waits some
@@ -145,9 +152,9 @@ try {
   await worker.dispose();
   worker = start();
   assert.deepEqual(await call("user-1", "inspect"), { root, count: 502 });
-  await phone.update("todos", "b", { done: true });
+  await phone.use((db) => db.update("todos", "b", { done: true }));
   await phone.sync(exchange);
-  assert.equal((await call("user-1", "inspect")).root, await phone.root());
+  assert.equal((await call("user-1", "inspect")).root, await phone.use((db) => db.root()));
   console.log("the copy is there when the object starts again: passed");
 } finally {
   await worker.dispose();

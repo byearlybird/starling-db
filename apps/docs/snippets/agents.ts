@@ -11,7 +11,7 @@ declare function looksRight(copy: SharedDb<Crm>): Promise<boolean>;
 const main = await open<Crm>("crm.starling", { device: "main" });
 
 // #region fork
-const bytes = await main.toBytes();
+const bytes = await main.use((db) => db.toBytes());
 
 const names = ["deduper", "enricher", "formatter", "importer"];
 const copies = await Promise.all(
@@ -26,7 +26,7 @@ await Promise.all(copies.map((copy, index) => runAgent(names[index], copy)));
 
 // #region merge
 for (const copy of copies) {
-  await main.sync((request) => copy.answerSync(request), {
+  await main.sync((request) => copy.use((db) => db.answerSync(request)), {
     onChange: (changed) => console.log(`${changed.length} records changed`),
   });
 }
@@ -35,14 +35,16 @@ for (const copy of copies) {
 const copy = copies[0];
 // #region review
 if (await looksRight(copy)) {
-  await main.sync((request) => copy.answerSync(request));
+  await main.sync((request) => copy.use((db) => db.answerSync(request)));
 }
 await copy.close(); // A copy you do not merge changes nothing.
 // #endregion
 
 // #region notes
-await copy.insert("notes", crypto.randomUUID(), {
-  contact: "a3f9c1",
-  text: "title is from her signature",
-});
+await copy.use((db) =>
+  db.insert("notes", crypto.randomUUID(), {
+    contact: "a3f9c1",
+    text: "title is from her signature",
+  }),
+);
 // #endregion

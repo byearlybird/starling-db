@@ -28,26 +28,25 @@ struct Inner {
     /// `None` once the database is closed.
     db: Option<Db>,
     /// The transaction that a `transaction` function is running in.
-    open: Option<Open>,
-    /// How many transactions `transaction` has begun. The number tells one transaction's
-    /// `Transaction` from an earlier one's.
-    begun: u32,
+    open: Weak<Open>,
 }
 
-/// The transaction that a `transaction` function is running in.
-struct Open {
-    /// Its number, which tells its `Transaction` from an earlier transaction's.
-    number: u32,
-    /// The transaction itself, set aside between the calls on its `Transaction`.
-    suspended: Suspended,
-}
+/// A transaction, set aside between the calls on its `Transaction`. The call to `transaction` owns
+/// it, and everything else points to it weakly. So it ends with that call, however the call ends,
+/// and what it did not commit is dropped. It is `None` while a call on it runs, and stays `None` if
+/// that call could not resume it.
+type Open = RefCell<Option<Suspended>>;
 
 impl Inner {
+    fn in_transaction(&self) -> bool {
+        self.open.strong_count() > 0
+    }
+
     /// The database, for a call made on `Database` itself. It is refused inside a `transaction`
     /// function. A second transaction would not see the first one's writes, and could not commit
     /// beside it.
     fn db(&mut self) -> Result<&mut Db> {
-        if self.open.is_some() {
+        if self.in_transaction() {
             return invalid("a transaction is running: inside its function, use the `tx` it is given");
         }
         self.db.as_mut().ok_or_else(closed)
@@ -187,8 +186,7 @@ impl Database {
     pub fn new(db: Db) -> Database {
         let inner = Inner {
             db: Some(db),
-            open: None,
-            begun: 0,
+            open: Weak::new(),
         };
         Database {
             inner: Rc::new(RefCell::new(inner)),
@@ -230,34 +228,22 @@ impl Database {
     ///
     /// Inside `run`, a call on the `Database` itself is refused: use `tx`.
     pub fn transaction<T, E: From<Error>>(&self, run: impl FnOnce(&Transaction) -> std::result::Result<T, E>) -> std::result::Result<T, E> {
-        let number = {
+        let open = {
             let mut inner = self.inner.borrow_mut();
-            if inner.open.is_some() {
-                return Err(Error::Invalid("a transaction is already running; they do not nest".into()).into());
-            }
-            let suspended = inner.db()?.begin().suspend();
-            inner.begun += 1;
-            inner.open = Some(Open {
-                number: inner.begun,
-                suspended,
-            });
-            inner.begun
+            let open = Rc::new(RefCell::new(Some(inner.db()?.begin().suspend())));
+            inner.open = Rc::downgrade(&open);
+            open
         };
-        let tx = Transaction {
+        let returned = run(&Transaction {
             inner: Rc::downgrade(&self.inner),
-            number,
-        };
-        // Ends the transaction however `run` ends, a panic included. Otherwise the database would
-        // refuse every later call.
-        let _ending = Ending(&self.inner);
-        let returned = run(&tx)?; // On an error, `_ending` drops the transaction with its writes.
-        let mut inner = self.inner.borrow_mut();
-        let open = inner
-            .open
+            open: Rc::downgrade(&open),
+        })?;
+        let suspended = open
             .take()
             .ok_or_else(|| Error::Unusable("the transaction could not go on after a call on it failed: open the database again".into()))?;
+        let mut inner = self.inner.borrow_mut();
         let db = inner.db.as_mut().ok_or_else(closed)?;
-        db.resume(open.suspended).and_then(Tx::commit)?;
+        db.resume(suspended).and_then(Tx::commit)?;
         Ok(returned)
     }
 
@@ -303,7 +289,7 @@ impl Database {
     /// database, from any handle to it, fails. Closing a closed database does nothing.
     pub fn close(&self) -> Result<()> {
         let mut inner = self.inner.borrow_mut();
-        if inner.open.is_some() {
+        if inner.in_transaction() {
             return invalid("a transaction is running: close the database after its function returns");
         }
         inner.db = None;
@@ -326,16 +312,6 @@ impl Operations for Database {
     }
 }
 
-/// Ends the open transaction when `transaction` is done with it. Whatever the transaction wrote and
-/// did not commit is dropped.
-struct Ending<'d>(&'d RefCell<Inner>);
-
-impl Drop for Ending<'_> {
-    fn drop(&mut self) {
-        self.0.borrow_mut().open = None;
-    }
-}
-
 /// What a `transaction` function is given. It works only until that function returns. Its reads
 /// see its own writes.
 #[derive(Clone)]
@@ -343,32 +319,24 @@ pub struct Transaction {
     /// Weak, so a `Transaction` that the other language still holds does not keep a closed
     /// database's file open.
     inner: Weak<RefCell<Inner>>,
-    number: u32,
+    open: Weak<Open>,
 }
 
 impl Transaction {
     /// Resumes the open transaction for `run`, then suspends it again with what `run` wrote.
     fn within<T>(&self, run: impl FnOnce(&mut Tx) -> Result<T>) -> Result<T> {
         let ended = "this transaction has ended: a `tx` works only until its function returns";
-        let Some(inner) = self.inner.upgrade() else {
+        let (Some(inner), Some(open)) = (self.inner.upgrade(), self.open.upgrade()) else {
             return invalid(ended);
         };
-        let inner = &mut *inner.borrow_mut();
-        let open = match inner.open.take() {
-            Some(open) if open.number == self.number => open,
-            other => {
-                inner.open = other; // another transaction's, which is left as it was
-                return invalid(ended);
-            }
+        let Some(suspended) = open.take() else {
+            return invalid(ended);
         };
-        // If the transaction cannot be resumed, it is left ended, and its function's commit fails.
-        let mut tx = inner.db.as_mut().ok_or_else(closed)?.resume(open.suspended)?;
+        let mut inner = inner.borrow_mut();
+        let mut tx = inner.db.as_mut().ok_or_else(closed)?.resume(suspended)?;
         let result = run(&mut tx);
         // A write that was refused changed nothing, so the transaction goes on either way.
-        inner.open = Some(Open {
-            suspended: tx.suspend(),
-            ..open
-        });
+        open.replace(Some(tx.suspend()));
         result
     }
 }

@@ -2,34 +2,18 @@
 // A database keeps the file open until someone else asks its adapter for it. It then closes the
 // file between two of its own calls, and takes it back the next time it is called.
 import { Db } from "./starlingdb.js";
-import type {
-  Collections,
-  Found,
-  NotAsync,
-  Query,
-  Scalar,
-  ScalarField,
-  Stamp,
-  State,
-  SyncCallOptions,
-  Synced,
-  SyncFile,
-  Tx,
-  Untyped,
-  Where,
-} from "./starlingdb.js";
+import type { Collections, NotAsync, SyncFile, Untyped } from "./starlingdb.js";
 import type { FileAdapter } from "./adapter";
 import { dbError } from "./error";
 import { load } from "./load";
 import { opfs } from "./opfs";
-import { engine, syncStepwise } from "./sync";
-import type { Engine, SyncReply, SyncRequest } from "./sync";
+import { syncStepwise } from "./sync";
+import type { Engine } from "./sync";
 
 export type { FileAdapter } from "./adapter";
 export { memory } from "./memory";
 export { memoryFile } from "./memory-file";
 export { opfs } from "./opfs";
-export type { SyncReply, SyncRequest } from "./sync";
 export type {
   Change,
   Changed,
@@ -49,181 +33,46 @@ export type {
   SyncFile,
   SyncCallOptions,
   Synced,
+  SyncReply,
+  SyncRequest,
   Tx,
   Untyped,
   Where,
 } from "./starlingdb.js";
 
+/** The `Db` that `use` lends. It has every call of `Db` but `sync` and `close`, which `SharedDb` has. */
+export type HeldDb<Schema extends Collections<Schema> = Untyped> = Omit<
+  Db<Schema>,
+  "sync" | "close"
+>;
+
 /**
- * A database that `open` gives. It has every call of `Db`, and each returns a promise. A call
- * rejects where the same call on `Db` throws. Each call waits for its turn with the file, which
- * others may share, such as the app's other tabs.
+ * A database that `open` gives. Its file may be shared with others, such as the app's other tabs,
+ * and only one of them has it at a time. `use` waits for the file, then lends the `Db` that reads
+ * and writes it. `sync` lets others have the file while it waits for an answer.
  *
  * @example
  * type Todo = { title: string; done: boolean };
- * const db = await open<{ todos: Todo }>("app.starling", { device });
- * await db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
- * const notDone = await db.query("todos", { where: { done: false } });
+ * const shared = await open<{ todos: Todo }>("app.starling", { device });
+ * const notDone = await shared.use((db) => {
+ *   db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
+ *   return db.query("todos", { where: { done: false } });
+ * });
  */
-export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
+export type SharedDb<Schema extends Collections<Schema> = Untyped> = Pick<Db<Schema>, "sync"> & {
   /**
-   * Creates a record. Its values must be JSON: a `Date`, `Map`, `Set`, `NaN` or function is
-   * refused with "invalid".
+   * Waits for the file, calls `run` with the database, and resolves to what `run` returned. No one
+   * else's calls come between those that `run` makes. Each write is a commit of its own, so if `run`
+   * throws, what it wrote before stays. To write all or nothing, use `db.transaction`.
    *
-   * @throws {DbError} "exists" if a live record has the ID, and "deleted" if a deleted one has it.
+   * `db` works only until `run` returns, so `run` must not be async: the types refuse an async
+   * function, and at run time the call rejects with "invalid".
+   *
+   * @throws {DbError} "closed" after `close`. Whatever `run` throws reaches you as it is.
    * @example
-   * await db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
+   * const todo = await shared.use((db) => db.get("todos", id)); // Todo | undefined
    */
-  insert<C extends keyof Schema & string>(
-    collection: C,
-    id: string,
-    values: Schema[C],
-  ): Promise<void>;
-  /**
-   * Sets some fields of a live record. It leaves the other fields alone. A field set to
-   * `undefined` is left alone too: to clear a field, set it to `null`.
-   *
-   * @throws {DbError} "not-found" if no record has ever had the ID, and "deleted" if the record is
-   * deleted.
-   * @example
-   * await db.update("todos", id, { done: true });
-   */
-  update<C extends keyof Schema & string>(
-    collection: C,
-    id: string,
-    values: Partial<Schema[C]>,
-  ): Promise<void>;
-  /**
-   * Deletes a record and retires its ID, so that no record can use the ID again, on any copy.
-   * Deleting a record that is already deleted does nothing.
-   *
-   * @throws {DbError} "not-found" if no record has ever had the ID.
-   * @example
-   * await db.delete("todos", id);
-   */
-  delete(collection: keyof Schema & string, id: string): Promise<void>;
-  /**
-   * Resolves to the record's values, or `undefined` if the record is missing or deleted.
-   *
-   * @example
-   * const todo = await db.get("todos", id); // Todo | undefined
-   */
-  get<C extends keyof Schema & string>(collection: C, id: string): Promise<Schema[C] | undefined>;
-  /**
-   * Says whether a record is live, deleted, or was never here. Only this tells the last two apart.
-   *
-   * @example
-   * const { kind } = await db.state("todos", id); // "live", "deleted" or "absent"
-   */
-  state<C extends keyof Schema & string>(collection: C, id: string): Promise<State<Schema[C]>>;
-  /**
-   * Resolves to the matching live records, as `{ id, values }`. Without `options`, it gives every
-   * record in ID order. It reads the whole collection, unless it has a `limit` and no `orderBy`.
-   *
-   * @throws {DbError} "invalid" if `options` is not a query.
-   * @example
-   * const page = await db.query("todos", {
-   *   where: { done: false },
-   *   orderBy: { title: "asc" },
-   *   limit: 20,
-   * });
-   */
-  query<C extends keyof Schema & string>(
-    collection: C,
-    options?: Query<Schema[C]>,
-  ): Promise<Found<Schema[C]>[]>;
-  /**
-   * Resolves to how many records `query` would give for the same `options`, without their
-   * `offset` and `limit`. This is the total that a paged table shows.
-   *
-   * @example
-   * const total = await db.count("todos", { where: { done: false } });
-   */
-  count<C extends keyof Schema & string>(
-    collection: C,
-    options?: Query<Schema[C]>,
-  ): Promise<number>;
-  /**
-   * Counts how many matching records hold each value of `field`. The key `undefined` counts
-   * records that lack a scalar in that field.
-   *
-   * @example
-   * const byDone = await db.countBy("todos", "done"); // Map { false => 3, true => 5 }
-   */
-  countBy<C extends keyof Schema & string, F extends ScalarField<Schema[C]>>(
-    collection: C,
-    field: F,
-    options?: { where?: Where<Schema[C]> },
-  ): Promise<Map<Extract<Schema[C][F], Scalar> | undefined, number>>;
-  /**
-   * The names of the collections anything was ever written to, in order. This is what the file
-   * holds, which may be more than `Schema` names. A collection whose records are all deleted is
-   * still listed.
-   */
-  collections(): Promise<string[]>;
-  /**
-   * The stamp each field of a live record was last written at. `undefined` if the record is
-   * missing or deleted. In a merge, each field keeps the write with the later stamp.
-   */
-  stamps<C extends keyof Schema & string>(
-    collection: C,
-    id: string,
-  ): Promise<Record<string, Stamp> | undefined>;
-  /** The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves these records out. */
-  deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): Promise<string[]>;
-  /**
-   * The root hash, as 32 hex characters, or `undefined` when the database is empty. Two copies
-   * have equal roots exactly when they hold the same records.
-   */
-  root(): Promise<string | undefined>;
-  /**
-   * Runs `run` with the file held for all of its reads and writes, so that no one else's calls
-   * come between them. Everything `run` writes is one commit. If `run` throws, nothing is written,
-   * and the call rejects with what `run` threw. `run` must not be async: the types refuse an async
-   * function, and at run time it is refused with "invalid".
-   *
-   * @example
-   * await db.transaction((tx) => {
-   *   const todo = tx.get("todos", id);
-   *   if (todo && !todo.done) tx.update("todos", id, { done: true });
-   * });
-   */
-  transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): Promise<R>;
-  /** The database's whole file. Use it to save the database elsewhere, or to open a copy with `adapter: memory({ [name]: bytes })`. */
-  toBytes(): Promise<Uint8Array<ArrayBuffer>>;
-  /** How large the database's file is, in bytes. */
-  sizeBytes(): Promise<number>;
-  /**
-   * Syncs with another copy, such as a server's.
-   * `exchange` takes each request to that copy and resolves to that copy's `answerSync` reply.
-   * `options.onChange` is called with the records that each reply changed here, so you can read
-   * them again. They are already saved, even if the sync then fails.
-   * Returns `same`, which says whether the two copies ended with the same records. They do unless
-   * one copy was written to during the sync.
-   * A sync that fails partway needs no repair. Sync again. An error that `exchange` or `onChange`
-   * throws ends the sync and reaches you as it is.
-   *
-   * @example
-   * await db.sync(httpExchange("/api/sync"), { onChange: (changed) => refresh(changed) });
-   */
-  sync(
-    exchange: (request: SyncRequest) => Promise<SyncReply>,
-    options?: SyncCallOptions,
-  ): Promise<Synced>;
-  /**
-   * Answers a request from a copy that syncs with this one. It merges in the records the request
-   * brings, then answers with what it asks for, within 512 KB. It keeps nothing about who asked.
-   *
-   * @throws {DbError} "version" if the request is of a newer protocol than this copy knows, and
-   * "invalid" if it is not a request.
-   */
-  answerSync(request: SyncRequest): Promise<SyncReply>;
-  /**
-   * Reads everything in the file and checks it against its hashes.
-   *
-   * @throws {DbError} "damaged" where the file is damaged.
-   */
-  verify(): Promise<void>;
+  use<R>(run: (db: HeldDb<Schema>) => NotAsync<R>): Promise<R>;
   /**
    * Gives up the file for good. Calls made after `close` reject with "closed".
    */
@@ -262,8 +111,10 @@ export type OpenOptions = {
  * device name.
  * @example
  * type Todo = { title: string; done: boolean };
- * const db = await open<{ todos: Todo }>("app.starling", { device });
- * await db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
+ * const shared = await open<{ todos: Todo }>("app.starling", { device });
+ * await shared.use((db) => {
+ *   db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
+ * });
  */
 export async function open<Schema extends Collections<Schema> = Untyped>(
   name: string,
@@ -314,22 +165,29 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
     }
   }
 
-  async function call<R>(run: (db: Db<Schema>) => R): Promise<R> {
+  async function call<R>(run: (db: Engine) => R): Promise<R> {
     if (hold.kind === "closed") throw dbError("closed", `${name} is closed`);
     if (hold.kind === "released") hold = { kind: "acquiring", db: acquire(), wanted: false };
-    const db = hold.kind === "held" ? hold.db : await hold.db;
-    return run(db);
+    try {
+      return run((hold.kind === "held" ? hold.db : await hold.db) as Engine);
+    } catch (error) {
+      return coded(error);
+    }
   }
 
   // Opens the file once now, so that a file that cannot be opened fails here and not on a later call.
   await call(() => {});
 
-  return through(call, async () => {
-    // Close after the calls already made, which are waiting for the file.
-    while (hold.kind === "acquiring") await hold.db.catch(() => {});
-    handOver();
-    hold = { kind: "closed" };
-  });
+  return {
+    use: <R>(run: (db: HeldDb<Schema>) => NotAsync<R>) => call((db) => notAsync(run(db) as R)),
+    sync: (exchange, options) => syncStepwise(call, exchange, options),
+    async close() {
+      // Close after the calls already made, which are waiting for the file.
+      while (hold.kind === "acquiring") await hold.db.catch(() => {});
+      handOver();
+      hold = { kind: "closed" };
+    },
+  };
 }
 
 /**
@@ -348,30 +206,12 @@ function coded(error: unknown): never {
   throw error;
 }
 
-function through<Schema extends Collections<Schema>>(
-  held: <R>(run: (db: Db<Schema>) => R) => Promise<R>,
-  close: () => Promise<void>,
-): SharedDb<Schema> {
-  const call = <R>(run: (db: Engine<Schema>) => R) => held((db) => run(engine(db))).catch(coded);
-  return {
-    sync: (exchange, options) => syncStepwise(call, exchange, options),
-    answerSync: (request) => call((db) => db.answerSync(request)),
-    insert: (collection, id, values) => call((db) => db.insert(collection, id, values)),
-    update: (collection, id, values) => call((db) => db.update(collection, id, values)),
-    delete: (collection, id) => call((db) => db.delete(collection, id)),
-    get: (collection, id) => call((db) => db.get(collection, id)),
-    state: (collection, id) => call((db) => db.state(collection, id)),
-    query: (collection, options) => call((db) => db.query(collection, options)),
-    count: (collection, options) => call((db) => db.count(collection, options)),
-    countBy: (collection, field, options) => call((db) => db.countBy(collection, field, options)),
-    collections: () => call((db) => db.collections()),
-    stamps: (collection, id) => call((db) => db.stamps(collection, id)),
-    deletedIds: (collection, limit) => call((db) => db.deletedIds(collection, limit)),
-    root: () => call((db) => db.root()),
-    transaction: (run) => call((db) => db.transaction(run)),
-    toBytes: () => call((db) => db.toBytes()),
-    sizeBytes: () => call((db) => db.sizeBytes()),
-    verify: () => call((db) => db.verify()),
-    close,
-  };
+/** Refuses a promise from a `use` function. By the time it settles, another tab may have the file. */
+function notAsync<R>(returned: R): R {
+  if (typeof (returned as { then?: unknown } | null | undefined)?.then !== "function")
+    return returned;
+  // The function goes on running after this throws. If it then fails, the error below is the one
+  // the caller sees.
+  Promise.resolve(returned).catch(() => {});
+  throw dbError("invalid", "a function given to `use` must not be async");
 }

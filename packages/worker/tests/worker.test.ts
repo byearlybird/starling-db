@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { memory, open, type Tx } from "@starlingdb/core";
-import type { SyncFetch } from "@starlingdb/core/http";
+import { memory, type Tx } from "@starlingdb/core";
+import { handleSync, type SyncFetch } from "@starlingdb/core/http";
+import { Db, memoryFile } from "@starlingdb/core/node";
 import { createClient } from "../src/client";
 import { defineDatabase } from "../src/database";
 import { host } from "../src/host";
@@ -59,6 +60,10 @@ function setup(fetch?: SyncFetch) {
   });
   return { starling, close: () => channel.port1.close() };
 }
+
+/** Answers a sync request as a server would, from its copy. */
+const answerFrom = (server: Db<Schema>, init: RequestInit) =>
+  handleSync(new Request("https://server.example", init), server);
 
 async function rejection(promise: Promise<unknown>): Promise<string> {
   try {
@@ -128,7 +133,7 @@ test("a query tells no one: a mutator that writes tells the page", async () => {
 test("an async query is refused", async () => {
   const { starling } = setup();
   const db = starling.open("tasks", { file: "async" });
-  expect(await rejection(db.query.late())).toContain("late is async");
+  expect(await rejection(db.query.late())).toContain("must not be async");
 });
 
 test("a query that writes is refused, and writes nothing", async () => {
@@ -217,10 +222,10 @@ test("an error keeps its code, and a refused sync its status, across the worker"
 });
 
 test("it syncs with the server after each action, and reports its status", async () => {
-  const server = await open("server", { device: "server", adapter: memory() });
+  const server = new Db<Schema>(memoryFile(), "server");
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer key");
-    return Response.json(await server.answerSync(JSON.parse(init.body as string)));
+    return answerFrom(server, init);
   }) as typeof fetch;
 
   const { starling } = setup();
@@ -233,22 +238,22 @@ test("it syncs with the server after each action, and reports its status", async
   db.onStatus((status) => statuses.push(status));
   await db.mutate.add("a", "Sent");
   await db.sync();
-  expect(await server.get("tasks", "a")).toEqual({ title: "Sent", done: false });
+  expect(server.get("tasks", "a")).toEqual({ title: "Sent", done: false });
   expect(db.status).toBe("synced");
   expect(starling.status).toBe("synced");
   expect(statuses).toContain("synced");
 });
 
 test("onChange is called during a long sync, a few times a second, and for one that fails", async () => {
-  const server = await open<Schema>("server", { device: "server", adapter: memory() });
-  await server.transaction((tx) => {
+  const server = new Db<Schema>(memoryFile(), "server");
+  server.transaction((tx) => {
     for (let n = 0; n < 9000; n++) add(tx, `t${n}`, "x".repeat(200));
   });
   let left = Infinity;
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     if (left === 0) throw new Error("offline");
     left--;
-    return Response.json(await server.answerSync(JSON.parse(init.body as string)));
+    return answerFrom(server, init);
   }) as typeof fetch;
 
   // The connection drops partway. The page still hears of the records that arrived.
@@ -302,14 +307,14 @@ test("a server that's down makes it offline; one that answers 410 makes it gone,
 });
 
 test("a fetch given to the client sends every request of a sync, from the page", async () => {
-  const server = await open("server", { device: "server", adapter: memory() });
+  const server = new Db<Schema>(memoryFile(), "server");
   globalThis.fetch = (async () => {
     throw new Error("the worker's own fetch was used");
   }) as unknown as typeof fetch;
   const sent: { url: string; headers: Record<string, string> }[] = [];
   const { starling } = setup(async (url, init) => {
     sent.push({ url, headers: init.headers });
-    return Response.json(await server.answerSync(JSON.parse(init.body)));
+    return answerFrom(server, init);
   });
   const db = starling.open("tasks", {
     file: "page-fetch",
@@ -317,7 +322,7 @@ test("a fetch given to the client sends every request of a sync, from the page",
   });
   await db.mutate.add("a", "Sent");
   await db.sync();
-  expect(await server.get("tasks", "a")).toEqual({ title: "Sent", done: false });
+  expect(server.get("tasks", "a")).toEqual({ title: "Sent", done: false });
   expect(db.status).toBe("synced");
   expect(sent[0]).toEqual({
     url: "https://sync.example/api/sync",
@@ -349,10 +354,8 @@ test("through the page's fetch, a refused sync keeps its status, and a failed on
 });
 
 test("with pollMs, a write on the server arrives without a write here or a socket", async () => {
-  const server = await open("server", { device: "server", adapter: memory() });
-  const { starling } = setup(async (_url, init) =>
-    Response.json(await server.answerSync(JSON.parse(init.body))),
-  );
+  const server = new Db<Schema>(memoryFile(), "server");
+  const { starling } = setup(async (_url, init) => answerFrom(server, init));
   expect(() =>
     starling.open("tasks", { file: "never-polls", sync: { url: "/api/sync", pollMs: 0 } }),
   ).toThrow("sync.pollMs must be more than 0, not 0");
@@ -360,7 +363,7 @@ test("with pollMs, a write on the server arrives without a write here or a socke
   const db = starling.open("tasks", { file: "polled", sync: { url: "/api/sync", pollMs: 5 } });
   await db.sync();
   const arrived = new Promise<void>((resolve) => db.onChange(resolve));
-  await server.insert("tasks", "b", { title: "From another device", done: false });
+  server.insert("tasks", "b", { title: "From another device", done: false });
   await arrived;
   expect(await db.query.all()).toEqual([{ id: "b", title: "From another device", done: false }]);
   await db.close();

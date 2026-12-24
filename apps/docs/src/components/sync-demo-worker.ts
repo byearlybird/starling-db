@@ -1,6 +1,6 @@
 // The databases are in memory, not in OPFS files. So if the file format changes during the alpha,
 // a visitor is not left with files that no longer open.
-import { memory, open, type SharedDb } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb } from "@starlingdb/core";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
 export type DeviceName = "laptop" | "phone";
@@ -16,60 +16,61 @@ export type DemoReply =
   | { kind: "state"; online: boolean; devices: Record<DeviceName, DeviceState> }
   | { kind: "failed"; message: string };
 
-type Db = SharedDb<{ todos: Todo }>;
+type Schema = { todos: Todo };
+type Shared = SharedDb<Schema>;
 
-const opened: Promise<Record<DeviceName, Db>> = Promise.all([
-  open<{ todos: Todo }>("laptop", { device: "laptop", adapter: memory() }),
-  open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() }),
+const opened: Promise<Record<DeviceName, Shared>> = Promise.all([
+  open<Schema>("laptop", { device: "laptop", adapter: memory() }),
+  open<Schema>("phone", { device: "phone", adapter: memory() }),
 ]).then(([laptop, phone]) => ({ laptop, phone }));
 
 let online = true;
 
-async function sync(laptop: Db, phone: Db): Promise<void> {
-  await laptop.sync((request) => phone.answerSync(request));
+async function sync(laptop: Shared, phone: Shared): Promise<void> {
+  await laptop.sync((request) => phone.use((db) => db.answerSync(request)));
 }
 
-async function seed(laptop: Db): Promise<void> {
+function seed(db: HeldDb<Schema>): void {
   const titles = ["Buy milk", "Ship the release", "Book flights"];
   const nowMs = Date.now();
-  await laptop.transaction((tx) => {
+  db.transaction((tx) => {
     titles.forEach((title, index) => {
       tx.insert("todos", crypto.randomUUID(), { title, done: false, createdAtMs: nowMs + index });
     });
   });
 }
 
-async function deviceState(db: Db): Promise<DeviceState> {
-  return {
-    todos: await db.query("todos", { orderBy: { createdAtMs: "asc" } }),
-    root: await db.root(),
-  };
+function deviceState(db: HeldDb<Schema>): DeviceState {
+  return { todos: db.query("todos", { orderBy: { createdAtMs: "asc" } }), root: db.root() };
 }
 
 async function handle(request: DemoRequest): Promise<DemoReply> {
   const dbs = await opened;
   switch (request.kind) {
     case "load": {
-      const empty =
-        (await dbs.laptop.root()) === undefined && (await dbs.phone.root()) === undefined;
-      if (empty) await seed(dbs.laptop);
+      const roots = await Promise.all([dbs.laptop, dbs.phone].map((d) => d.use((db) => db.root())));
+      if (roots.every((root) => root === undefined)) await dbs.laptop.use(seed);
       break;
     }
     case "add":
-      await dbs[request.device].insert("todos", crypto.randomUUID(), {
-        title: request.title,
-        done: false,
-        createdAtMs: Date.now(),
-      });
+      await dbs[request.device].use((db) =>
+        db.insert("todos", crypto.randomUUID(), {
+          title: request.title,
+          done: false,
+          createdAtMs: Date.now(),
+        }),
+      );
       break;
     case "rename":
-      await dbs[request.device].update("todos", request.id, { title: request.title });
+      await dbs[request.device].use((db) =>
+        db.update("todos", request.id, { title: request.title }),
+      );
       break;
     case "setDone":
-      await dbs[request.device].update("todos", request.id, { done: request.done });
+      await dbs[request.device].use((db) => db.update("todos", request.id, { done: request.done }));
       break;
     case "delete":
-      await dbs[request.device].delete("todos", request.id);
+      await dbs[request.device].use((db) => db.delete("todos", request.id));
       break;
     case "setOnline":
       online = request.online;
@@ -79,7 +80,7 @@ async function handle(request: DemoRequest): Promise<DemoReply> {
   return {
     kind: "state",
     online,
-    devices: { laptop: await deviceState(dbs.laptop), phone: await deviceState(dbs.phone) },
+    devices: { laptop: await dbs.laptop.use(deviceState), phone: await dbs.phone.use(deviceState) },
   };
 }
 

@@ -57,6 +57,9 @@ don't need to create first. Use a random ID for most records.
 
 <Code code={region(source, "write")} lang="ts" />
 
+Your app's tabs share the file. `use` waits until this tab has it, then gives your function `db`.
+Calls on `db` return results directly, so the function must not be `async`.
+
 ## 5. Read records
 
 Read one record by its ID with `get`. Find records with `query`.
@@ -72,7 +75,7 @@ would be on another device or a server.
 
 <Code code={region(source, "merge")} lang="ts" />
 
-The last line prints `true`. Two copies with the same records have the same root.
+The last line prints `true`. It would be `false` if either copy was written to during the sync.
 
 ## Next steps
 

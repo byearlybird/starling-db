@@ -54,13 +54,14 @@ bun run --filter docs dev                    # the documentation site, which nee
 bun fmt --check && bun lint                  # formatting, lint and types, across the repository
 ```
 
-The entry point is `open(name, { device })` in `packages/ts/src/index.ts`. It returns a database that
-every tab of an app shares, and each of its calls returns a promise. The tabs pass the file between
-them. They must, because only one synchronous file handle can be open on a file at a time, and
-browsers give one out only in a dedicated worker.
+The entry point is `open(name, { device })` in `packages/ts/src/index.ts`. It returns a `SharedDb`,
+which every tab of an app shares. Its `use(run)` waits for the file, then calls `run` with the `Db`
+below. The tabs pass the file between them. They must, because only one synchronous file handle can
+be open on a file at a time, and browsers give one out only in a dedicated worker.
 
-The class underneath is `Db`. `@starlingdb/core/node` and `@starlingdb/cloudflare` export it ready to
-use. `@starlingdb/core/wasm` exports it for those entries, and is not meant for apps. Its TypeScript types are in
+The class that reads and writes a file is `Db`, and its calls are synchronous.
+`@starlingdb/core/node` and `@starlingdb/cloudflare` export it ready to use. `@starlingdb/core/wasm`
+exports it for those entries, and is not meant for apps. Its TypeScript types are in
 `packages/core/src/wasm.d.ts`, and `packages/ts/tests/types.ts` shows what they accept and refuse.
 
 `packages/core/tests/web.rs` tests that class on real OPFS files, in a headless browser:

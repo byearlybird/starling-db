@@ -702,7 +702,7 @@ impl Db {
                 return false;
             }
             let key = String::from(&*difference.key);
-            match (difference.before.is_some(), difference.after.is_some()) {
+            match (difference.before, difference.after) {
                 (true, true) => have.push_back(key),
                 (true, false) => send.push_back(Sending { key, fields: None }),
                 (false, _) => fetch.push_back(key),

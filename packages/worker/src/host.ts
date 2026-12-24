@@ -126,26 +126,23 @@ class Opened {
   ): Promise<unknown> {
     if (message.type === "sync") return this.sync();
     if (message.type === "close") return this.close(message.destroy);
-    const db = await this.db;
+    const shared = await this.db;
     const { group, name } = message;
     const what = group === "queries" ? "query" : "mutator";
     const run = Object.hasOwn(this.kind![group], name) ? this.kind![group][name] : undefined;
     if (!run) throw dbError("invalid", `"${name}" is not a ${what} of "${this.options.database}"`);
     let wrote = false;
-    const result = await db.transaction((tx) => {
-      const noted = noting(tx, () => {
-        // Thrown inside the transaction, so the write is rolled back.
-        if (group === "queries") throw dbError("invalid", `${name} is a query, so it can't write`);
-        wrote = true;
-      });
-      const result = run(noted, ...message.args);
-      if (result instanceof Promise)
-        throw dbError(
-          "invalid",
-          `${name} is async: a ${what} runs in a transaction, which is synchronous`,
-        );
-      return result;
-    });
+    const result = await shared.use((db) =>
+      db.transaction((tx) => {
+        const noted = noting(tx, () => {
+          // Thrown inside the transaction, so the write is rolled back.
+          if (group === "queries")
+            throw dbError("invalid", `${name} is a query, so it can't write`);
+          wrote = true;
+        });
+        return run(noted, ...message.args);
+      }),
+    );
     if (wrote) {
       this.changed(true);
       this.sync().catch(() => {});

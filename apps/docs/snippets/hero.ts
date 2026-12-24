@@ -5,9 +5,9 @@ type Todo = { title: string; done: boolean };
 import { open } from "@starlingdb/core";
 import { httpExchange } from "@starlingdb/core/http";
 
-const db = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
-await db.insert("todos", "t1", { title: "Buy milk", done: false });
+const shared = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
+await shared.use((db) => db.insert("todos", "t1", { title: "Buy milk", done: false }));
 
 // Merges with the server's copy. You can safely repeat or interrupt it.
-await db.sync(httpExchange("/api/sync"));
+await shared.sync(httpExchange("/api/sync"));
 // #endregion

@@ -300,7 +300,8 @@ export type NotAsync<R> = R extends PromiseLike<unknown> ? never : R;
 /** What both `Db` and a transaction's `tx` can do. On `Db`, each write is a commit of its own. */
 interface Operations<Schema> {
   /**
-   * Creates a record.
+   * Creates a record. Its values must be JSON: a `Date`, `Map`, `Set`, `NaN` or function is
+   * refused with "invalid".
    *
    * @throws {DbError} "exists" if a live record has the ID, and "deleted" if a deleted one has it.
    * @example
@@ -308,7 +309,8 @@ interface Operations<Schema> {
    */
   insert<C extends keyof Schema & string>(collection: C, id: string, values: Schema[C]): void;
   /**
-   * Sets some fields of a live record. It leaves the other fields alone.
+   * Sets some fields of a live record. It leaves the other fields alone. A field set to `undefined`
+   * is left alone too: to clear a field, set it to `null`.
    *
    * @throws {DbError} "not-found" if no record has ever had the ID, and "deleted" if the record is
    * deleted.
@@ -332,7 +334,8 @@ interface Operations<Schema> {
   /** Says whether a record is live, deleted, or was never here. Only this tells the last two apart. */
   state<C extends keyof Schema & string>(collection: C, id: string): State<Schema[C]>;
   /**
-   * Returns the matching live records. Without `options`, it returns every record in ID order.
+   * Returns the matching live records. Without `options`, it returns every record in ID order. It
+   * reads the whole collection, unless it has a `limit` and no `orderBy`.
    *
    * @throws {DbError} "invalid" if `options` is not a query.
    * @example
@@ -380,7 +383,7 @@ interface Operations<Schema> {
 /**
  * One open database, in one file. Every call is synchronous. This is the class that a server or a
  * worker uses directly. In a browser tab, `open` from `@starlingdb/core` gives a `SharedDb`, which
- * has the same calls and shares the file between tabs.
+ * shares the file between tabs and lends this class to its `use` function.
  *
  * @example
  * type Todo = { title: string; done: boolean };
@@ -456,8 +459,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
     options?: SyncCallOptions,
   ): Promise<Synced>;
   /**
-   * Releases the file, so that it can be opened again. Afterwards, the object cannot be
-   * used.
+   * Releases the file, so that it can be opened again. Every later call throws "closed".
    */
   close(): void;
 }

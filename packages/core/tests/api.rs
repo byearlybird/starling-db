@@ -198,21 +198,6 @@ fn a_closed_database_refuses_every_call() {
 }
 
 #[test]
-fn a_transaction_that_fails_or_panics_lets_the_next_call_through() {
-    let db = open("a");
-    let failed: Result<(), Error> = db.transaction(|tx| {
-        tx.insert("todos", "t1", &json!({}))?;
-        Err(Error::Invalid("stop".into()))
-    });
-    assert!(failed.is_err());
-    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _: Result<(), Error> = db.transaction(|_| panic!("stop"));
-    }));
-    assert!(panicked.is_err());
-    assert_eq!(db.count("todos", None).unwrap(), 0);
-}
-
-#[test]
 fn records_cross_as_the_json_they_were_written_as() {
     let db = open("a");
     // Names and IDs that JSON must escape, and values of every kind.

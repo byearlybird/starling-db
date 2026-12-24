@@ -2,18 +2,7 @@
 // calls. Each step runs on whichever `Db` the tab holds then: another tab may take the file between
 // steps, and this tab opens it again after. The rules of the sync live in the crate, in
 // `sync.rs`: this file only waits.
-import type {
-  Changed,
-  Collections,
-  Db,
-  SyncCallOptions,
-  SyncReply,
-  SyncRequest,
-  Synced,
-  Untyped,
-} from "./starlingdb.js";
-
-export type { SyncReply, SyncRequest } from "./starlingdb.js";
+import type { Changed, Db, SyncCallOptions, SyncReply, SyncRequest, Synced } from "./starlingdb.js";
 
 /** One sync on the asking copy, from `startSync` to the `syncStep` that ends it. */
 type Syncer = {
@@ -23,7 +12,7 @@ type Syncer = {
 };
 
 /** `Db` with the calls that a sync is made of. The public types leave them out: an app calls `sync`. */
-export type Engine<Schema extends Collections<Schema> = Untyped> = Db<Schema> & {
+export type Engine = Db<any> & {
   /** Starts a sync that the caller drives one step at a time. */
   startSync(): Syncer;
   /**
@@ -33,18 +22,13 @@ export type Engine<Schema extends Collections<Schema> = Untyped> = Db<Schema> & 
   syncStep(syncer: Syncer, reply: SyncReply): { changed: Changed[]; same?: boolean };
 };
 
-/** Gives `db` with its sync calls, which it always has. */
-export function engine<Schema extends Collections<Schema>>(db: Db<Schema>): Engine<Schema> {
-  return db as Engine<Schema>;
-}
-
 /**
  * Syncs the database that `call` reaches with the copy that `exchange` reaches.
  * Tells `onChange` of the records each answer changed. Returns whether the copies ended the same.
  * `call` runs a function on the database with nothing else between its steps.
  */
-export async function syncStepwise<D extends Engine<any>>(
-  call: <R>(run: (db: D) => R) => Promise<R>,
+export async function syncStepwise(
+  call: <R>(run: (db: Engine) => R) => Promise<R>,
   exchange: (request: SyncRequest) => Promise<SyncReply>,
   { onChange }: SyncCallOptions = {},
 ): Promise<Synced> {

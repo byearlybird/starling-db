@@ -69,14 +69,14 @@ process.on("SIGTERM", () => {
 // #endregion
 
 // #region device
-const db = await open("app.starling", { device: "laptop" });
+const shared = await open("app.starling", { device: "laptop" });
 const exchange = httpExchange("https://example.com/sync", { Authorization: `Bearer ${token}` });
-await db.sync(exchange, { onChange: (changed) => refresh(changed) });
+await shared.sync(exchange, { onChange: (changed) => refresh(changed) });
 // #endregion
 
 // #region errors
 try {
-  await db.sync(exchange);
+  await shared.sync(exchange);
 } catch (error) {
   const { code, status } = error as DbError;
   if (code === "gone") showAsGone();

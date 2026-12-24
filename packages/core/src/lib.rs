@@ -9,7 +9,7 @@
 //! - `query`: filters, ordering and counts over records
 //! - `db`: collections of records in a store: writes, queries and merging (`Db`)
 //! - `sync`: how one copy syncs with another by comparing their trees, and the JSON of the sync messages
-//! - `api`: `Db` as every language's binding exposes it: JSON in and out, behind a handle to share
+//! - `api`: `Db` as the JavaScript binding exposes it: JSON in and out, behind a handle to share
 //! - `wasm`: `api` as a JavaScript class, when built for a browser
 //!
 //! The API is `Db` and what it gives and takes, `api` for bindings, and `file` for a database kept

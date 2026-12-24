@@ -53,13 +53,13 @@ async function syncAll(db: Pick<SharedDb<Schema>, "sync">, exchange: Exchange) {
 test("two devices sync through a server's copy", async () => {
   const { db, requests, replies, exchange } = server();
   const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
-  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
-  await phone.insert("todos", "b", { title: "Call home", done: false });
+  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
+  await phone.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
 
   expect(await syncAll(laptop, exchange)).toEqual({ changed: [], same: true });
   // The laptop sent its root, learned that the server holds nothing, and sent its record.
   expect(requests).toEqual([
-    { v: 1, root: (await laptop.root())! },
+    { v: 1, root: (await laptop.use((db) => db.root()))! },
     { v: 1, changes: [expect.objectContaining({ id: "a" })] },
   ]);
   expect(await syncAll(phone, exchange)).toEqual({
@@ -70,16 +70,22 @@ test("two devices sync through a server's copy", async () => {
     changed: [{ collection: "todos", id: "b" }],
     same: true,
   });
-  expect(await laptop.root()).toBe(db.root());
-  expect(await phone.root()).toBe(db.root());
+  expect(await laptop.use((db) => db.root())).toBe(db.root());
+  expect(await phone.use((db) => db.root())).toBe(db.root());
 
-  await laptop.update("todos", "a", { title: "Buy oat milk" });
-  await phone.update("todos", "a", { done: true });
+  await laptop.use((db) => db.update("todos", "a", { title: "Buy oat milk" }));
+  await phone.use((db) => db.update("todos", "a", { done: true }));
   await laptop.sync(exchange);
   await phone.sync(exchange);
   await laptop.sync(exchange);
-  expect(await laptop.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
-  expect(await phone.get("todos", "a")).toEqual({ title: "Buy oat milk", done: true });
+  expect(await laptop.use((db) => db.get("todos", "a"))).toEqual({
+    title: "Buy oat milk",
+    done: true,
+  });
+  expect(await phone.use((db) => db.get("todos", "a"))).toEqual({
+    title: "Buy oat milk",
+    done: true,
+  });
 
   requests.length = replies.length = 0;
   await phone.sync(exchange);
@@ -90,7 +96,7 @@ test("two devices sync through a server's copy", async () => {
 test("a sync moves what differs, within 512 KB a message", async () => {
   const { db, requests, replies, exchange } = server();
   const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
-  await laptop.transaction(todos(9000));
+  await laptop.use((db) => db.transaction(todos(9000)));
   await laptop.sync(exchange);
   // The phone holds nothing, so it takes every record, as many at a time as fit.
   requests.length = replies.length = 0;
@@ -100,7 +106,7 @@ test("a sync moves what differs, within 512 KB a message", async () => {
     expect(JSON.stringify(message).length).toBeLessThanOrEqual(512 * 1024);
 
   // One record changed on each side. The server sends both, and the phone sends back only its own.
-  await phone.update("todos", "t0042", { done: true });
+  await phone.use((db) => db.update("todos", "t0042", { done: true }));
   db.update("todos", "t2042", { done: true });
   requests.length = replies.length = 0;
   expect(await syncAll(phone, exchange)).toEqual({
@@ -108,22 +114,22 @@ test("a sync moves what differs, within 512 KB a message", async () => {
     same: true,
   });
   expect([sum(requests.map(sent)), sum(replies.map(received))]).toEqual([1, 1]);
-  expect(await phone.root()).toBe(db.root());
+  expect(await phone.use((db) => db.root())).toBe(db.root());
 });
 
 test("an answer that never arrives needs no making up for", async () => {
   const { db, requests, replies, state, exchange } = server();
   const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
-  await laptop.transaction(todos(2000));
+  await laptop.use((db) => db.transaction(todos(2000)));
   await laptop.sync(exchange);
   await phone.sync(exchange);
 
-  await laptop.insert("todos", "b", { title: "Call home", done: false });
+  await laptop.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
   await laptop.sync(exchange);
-  await phone.insert("todos", "c", { title: "Water plants", done: false });
+  await phone.use((db) => db.insert("todos", "c", { title: "Water plants", done: false }));
   state.lose = true;
   await expect(phone.sync(exchange)).rejects.toThrow("the answer was lost");
-  expect(await phone.get("todos", "b")).toBeUndefined();
+  expect(await phone.use((db) => db.get("todos", "b"))).toBeUndefined();
 
   // Nothing was remembered, so the next sync is like any other. Only what differs is sent.
   requests.length = replies.length = 0;
@@ -133,9 +139,9 @@ test("an answer that never arrives needs no making up for", async () => {
   });
   expect(sum(requests.map(sent))).toBe(1);
   expect(sum(replies.map(received))).toBe(1);
-  expect(await phone.root()).toBe(db.root());
+  expect(await phone.use((db) => db.root())).toBe(db.root());
   await laptop.sync(exchange);
-  expect(await laptop.root()).toBe(await phone.root());
+  expect(await laptop.use((db) => db.root())).toBe(await phone.use((db) => db.root()));
 });
 
 test("onChange hears of what arrived before a sync failed", async () => {
@@ -149,19 +155,19 @@ test("onChange hears of what arrived before a sync failed", async () => {
     phone.sync(failsOnceSomeArrived, { onChange: (changed) => lists.push(changed) }),
   ).rejects.toThrow("offline");
   expect(lists.length).toBe(2);
-  expect(lists.flat().length).toBe(await phone.count("todos"));
+  expect(lists.flat().length).toBe(await phone.use((db) => db.count("todos")));
 });
 
 test("a record written while a request is out goes with the same call", async () => {
   const { db, state, exchange } = server();
   const laptop = await inMemory("laptop");
-  await laptop.transaction(todos(500));
+  await laptop.use((db) => db.transaction(todos(500)));
   await laptop.sync(exchange);
   db.update("todos", "t0100", { done: true });
 
   state.beforeReply = async () => {
     state.beforeReply = async () => {};
-    await laptop.insert("todos", "b", { title: "Call home", done: false });
+    await laptop.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
   };
   // The write lands between the steps of the comparison. The roots differ at the end, so the
   // sync compares again.
@@ -169,7 +175,7 @@ test("a record written while a request is out goes with the same call", async ()
     changed: [{ collection: "todos", id: "t0100" }],
     same: true,
   });
-  expect(await laptop.root()).toBe(db.root());
+  expect(await laptop.use((db) => db.root())).toBe(db.root());
   expect(db.count("todos")).toBe(501);
 });
 
@@ -178,7 +184,7 @@ test("a device that is always being written to stops asking, and loses nothing",
   const laptop = await inMemory("laptop");
   let written = 0;
   state.beforeReply = async () => {
-    await laptop.insert("todos", `t${written++}`, { title: "More", done: false });
+    await laptop.use((db) => db.insert("todos", `t${written++}`, { title: "More", done: false }));
   };
   // After a few comparisons that got no further, the sync leaves the rest to the next sync and reports that the copies differ.
   expect((await laptop.sync(exchange)).same).toBe(false);
@@ -186,7 +192,7 @@ test("a device that is always being written to stops asking, and loses nothing",
 
   state.beforeReply = async () => {};
   expect((await laptop.sync(exchange)).same).toBe(true);
-  expect(await laptop.root()).toBe(db.root());
+  expect(await laptop.use((db) => db.root())).toBe(db.root());
   expect(db.count("todos")).toBe(written);
 });
 
@@ -194,14 +200,15 @@ test("a Db syncs on its own, with a copy in a page that answers", async () => {
   const laptop = new Db<Schema>(memoryFile(), "laptop");
   const phone = await inMemory("phone");
   laptop.insert("todos", "a", { title: "Buy milk", done: false });
-  await phone.insert("todos", "b", { title: "Call home", done: false });
+  await phone.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
+  const answer: Exchange = (request) => phone.use((db) => db.answerSync(request));
 
   // The phone's root differs, so it answers with its root's summary. From that, the laptop knows
   // which records differ. It asks for one and sends the other.
   const requests: SyncRequest[] = [];
   const synced = await syncAll(laptop, async (request) => {
     requests.push(request);
-    return phone.answerSync(request);
+    return answer(request);
   });
   expect(synced).toEqual({ changed: [{ collection: "todos", id: "b" }], same: true });
   expect(requests).toEqual([
@@ -215,38 +222,38 @@ test("a Db syncs on its own, with a copy in a page that answers", async () => {
   ]);
 
   // Other calls run while the sync waits for an answer.
-  await phone.insert("todos", "c", { title: "Water plants", done: false });
+  await phone.use((db) => db.insert("todos", "c", { title: "Water plants", done: false }));
   const waiting = syncAll(laptop, async (request) => {
     await Promise.resolve();
-    return phone.answerSync(request);
+    return answer(request);
   });
   laptop.insert("todos", "d", { title: "Ship", done: false });
   expect((await waiting).changed).toEqual([{ collection: "todos", id: "c" }]);
 
   // Without `onChange`, or with options that leave it out, it says only whether the copies match.
-  expect(await laptop.sync(async (request) => phone.answerSync(request), {})).toEqual({
+  expect(await laptop.sync(answer, {})).toEqual({
     same: true,
   });
   await expect(
-    laptop.sync(async (request) => phone.answerSync(request), { onChange: 1 as never }),
+    laptop.sync(answer, {
+      onChange: 1 as never,
+    }),
   ).rejects.toMatchObject({ code: "invalid" });
 
   // An error that `exchange` or `onChange` throws reaches the caller as it is.
   const lost = new Error("the answer was lost");
   await expect(laptop.sync(() => Promise.reject(lost))).rejects.toBe(lost);
-  await phone.insert("todos", "e", { title: "Read", done: false });
+  await phone.use((db) => db.insert("todos", "e", { title: "Read", done: false }));
   const onChange = () => {
     throw lost;
   };
-  await expect(
-    laptop.sync(async (request) => phone.answerSync(request), { onChange }),
-  ).rejects.toBe(lost);
+  await expect(laptop.sync(answer, { onChange })).rejects.toBe(lost);
   expect(laptop.get("todos", "e")).toMatchObject({ title: "Read" }); // Saved all the same.
 
   expect(await phone.sync(async (request) => laptop.answerSync(request))).toMatchObject({
     same: true,
   });
-  expect(await phone.root()).toBe(laptop.root());
+  expect(await phone.use((db) => db.root())).toBe(laptop.root());
 });
 
 test("a request that is not one changes nothing", async () => {
@@ -279,8 +286,12 @@ test("an error says what kind it is in its code", async () => {
   ).toThrow(mine);
   // The database behind `open` rejects with them too.
   const phone = await inMemory("phone");
-  await expect(phone.update("todos", "none", {})).rejects.toMatchObject({ code: "not-found" });
-  await expect(phone.query("todos", { limit: 0 })).rejects.toMatchObject({ code: "invalid" });
+  await expect(phone.use((db) => db.update("todos", "none", {}))).rejects.toMatchObject({
+    code: "not-found",
+  });
+  await expect(phone.use((db) => db.query("todos", { limit: 0 }))).rejects.toMatchObject({
+    code: "invalid",
+  });
 });
 
 test("every error StarlingDB throws has a code", async () => {
@@ -289,7 +300,7 @@ test("every error StarlingDB throws has a code", async () => {
   });
   const phone = await inMemory("phone");
   await phone.close();
-  await expect(phone.get("todos", "a")).rejects.toMatchObject({ code: "closed" });
+  await expect(phone.use((db) => db.get("todos", "a"))).rejects.toMatchObject({ code: "closed" });
   // `open` needs a dedicated worker's file storage, which Node has not.
   await expect(open("app.starling", { device: "laptop" })).rejects.toMatchObject({
     code: "invalid",
@@ -309,85 +320,103 @@ test("every error StarlingDB throws has a code", async () => {
   ).rejects.toBe(mine);
 });
 
-test("a value that JSON cannot hold is refused, where it would read back as another", async () => {
+test("a value that JSON cannot hold is refused, where it would read back as another", () => {
   // `unknown` fields let anything through the types, so the run-time check is what refuses these.
-  const db = await open<{ things: Record<string, unknown> }>("laptop", {
-    device: "laptop",
-    adapter: memory(),
-  });
-  const refused = (values: object) => expect(db.insert("things", "a", values as never)).rejects;
-  await refused({ at: new Date(0) }).toMatchObject({
-    code: "invalid",
-    message: expect.stringContaining("at .at it holds a Date"),
-  });
-  await refused({ tags: new Set(["a"]) }).toMatchObject({ code: "invalid" });
-  await refused({ nested: { byId: new Map() } }).toMatchObject({
-    message: expect.stringContaining(".nested.byId"),
-  });
-  await refused({ count: NaN }).toMatchObject({ code: "invalid" });
-  await refused({ list: [1, undefined] }).toMatchObject({
-    message: expect.stringContaining("[1]"),
-  });
-  await refused({ run() {} }).toMatchObject({ code: "invalid" });
+  const db = new Db<{ things: Record<string, unknown> }>(memoryFile(), "laptop");
+  const refused = (values: object, error: object) =>
+    expect(() => db.insert("things", "a", values as never)).toThrow(expect.objectContaining(error));
+  refused(
+    { at: new Date(0) },
+    {
+      code: "invalid",
+      message: expect.stringContaining("at .at it holds a Date"),
+    },
+  );
+  refused({ tags: new Set(["a"]) }, { code: "invalid" });
+  refused(
+    { nested: { byId: new Map() } },
+    {
+      message: expect.stringContaining(".nested.byId"),
+    },
+  );
+  refused({ count: NaN }, { code: "invalid" });
+  refused(
+    { list: [1, undefined] },
+    {
+      message: expect.stringContaining("[1]"),
+    },
+  );
+  refused({ run() {} }, { code: "invalid" });
   const loop: Record<string, unknown> = { title: "a" };
   loop.self = { back: loop };
-  await refused(loop).toMatchObject({
+  refused(loop, {
     code: "invalid",
     message: expect.stringContaining("at .self.back it holds the object it is inside of"),
   });
   const deep: Record<string, unknown> = {};
   let inner = deep;
   for (let depth = 0; depth < 100_000; depth++) inner = inner.next = {};
-  await refused(deep).toMatchObject({
+  refused(deep, {
     code: "invalid",
     message: expect.stringContaining("too deeply"),
   });
-  await expect(db.collections()).resolves.toEqual([]);
+  expect(db.collections()).toEqual([]);
   // What JSON holds is kept, and a field set to `undefined` is left out, as JSON leaves it out.
-  await db.insert("things", "b", {
+  db.insert("things", "b", {
     n: 1.5,
     list: [null, "a"],
     nested: { ok: true },
     skip: undefined,
   });
-  expect(await db.get("things", "b")).toEqual({ list: [null, "a"], n: 1.5, nested: { ok: true } });
+  expect(db.get("things", "b")).toEqual({
+    list: [null, "a"],
+    n: 1.5,
+    nested: { ok: true },
+  });
   // One object in two places is no loop, and is held twice.
-  const shared = { ok: true };
-  await db.insert("things", "c", { first: shared, second: [shared] });
-  expect(await db.get("things", "c")).toEqual({ first: { ok: true }, second: [{ ok: true }] });
+  const twice = { ok: true };
+  db.insert("things", "c", { first: twice, second: [twice] });
+  expect(db.get("things", "c")).toEqual({
+    first: { ok: true },
+    second: [{ ok: true }],
+  });
 });
 
-test("a query refuses `undefined` in a condition instead of matching more records", async () => {
-  const db = await inMemory("laptop");
-  await db.insert("todos", "a", { title: "Buy milk", done: false });
+test("a query refuses `undefined` in a condition instead of matching more records", () => {
+  const { db } = server();
+  db.insert("todos", "a", { title: "Buy milk", done: false });
   const refused = { code: "invalid", message: expect.stringContaining("at .where.title") };
   const where = { done: false, title: undefined };
-  await expect(db.query("todos", { where })).rejects.toMatchObject(refused);
-  await expect(db.count("todos", { where })).rejects.toMatchObject(refused);
-  await expect(db.countBy("todos", "done", { where })).rejects.toMatchObject(refused);
-  await expect(db.query("todos", { where: { any: [where] } })).rejects.toMatchObject({
-    message: expect.stringContaining("at .where.any[0].title"),
-  });
+  expect(() => db.query("todos", { where })).toThrow(expect.objectContaining(refused));
+  expect(() => db.count("todos", { where })).toThrow(expect.objectContaining(refused));
+  expect(() => db.countBy("todos", "done", { where })).toThrow(expect.objectContaining(refused));
+  expect(() => db.query("todos", { where: { any: [where] } })).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining("at .where.any[0].title"),
+    }),
+  );
   // An option left `undefined` is an option left out.
-  expect(await db.count("todos", { where: undefined })).toBe(1);
+  expect(db.count("todos", { where: undefined })).toBe(1);
 });
 
 test("an async transaction is refused, and what it does afterwards fails quietly", async () => {
-  const db = await inMemory("laptop");
+  const shared = await inMemory("laptop");
   const unhandled: unknown[] = [];
   const note = (error: unknown) => unhandled.push(error);
   process.on("unhandledRejection", note);
   try {
     await expect(
-      // @ts-expect-error The types refuse an async function.
-      db.transaction(async (tx) => {
-        null;
-        tx.insert("todos", "a", { title: "Too late", done: false });
-      }),
+      shared.use((db) =>
+        // @ts-expect-error The types refuse an async function.
+        db.transaction(async (tx) => {
+          null;
+          tx.insert("todos", "a", { title: "Too late", done: false });
+        }),
+      ),
     ).rejects.toMatchObject({ code: "invalid" });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(unhandled).toEqual([]);
-    expect(await db.get("todos", "a")).toBeUndefined();
+    expect(await shared.use((db) => db.get("todos", "a"))).toBeUndefined();
   } finally {
     process.off("unhandledRejection", note);
   }
@@ -412,7 +441,7 @@ test("a delete fails for an ID that was never used, and does nothing for a delet
 test("a request says which protocol it speaks, and a newer one is refused", async () => {
   const { db, requests, exchange } = server();
   const laptop = await inMemory("laptop");
-  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
+  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
   await laptop.sync(exchange);
   expect(requests.every((request) => request.v === 1)).toBe(true);
   expect(() => db.answerSync({ v: 2 })).toThrow(expect.objectContaining({ code: "version" }));
@@ -453,7 +482,7 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
   };
   try {
     const laptop = await inMemory("laptop");
-    await laptop.insert("todos", "a", { title: "Buy milk", done: false });
+    await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
     // A function gives the headers anew for each request.
     let token = 0;
     const exchange = httpExchange("https://example.test/sync", async () => ({
@@ -484,7 +513,7 @@ test("sync over HTTP: a bad request is answered 400, and a failure carries its s
 
 test("an answer that is not one is refused, not taken for a copy with no records", async () => {
   const laptop = await inMemory("laptop");
-  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
+  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
   // For example, the body of a server's error, passed on without checking its status.
   const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
   await expect(laptop.sync(exchange)).rejects.toThrow("`root`");
@@ -495,7 +524,7 @@ test("an answer that brings nothing asked for ends the sync, where it would have
   const { db, exchange } = server();
   db.insert("todos", "b", { title: "Call home", done: false });
   const laptop = await inMemory("laptop");
-  await laptop.insert("todos", "a", { title: "Buy milk", done: false });
+  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
   const withoutRecords = async (request: SyncRequest) => ({
     ...(await exchange(request)),
     changes: undefined,

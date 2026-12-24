@@ -397,9 +397,8 @@ impl WasmDb {
         Ok(to_js(&json))
     }
 
-    /// Flushes and releases the file, so it can be opened again. The object cannot be used
-    /// afterwards.
-    pub fn close(self) -> Thrown<()> {
+    /// Releases the file, so it can be opened again. Every later call throws "closed".
+    pub fn close(&self) -> Thrown<()> {
         thrown(self.db.close())
     }
 }

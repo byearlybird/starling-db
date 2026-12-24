@@ -29,29 +29,34 @@ type Todo = { title: string; done: boolean };
 
 // "app.starling" is the file name. `device` names this copy of the data in its writes.
 // Make a name once for each device, store it, and pass it on every open.
-const db = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
+const shared = await open<{ todos: Todo }>("app.starling", { device: "laptop" });
 
+// `use` waits until this tab has the file, then gives you `db`. Its calls return results directly,
+// so the function must not be async.
 const id = crypto.randomUUID();
-await db.insert("todos", id, { title: "Buy milk", done: false });
-await db.update("todos", id, { done: true }); // changes only `done`
-const notDone = await db.query("todos", { where: { done: false } });
+const notDone = await shared.use((db) => {
+  db.insert("todos", id, { title: "Buy milk", done: false });
+  db.update("todos", id, { done: true }); // changes only `done`
+  return db.query("todos", { where: { done: false } });
+});
 
 // Any two copies sync. Here the second copy is in memory. In your app, it is on another device or
 // a server, and each request and answer travels between them as JSON.
 const phone = await open<{ todos: Todo }>("phone", { device: "phone", adapter: memory() });
-await phone.sync((request) => db.answerSync(request));
-console.log((await phone.root()) === (await db.root())); // true: both hold the same records
+const { same } = await phone.sync((request) => shared.use((db) => db.answerSync(request)));
+console.log(same); // true: both hold the same records
 ```
 
 ## On a server
 
-`@starlingdb/core/node` keeps a copy in a file on disk, under Node or Bun. Its `Db` is synchronous.
+`@starlingdb/core/node` keeps a copy in a file on disk, under Node or Bun. Its `Db` is what `use`
+gives you in a browser. A server has its file to itself, so it needs no `use`.
 
 ```ts
 import { Db, diskFile } from "@starlingdb/core/node";
 
 const db = new Db(diskFile("/data/user.starling"), "server");
-const reply = db.answerSync(request); // for each request a device's `db.sync` sends
+const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 
 With `adapter: memory()`, `open` from the main entry also works under Node 20.16 or later, and under
@@ -66,7 +71,7 @@ your own code throws, such as in a transaction, reaches you as you threw it.
 import type { DbError } from "@starlingdb/core";
 
 try {
-  await db.insert("todos", id, todo);
+  await shared.use((db) => db.insert("todos", id, todo));
 } catch (error) {
   if ((error as DbError).code !== "exists") throw error;
 }

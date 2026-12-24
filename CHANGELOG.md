@@ -22,6 +22,20 @@ write instead.
   }
   ```
 
+- **What `open` gives has three calls: `use`, `sync` and `close`.** Make every other call inside `use`. It
+  waits for the file once, then gives your function the same `Db` as a server has, whose calls return
+  results directly. The function must not be async.
+
+  ```ts
+  const shared = await open("app.starling", { device });
+  const todo = await shared.use((db) => {
+    db.update("todos", id, { done: true });
+    return db.get("todos", id);
+  });
+  ```
+
+  The type of `db` is `HeldDb`: `Db` without `sync` and `close`.
+
 - **Repeated gets by ID are about twice as fast,** and gets spread over more records than the cache
   holds are about twice as slow, at about 0.01 ms each.
 
@@ -58,6 +72,9 @@ write instead.
 
   A power cut can still take back recent writes where a flush stops short of the drive itself. In a
   browser, the browser decides that. In Rust on macOS, a flush doesn't empty the drive's own cache.
+
+- **A call on a closed `Db` fails with the code `"closed"`.** Before, its error had no code and spoke of a
+  null pointer.
 
 ## 0.3.0 — 2026-12-23
 

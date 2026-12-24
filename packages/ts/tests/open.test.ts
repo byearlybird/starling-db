@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { memory, open } from "@starlingdb/core";
-import type { FileAdapter } from "@starlingdb/core";
+import type { FileAdapter, HeldDb } from "@starlingdb/core";
 
 type Schema = { counters: { count: number } };
 
@@ -8,27 +8,27 @@ const openIn = (adapter: FileAdapter) => open<Schema>("counters", { device: "lap
 
 test("a file in memory keeps its records when closed, until it is removed", async () => {
   const adapter = memory();
-  const db = await openIn(adapter);
-  await db.insert("counters", "c", { count: 1 });
+  const shared = await openIn(adapter);
+  await shared.use((db) => db.insert("counters", "c", { count: 1 }));
   await adapter.remove("counters"); // Does nothing, because the file is open.
-  await db.close();
+  await shared.close();
 
   const again = await openIn(adapter);
-  expect(await again.get("counters", "c")).toEqual({ count: 1 });
+  expect(await again.use((db) => db.get("counters", "c"))).toEqual({ count: 1 });
   await again.close();
   await adapter.remove("counters");
-  expect(await (await openIn(adapter)).count("counters")).toBe(0);
+  expect(await (await openIn(adapter)).use((db) => db.count("counters"))).toBe(0);
 });
 
 test("a database starts from the bytes it is given, and leaves them alone", async () => {
-  const db = await openIn(memory());
-  await db.insert("counters", "c", { count: 1 });
-  const bytes = await db.toBytes();
+  const shared = await openIn(memory());
+  await shared.use((db) => db.insert("counters", "c", { count: 1 }));
+  const bytes = await shared.use((db) => db.toBytes());
   const before = bytes.slice();
 
   const copy = await openIn(memory({ counters: bytes }));
-  expect(await copy.root()).toBe(await db.root());
-  await copy.update("counters", "c", { count: 2 });
+  expect(await copy.use((db) => db.root())).toBe(await shared.use((db) => db.root()));
+  await copy.use((db) => db.update("counters", "c", { count: 2 }));
   expect(bytes).toEqual(before);
 
   const damaged = memory({ counters: new TextEncoder().encode("not a database") });
@@ -38,24 +38,31 @@ test("a database starts from the bytes it is given, and leaves them alone", asyn
 test("databases that share a file take turns, and lose no write", async () => {
   const adapter = memory();
   const sharing = await Promise.all([openIn(adapter), openIn(adapter), openIn(adapter)]);
-  await sharing[0].insert("counters", "c", { count: 0 });
+  await sharing[0].use((db) => db.insert("counters", "c", { count: 0 }));
   const rounds = 50;
-  const addOne = (db: (typeof sharing)[number]) =>
-    db.transaction((tx) =>
-      tx.update("counters", "c", { count: tx.get("counters", "c")!.count + 1 }),
-    );
+  // Reads, then writes, outside a transaction. Another's write between the two would be lost.
+  const addOne = (shared: (typeof sharing)[number]) =>
+    shared.use((db) => db.update("counters", "c", { count: db.get("counters", "c")!.count + 1 }));
   await Promise.all(
-    sharing.map(async (db) => {
-      for (let round = 0; round < rounds; round++) await addOne(db);
+    sharing.map(async (shared) => {
+      for (let round = 0; round < rounds; round++) await addOne(shared);
     }),
   );
-  for (const db of sharing) {
-    expect(await db.get("counters", "c")).toEqual({ count: rounds * sharing.length });
+  for (const shared of sharing) {
+    expect(await shared.use((db) => db.get("counters", "c"))).toEqual({
+      count: rounds * sharing.length,
+    });
   }
 
   await sharing[0].close();
-  await expect(sharing[0].root()).rejects.toMatchObject({ code: "closed" });
-  expect(await sharing[1].count("counters")).toBe(1);
+  await expect(sharing[0].use((db) => db.root())).rejects.toMatchObject({ code: "closed" });
+  expect(await sharing[1].use((db) => db.count("counters"))).toBe(1);
+
+  // A `db` kept past its function works no longer once another has the file.
+  let kept: HeldDb<Schema> | undefined;
+  await sharing[1].use((db) => void (kept = db));
+  await sharing[2].use((db) => db.root());
+  expect(() => kept!.root()).toThrow(expect.objectContaining({ code: "closed" }));
 });
 
 test("a database that fails to open leaves its file to others", async () => {
@@ -63,7 +70,28 @@ test("a database that fails to open leaves its file to others", async () => {
   await expect(open("counters", { device: "", adapter })).rejects.toMatchObject({
     code: "invalid",
   });
-  const db = await openIn(adapter);
-  await db.insert("counters", "c", { count: 1 });
-  expect(await db.count("counters")).toBe(1);
+  const shared = await openIn(adapter);
+  await shared.use((db) => db.insert("counters", "c", { count: 1 }));
+  expect(await shared.use((db) => db.count("counters"))).toBe(1);
+});
+
+test("a `use` function's own error comes back, and the function must not be async", async () => {
+  const shared = await openIn(memory());
+  const mine = new Error("mine");
+  const failed = shared.use((db) => {
+    db.insert("counters", "kept", { count: 1 });
+    throw mine;
+  });
+  await expect(failed).rejects.toBe(mine);
+  expect(await shared.use((db) => db.count("counters"))).toBe(1); // Written before the error, so it stays.
+
+  const refused = { code: "invalid", message: expect.stringContaining("must not be async") };
+  // @ts-expect-error The types refuse an async function.
+  await expect(shared.use(async (db) => db.count("counters"))).rejects.toMatchObject(refused);
+  await expect(
+    // @ts-expect-error
+    shared.use(async () => {
+      throw mine;
+    }),
+  ).rejects.toMatchObject(refused);
 });
