@@ -403,10 +403,6 @@ impl SlotStore {
         })
     }
 
-    pub fn size_bytes(&self) -> Result<u64> {
-        self.file.len_bytes()
-    }
-
     /// The whole file as it is now. These bytes open as this store.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         read_at(&self.file, 0, self.file.len_bytes()?)

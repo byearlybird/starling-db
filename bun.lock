@@ -15,7 +15,6 @@
       "dependencies": {
         "@astrojs/starlight": "^0.43.2",
         "@starlingdb/core": "workspace:*",
-        "@starlingdb/editor": "workspace:*",
         "@starlingdb/worker": "workspace:*",
         "astro": "^7.4.13",
         "satteri": "^0.10.3",
@@ -77,16 +76,6 @@
       },
       "peerDependencies": {
         "@starlingdb/core": "workspace:^",
-      },
-    },
-    "packages/editor": {
-      "name": "@starlingdb/editor",
-      "version": "0.3.0",
-      "devDependencies": {
-        "@starlingdb/core": "workspace:*",
-      },
-      "peerDependencies": {
-        "@starlingdb/core": "workspace:*",
       },
     },
     "packages/mono": {
@@ -502,8 +491,6 @@
     "@starlingdb/cloudflare": ["@starlingdb/cloudflare@workspace:packages/cloudflare"],
 
     "@starlingdb/core": ["@starlingdb/core@workspace:packages/ts"],
-
-    "@starlingdb/editor": ["@starlingdb/editor@workspace:packages/editor"],
 
     "@starlingdb/mono": ["@starlingdb/mono@workspace:packages/mono"],
 

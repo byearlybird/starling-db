@@ -701,7 +701,6 @@ fn a_database_opens_from_another_ones_bytes() {
     tx.commit().unwrap();
 
     let bytes = db.to_bytes().unwrap();
-    assert_eq!(db.size_bytes().unwrap(), bytes.len() as u64);
     let mut copy = Db::from_bytes(bytes, "editor").unwrap();
     assert_eq!(copy.root(), db.root());
     copy.verify().unwrap();

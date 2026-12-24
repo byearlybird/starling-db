@@ -11,7 +11,6 @@
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
     "@starlingdb/core": "workspace:*",
-    "@starlingdb/editor": "workspace:*",
     "@starlingdb/worker": "workspace:*",
     "astro": "^7.4.13",
     "satteri": "^0.10.3"

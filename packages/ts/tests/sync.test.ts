@@ -425,11 +425,11 @@ test("an async transaction is refused, and what it does afterwards fails quietly
 test("a delete fails for an ID that was never used, and does nothing for a deleted one", async () => {
   const { db } = server();
   expect(() => db.delete("todos", "typo")).toThrow(expect.objectContaining({ code: "not-found" }));
-  expect(db.state("todos", "typo")).toEqual({ kind: "absent" });
+  expect(db.deletedIds("todos")).toEqual([]);
   db.insert("todos", "a", { title: "Buy milk", done: false });
   db.delete("todos", "a");
   db.delete("todos", "a");
-  expect(db.state("todos", "a")).toEqual({ kind: "deleted" });
+  expect(db.deletedIds("todos")).toEqual(["a"]);
   expect(() => db.insert("todos", "a", { title: "Again", done: false })).toThrow(
     expect.objectContaining({ code: "deleted" }),
   );

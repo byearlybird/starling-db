@@ -304,11 +304,6 @@ impl WasmDb {
         get(&self.db, collection, id)
     }
 
-    /// `{ kind: "live", values }`, `{ kind: "deleted" }` or `{ kind: "absent" }`.
-    pub fn state(&self, collection: &str, id: &str) -> Thrown<JsValue> {
-        Ok(to_js(&thrown(self.db.state(collection, id))?))
-    }
-
     /// The matching live records as `{ id, values }`. `options` is `{ where, orderBy, offset, limit }`,
     /// each optional. Without `options`, returns every record in ID order.
     pub fn query(&self, collection: &str, options: JsValue) -> Thrown<JsValue> {
@@ -339,11 +334,6 @@ impl WasmDb {
     #[wasm_bindgen(js_name = toBytes)]
     pub fn to_bytes(&self) -> Thrown<Vec<u8>> {
         thrown(self.db.to_bytes())
-    }
-
-    #[wasm_bindgen(js_name = sizeBytes)]
-    pub fn size_bytes(&self) -> Thrown<f64> {
-        thrown(self.db.size_bytes()).map(|size| size as f64)
     }
 
     /// A `Map` from each value of `field` to how many matching records hold it. The key `undefined`
@@ -466,10 +456,6 @@ impl WasmTx {
 
     pub fn get(&self, collection: &str, id: &str) -> Thrown<JsValue> {
         get(&self.tx, collection, id)
-    }
-
-    pub fn state(&self, collection: &str, id: &str) -> Thrown<JsValue> {
-        Ok(to_js(&thrown(self.tx.state(collection, id))?))
     }
 
     pub fn query(&self, collection: &str, options: JsValue) -> Thrown<JsValue> {

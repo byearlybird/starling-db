@@ -41,8 +41,11 @@ write instead.
 
 ### Removed
 
-- **The command line tool, `@starlingdb/cli`.** To look into a file, open it in `@starlingdb/editor`. To
-  merge two files, open both with `Db` and call `sync`.
+- **The command line tool, `@starlingdb/cli`.** To look into a file, open it with `Db`. To merge two
+  files, open both and call `sync`.
+- **The editor, `@starlingdb/editor`,** and its page on the documentation site.
+- **`sizeBytes` and `state`,** with the type `State`. Only the editor used them. For the size, use the length of
+  `toBytes`. To tell a deleted record from one that was never here, look for its ID in `deletedIds`.
 - **`Db.diff`, `Db.conflicts`, `recordDiff` and `recordFields`,** with the types `Conflict`, `RecordChange`,
   `RecordDiff`, `RecordField` and `Side`. Only the command line tool used them. To see what a sync changed, pass
   `onChange` to `sync`.
@@ -56,6 +59,7 @@ write instead.
   `records::compare`, and in `api`, `diff`, `conflicts`, `record_fields` and `record_diff`.
 - **Rust: `Record` and `Field`,** the decoded form of a record, and `Display` for `Stamp`. Read a record with
   `Tx::get` and its stamps with `Tx::stamps`.
+- **Rust: `Db::size_bytes`.** Use the length of `to_bytes`.
 - **Rust: `Db::change`, `Tx::deleted_count` and `api::Database::sync`.** Use `changes`, the length of
   `deleted_ids`, and `start_sync` with `sync_step`. In `api`, `changes` is gone too: sync instead.
 - **Rust: the locking in `api`.** An `api::Database` stays on the thread that opened it. A `Db` can still move

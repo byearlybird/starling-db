@@ -112,7 +112,6 @@ fn a_database_opens_from_another_ones_bytes() -> Test {
     let db = in_memory("laptop", Vec::new())?;
     db.insert("todos", "t1", js(r#"{"title":"Buy milk"}"#))?;
     let bytes = db.to_bytes()?;
-    assert_eq!(db.size_bytes()?, bytes.len() as f64);
 
     let copy = in_memory("editor", bytes)?;
     assert_eq!(copy.root(), db.root());
@@ -132,7 +131,6 @@ async fn values_cross_as_plain_javascript() -> Test {
         r#"{"list":"work","place":{"city":"Oslo"},"tags":[],"title":"Ship"}"#
     );
     assert!(db.get("todos", "missing")?.is_undefined());
-    assert_eq!(json(&db.state("todos", "missing")?), r#"{"kind":"absent"}"#);
 
     let found = db.query("todos", js(r#"{"where":{"tags":{"contains":"errand"}}}"#))?;
     assert_eq!(

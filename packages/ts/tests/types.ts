@@ -77,7 +77,6 @@ const names: string[] = db.collections();
 const writer: string | undefined = db.stamps("todos", "t1")?.title?.device;
 const gone: string[] = db.deletedIds("todos", 25);
 const bytes: Uint8Array = db.toBytes();
-const size: number = db.sizeBytes();
 db.insert("lists", "inbox", { name: "Inbox" });
 db.update("todos", "t1", { done: true });
 
@@ -95,9 +94,6 @@ const title: string | undefined = db.transaction((tx) => {
   tx.update("todos", "t1", { done: true });
   return tx.get("todos", "t1")?.title;
 });
-
-const state = db.state("todos", "t1");
-if (state.kind === "live") state.values.title satisfies string;
 
 // ---- refused ----
 

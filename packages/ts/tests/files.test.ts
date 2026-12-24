@@ -28,7 +28,6 @@ test("a database lives in a file in memory, and another starts from a copy of it
   });
   for (let n = 0; n < 500; n += 3) db.delete("todos", `t${n}`);
   db.verify();
-  expect(db.sizeBytes()).toBe(db.toBytes().length);
 
   // Try plain bytes and a Node `Buffer`, whose `slice` shares its memory. Neither may be written to.
   for (const bytes of [db.toBytes(), Buffer.from(db.toBytes())]) {
@@ -70,7 +69,7 @@ test("a database lives in a file on disk, which one Db has at a time", () => {
   again.verify();
   expect(again.root()).toBe(root);
   expect(again.count("todos")).toBe(333);
-  expect(again.sizeBytes()).toBe(readFileSync(path).length);
+  expect(again.toBytes()).toEqual(new Uint8Array(readFileSync(path)));
   again.close();
 });
 

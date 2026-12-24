@@ -29,7 +29,6 @@ export type {
   Scalar,
   ScalarField,
   Stamp,
-  State,
   SyncFile,
   SyncCallOptions,
   Synced,

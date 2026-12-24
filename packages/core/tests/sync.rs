@@ -644,14 +644,15 @@ fn answering_without_records_to_merge_changes_nothing() {
     let (mut server, mut laptop) = (db("server"), db("laptop"));
     fill(&mut server, 500);
     insert(&mut laptop, "a", "Buy milk");
-    let (root, size) = (server.root(), server.size_bytes().unwrap());
+    let (root, file) = (server.root(), server.to_bytes().unwrap());
     let mut syncer = laptop.start_sync().unwrap();
     loop {
         let request = syncer.request().clone();
         let reply = server.answer_sync(&request).unwrap();
         if request.changes.is_empty() {
             assert_eq!(reply.root, root);
-            assert_eq!((server.root(), server.size_bytes().unwrap()), (root, size));
+            assert_eq!(server.root(), root);
+            assert!(server.to_bytes().unwrap() == file, "answering wrote to the file");
         }
         if laptop.sync_step(&mut syncer, &reply).unwrap().same.is_some() {
             break;

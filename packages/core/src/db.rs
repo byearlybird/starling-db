@@ -121,11 +121,6 @@ impl Db {
         self.store.to_bytes()
     }
 
-    /// Gives the size of the database file in bytes.
-    pub fn size_bytes(&self) -> Result<u64> {
-        self.store.size_bytes()
-    }
-
     /// Gives the device name this copy stamps its writes with.
     pub fn device(&self) -> &str {
         &self.device

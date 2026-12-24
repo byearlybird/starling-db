@@ -17,7 +17,7 @@ use std::rc::{Rc, Weak};
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Db, State, Tx};
+use crate::db::{Db, Tx};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
 use crate::slots::Suspended;
@@ -93,17 +93,6 @@ pub trait Operations {
     /// The JSON text of the record's values, an object. `None` if it is missing or deleted.
     fn get(&self, collection: &str, id: &str) -> Result<Option<String>> {
         self.reading(|tx| tx.get_json(collection, id))
-    }
-
-    /// `{ kind: "live", values }`, `{ kind: "deleted" }` or `{ kind: "absent" }`.
-    fn state(&self, collection: &str, id: &str) -> Result<Json> {
-        self.reading(|tx| {
-            Ok(match tx.state(collection, id)? {
-                State::Live(values) => json!({ "kind": "live", "values": values }),
-                State::Deleted => json!({ "kind": "deleted" }),
-                State::Absent => json!({ "kind": "absent" }),
-            })
-        })
     }
 
     /// The JSON text of the matching live records, `[{ id, values }]`. `options` is
@@ -250,11 +239,6 @@ impl Database {
     /// The database's whole file, to save elsewhere or to open with `from_bytes`.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.with(|db| db.to_bytes())
-    }
-
-    /// How large the database's file is.
-    pub fn size_bytes(&self) -> Result<u64> {
-        self.with(|db| db.size_bytes())
     }
 
     /// Reads everything in the file and checks it against its hashes. Fails where the file is

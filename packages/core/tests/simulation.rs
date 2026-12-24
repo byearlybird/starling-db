@@ -701,11 +701,11 @@ fn deliver(world: &mut World) -> Option<usize> {
         } => {
             // What the request brings is merged in; the rest is only read.
             let next = with_changes(&world.replicas[answerer].model, &request.changes);
-            let size_before = world.replicas[answerer].db().size_bytes().unwrap();
+            let before = world.replicas[answerer].db().to_bytes().unwrap();
             let answer = world.replicas[answerer].db().answer_sync_within(&request, MIN_SYNC_BUDGET_BYTES);
             if request.changes.is_empty() && answer.is_ok() {
-                let size = world.replicas[answerer].db().size_bytes().unwrap();
-                assert_eq!(size, size_before, "answering a request without records wrote to the file");
+                let after = world.replicas[answerer].db().to_bytes().unwrap();
+                assert!(after == before, "answering a request without records wrote to the file");
             }
             let (result, reply) = match answer {
                 Ok(reply) => (Ok(()), Some(reply)),

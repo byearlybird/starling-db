@@ -31,10 +31,6 @@ fn reads_and_writes_cross_as_json() {
     );
     assert_eq!(db.get("todos", "none").unwrap(), None);
     assert_eq!(
-        db.state("todos", "t2").unwrap(),
-        json!({ "kind": "live", "values": { "title": "Ship", "done": true } })
-    );
-    assert_eq!(
         parsed(
             &db.query("todos", Some(&json!({ "where": { "title": { "startsWith": "S" } } })))
                 .unwrap()
@@ -54,8 +50,7 @@ fn reads_and_writes_cross_as_json() {
     assert_eq!(db.collections().unwrap(), ["todos"]);
 
     db.delete("todos", "t2").unwrap();
-    assert_eq!(db.state("todos", "t2").unwrap(), json!({ "kind": "deleted" }));
-    assert_eq!(db.state("todos", "t3").unwrap(), json!({ "kind": "absent" }));
+    assert_eq!(db.get("todos", "t2").unwrap(), None);
     assert_eq!(db.deleted_ids("todos", None).unwrap(), ["t2"]);
     assert_eq!(db.root().unwrap().unwrap().len(), 32);
 }
@@ -154,7 +149,6 @@ fn copies_sync() {
     ours.insert("todos", "t1", &json!({ "title": "Buy milk", "done": false })).unwrap();
     ours.insert("todos", "t2", &json!({ "title": "Ship", "done": false })).unwrap();
     let theirs = Database::from_bytes(ours.to_bytes().unwrap(), "b").unwrap();
-    assert_eq!(ours.size_bytes().unwrap(), ours.to_bytes().unwrap().len() as u64);
 
     ours.update("todos", "t1", &json!({ "title": "Buy oat milk" })).unwrap();
     theirs.update("todos", "t1", &json!({ "title": "Buy soy milk" })).unwrap();
@@ -176,7 +170,7 @@ fn copies_sync() {
     changed.sort();
     assert!(same);
     assert_eq!(changed, ["t1", "t2", "t3"]);
-    assert_eq!(ours.state("todos", "t2").unwrap(), json!({ "kind": "deleted" }));
+    assert_eq!(ours.deleted_ids("todos", None).unwrap(), ["t2"]);
     assert_eq!(theirs.root().unwrap(), ours.root().unwrap());
     assert_eq!(
         ours.get("todos", "t3").unwrap().as_deref().map(parsed),

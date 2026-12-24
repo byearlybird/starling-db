@@ -15,7 +15,6 @@ StarlingDB is in alpha, so the file format and the API can still change. The doc
 | `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                             |
 | `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                          |
 | `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                    |
-| `packages/editor`     | `@starlingdb/editor`, an in-page editor for a database's records                                                                     |
 | `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `bun run --filter docs check` compiles. |
 
 ```bash
@@ -266,7 +265,7 @@ Merging a version bump to `main` publishes the npm packages. They share one vers
 request:
 
 ```bash
-for package in cloudflare editor react ts worker; do
+for package in cloudflare react ts worker; do
   (cd packages/$package && bun pm version minor --no-git-tag-version) # or patch, major
 done
 ```

@@ -116,9 +116,6 @@ export type Found<T> = { id: string; values: T };
 /** When a field was written. In a merge, the later counter wins. The device settles ties. */
 export type Stamp = { counter: number; device: string };
 
-/** What a database holds under an ID: a live record, a deleted one, or nothing ever. */
-export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kind: "absent" };
-
 /** A record in its text encoding, as a sync carries it between copies. */
 export type Change = { collection: string; id: string; record: string };
 
@@ -331,8 +328,6 @@ interface Operations<Schema> {
   delete(collection: keyof Schema & string, id: string): void;
   /** Returns the record's values, or `undefined` if the record is missing or deleted. */
   get<C extends keyof Schema & string>(collection: C, id: string): Schema[C] | undefined;
-  /** Says whether a record is live, deleted, or was never here. Only this tells the last two apart. */
-  state<C extends keyof Schema & string>(collection: C, id: string): State<Schema[C]>;
   /**
    * Returns the matching live records. Without `options`, it returns every record in ID order. It
    * reads the whole collection, unless it has a `limit` and no `orderBy`.
@@ -424,8 +419,6 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * `new Db(memoryFile(bytes), device)`.
    */
   toBytes(): Uint8Array<ArrayBuffer>;
-  /** Returns how large the database's file is. */
-  sizeBytes(): number;
   /**
    * Reads everything in the file and checks it against its hashes. Throws where the file is
    * damaged. Other calls check only what they read, against a cheaper checksum. So damage
