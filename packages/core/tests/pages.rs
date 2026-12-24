@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use starlingdb::Error;
-use starlingdb::file::File;
 use starlingdb::hash::{Sum, record_hash};
+use starlingdb::keys::END;
 use starlingdb::pages::{Each, LATER_PART, Pages, WHOLE};
 
 mod disk;
@@ -15,12 +15,11 @@ use disk::{Disk, Handle, Rng};
 mod support;
 use support::rust::file_of;
 
-const END: &[u8] = &[255];
 const PAGE_BYTES: usize = 4096;
 type Model = BTreeMap<Vec<u8>, Vec<u8>>;
 
 fn open(disk: &Arc<Mutex<Disk>>) -> starlingdb::Result<Pages> {
-    Pages::open(File::from_storage(Box::new(Handle(disk.clone())), "the disk"))
+    Pages::open(Box::new(Handle(disk.clone())))
 }
 
 fn read(pages: &Pages, from: &[u8], to: &[u8]) -> starlingdb::Result<Model> {
@@ -125,12 +124,6 @@ fn run(seed: u64) -> (usize, usize) {
         }
         let mut next = model.clone();
         let mut result = write(&mut pages, &mut next, &mut rng, count / 2);
-        if result.is_ok() && rng.chance(30) {
-            // Set aside, the draft is out of sight. It can be taken up again.
-            let draft = pages.suspend();
-            assert!(read(&pages, &key(0), &key(500)).unwrap() == read_model(&model, 500));
-            pages.resume(draft).unwrap();
-        }
         if result.is_ok() {
             result = write(&mut pages, &mut next, &mut rng, count - count / 2);
         }
@@ -208,13 +201,6 @@ fn a_large_commit_is_whole_or_not_there_wherever_it_is_cut_off() {
             break;
         }
     }
-}
-
-fn read_model(model: &Model, below: usize) -> Model {
-    model
-        .range(key(0)..key(below))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
 }
 
 #[test]
@@ -303,22 +289,6 @@ fn records_added_in_order_fill_their_pages() {
     pages.commit().unwrap();
     let (held, size) = (5000 * (6 + 101 + 4), pages.to_bytes().unwrap().len());
     assert!(size < held * 11 / 10 + 10 * PAGE_BYTES, "{size} bytes for {held}");
-}
-
-#[test]
-fn a_draft_is_refused_once_pages_were_written() {
-    let mut pages = in_memory();
-    pages.set(b"a", Some(&value("1"))).unwrap();
-    let draft = pages.suspend();
-    // Another transaction that writes nothing to the file does no harm.
-    pages.set(b"b", Some(&value("2"))).unwrap();
-    pages.discard();
-    pages.resume(draft).unwrap();
-    let draft = pages.suspend();
-    pages.set(b"b", Some(&value("2"))).unwrap();
-    pages.commit().unwrap();
-    assert!(matches!(pages.resume(draft), Err(Error::Invalid(_))));
-    assert_eq!(read(&pages, &[], END).unwrap().len(), 1);
 }
 
 /// The bytes of a file after these two commits, and one that it reads as if one of them were lost.

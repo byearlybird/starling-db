@@ -108,13 +108,10 @@ Records that lack the sort field are left out of a sorted query.
 ## Performance and design
 
 StarlingDB aims to stay simple, so it has no indexes. For app data, it doesn't need them. A query
-scans the whole collection, and in our benchmark, a filtered query over a 100,000-record collection
-took about 25 ms. That's faster than SQLite on the same JSON data without an index. `get` reads one
-record directly, so it stays fast at any size.
+scans the whole collection. `get` reads one record directly, so it stays fast at any size.
 
-Query time grows with the collection: at a million records, a filtered query took about half a
-second. If a collection could grow that large, split it, for example with
-[one database per project](/guides/web/multiple-databases/).
+Query time grows with the collection. If a collection could grow to a million records, split it, for
+example with [one database per project](/guides/web/multiple-databases/).
 
 StarlingDB is document-oriented: each record is simply a JSON object. There are no joins, and no
 foreign-key constraints. Two copies could each make a valid change that breaks such a rule once

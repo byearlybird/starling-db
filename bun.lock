@@ -112,6 +112,7 @@
       "name": "@starlingdb/core",
       "version": "0.3.0",
       "devDependencies": {
+        "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "@types/node": "^26.6.11",
         "playwright": "1.63.0",
       },
@@ -487,6 +488,8 @@
     "@sindresorhus/is": ["@sindresorhus/is@7.2.0", "", {}, "sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw=="],
 
     "@speed-highlight/core": ["@speed-highlight/core@1.2.24", "", {}, "sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw=="],
+
+    "@sqlite.org/sqlite-wasm": ["@sqlite.org/sqlite-wasm@3.55.0-build1", "", {}, "sha512-2ajHNbyUy2uYQRSRJzHOV/AofeV2Cf0EuXg/3oCvlvJa7QXurx2BEn5YiDsCpnUcilXbtc178Tf5um1ZpYZ5BA=="],
 
     "@starlingdb/cloudflare": ["@starlingdb/cloudflare@workspace:packages/cloudflare"],
 

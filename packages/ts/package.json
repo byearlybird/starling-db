@@ -53,9 +53,11 @@
     "build": "bun ../../scripts/build-core.ts",
     "check": "bun check --no-script",
     "test": "bun check --no-script --strict --target es2022 --lib es2022,webworker --skipLibCheck tests/types.ts && bun test && node tests/node.js && node tests/node-main.js",
-    "test:browser": "node tests/tabs.js"
+    "test:browser": "node tests/tabs.js",
+    "bench": "node bench/run.js"
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@types/node": "^26.6.11",
     "playwright": "1.63.0"
   }

@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::api::{Database, Operations, Transaction};
 use crate::db::Db;
-use crate::file::{File, FileSystemSyncAccessHandle};
+use crate::file::{FileSystemSyncAccessHandle, Opfs};
 use crate::hash::hex;
 use crate::sync::Syncer;
 use crate::{Error, Result};
@@ -252,7 +252,7 @@ impl WasmDb {
     #[wasm_bindgen(constructor)]
     pub fn new(handle: FileSystemSyncAccessHandle, device: Option<String>) -> Thrown<WasmDb> {
         let device = device.unwrap_or_else(random_device);
-        thrown(Db::open_file(File::from_handle(handle, "the file"), &device)).map(WasmDb::from_db)
+        thrown(Db::open_file(Box::new(Opfs(handle)), &device)).map(WasmDb::from_db)
     }
 
     /// The root hash, as 32 hex characters. Two databases have equal roots exactly when they hold

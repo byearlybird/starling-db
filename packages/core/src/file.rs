@@ -4,9 +4,9 @@
 use crate::Result;
 
 #[cfg(target_arch = "wasm32")]
-pub use opfs::FileSystemSyncAccessHandle;
+pub use opfs::{FileSystemSyncAccessHandle, Opfs};
 
-/// The bytes a `File` lives in. Implement it to keep a database somewhere of your own.
+/// The file a database lives in. Implement it to keep a database somewhere of your own.
 pub trait Storage {
     /// Gives the file's length in bytes.
     fn len_bytes(&self) -> Result<u64>;
@@ -19,52 +19,11 @@ pub trait Storage {
     fn sync(&self) -> Result<()>;
 }
 
-/// A database file, whose bytes live in a [`Storage`].
-pub struct File {
-    storage: Box<dyn Storage>,
-    name: String,
-}
-
-impl File {
-    /// A file whose bytes live in `storage`. `name` names the file in error messages.
-    pub fn from_storage(storage: Box<dyn Storage>, name: &str) -> File {
-        File {
-            storage,
-            name: name.into(),
-        }
-    }
-
-    /// Gives the file's name, for error messages.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Gives the file's length in bytes.
-    pub fn len_bytes(&self) -> Result<u64> {
-        self.storage.len_bytes()
-    }
-
-    /// Reads into `buffer` from `offset_bytes`, and gives the number of bytes read.
-    pub fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> Result<usize> {
-        self.storage.read_at(buffer, offset_bytes)
-    }
-
-    /// Writes all of `bytes` at `offset_bytes`.
-    pub fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> Result<()> {
-        self.storage.write_all_at(bytes, offset_bytes)
-    }
-
-    /// Makes every write so far durable.
-    pub fn sync(&self) -> Result<()> {
-        self.storage.sync()
-    }
-}
-
 #[cfg(target_arch = "wasm32")]
 mod opfs {
     use wasm_bindgen::prelude::*;
 
-    use super::{File, Result, Storage};
+    use super::{Result, Storage};
     use crate::Error;
 
     #[wasm_bindgen]
@@ -84,7 +43,8 @@ mod opfs {
         fn close(this: &FileSystemSyncAccessHandle);
     }
 
-    struct Opfs(FileSystemSyncAccessHandle);
+    /// Takes ownership of the handle, which is closed when this is dropped.
+    pub struct Opfs(pub FileSystemSyncAccessHandle);
 
     fn failed(doing: &str, error: JsValue) -> Error {
         let reason = js_sys::Error::from(error).message();
@@ -96,14 +56,6 @@ mod opfs {
         let options = js_sys::Object::new();
         js_sys::Reflect::set(&options, &"at".into(), &JsValue::from_f64(offset_bytes as f64)).expect("a plain object takes any property");
         options.into()
-    }
-
-    impl File {
-        /// Takes ownership of `handle`, which is closed when the file is dropped. `name` names the
-        /// file in error messages.
-        pub fn from_handle(handle: FileSystemSyncAccessHandle, name: &str) -> File {
-            File::from_storage(Box::new(Opfs(handle)), name)
-        }
     }
 
     impl Storage for Opfs {

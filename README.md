@@ -74,8 +74,12 @@ headless Chromium. To run it yourself, build the package, then run
 `bun run --filter @starlingdb/core test:browser`. The first time, run `npx playwright install chromium`
 in `packages/ts`.
 
-To watch it in a browser instead, run `python3 -m http.server 8765` in the repository's root, and
+To watch the tabs in a browser instead, run `python3 -m http.server 8765` in the repository's root, and
 open `http://localhost:8765/packages/ts/tests/tabs.html`. Its last line should read "passed".
+
+`packages/ts/bench` times StarlingDB and SQLite on the same records. Both are WebAssembly in headless
+Chromium, with their files in OPFS. Build the package, then run
+`bun run --filter @starlingdb/core bench`. It takes about a minute, and prints a table.
 
 ## Syncing through a server
 
@@ -178,7 +182,7 @@ const reply = db.answerSync(request); // for each request a device's `sync` send
 
 - `handleSync(request, db)` answers a device's POST with a `Response`. It works in any runtime with
   `Request` and `Response`. It answers 400, with the reason, for a request that is not a sync
-  request or that speaks a newer protocol.
+  request or that speaks another version of the protocol.
 - `httpExchange(url, headers, send)` is the device's side, for `sync`. `headers` is an object,
   or a function that gives one before each request, for a token that is renewed. `send` sends each
   request. It is `fetch` unless you pass another, such as one that keeps its own cookies.

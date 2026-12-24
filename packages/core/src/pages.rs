@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use xxhash_rust::xxh3::xxh3_64_with_seed;
 
-use crate::file::File;
+use crate::file::Storage;
 use crate::hash::{Sum, record_hash};
 use crate::{Error, Result};
 
@@ -198,10 +198,9 @@ fn set_used(used: &mut Vec<u64>, at: u32, yes: bool) {
     }
 }
 
-/// A transaction's tree: the last commit's, until something is written. It borrows nothing, so it can
-/// be set aside and taken up again.
+/// A transaction's tree: the last commit's, until something is written.
 #[derive(Default)]
-pub struct Draft {
+struct Draft {
     /// 0 when the tree is empty.
     root: u32,
     sum: Sum,
@@ -218,12 +217,10 @@ pub struct Draft {
     replaced: Vec<u32>,
     /// Whether some pages are in the file already, because there were too many to hold.
     spilled: bool,
-    /// What `Pages::flushes` was when the draft was set aside.
-    flushes: u64,
 }
 
 pub struct Pages {
-    file: File,
+    file: Box<dyn Storage>,
     /// The last commit: its number, its tree and the pages that tree uses.
     commit: u64,
     root: u32,
@@ -233,14 +230,12 @@ pub struct Pages {
     draft: Draft,
     /// A clock that ticks at each read, and the pages in memory.
     cache: RefCell<(u64, Cached)>,
-    /// How many times pages were written to free places.
-    flushes: u64,
     failure: Option<String>,
 }
 
 impl Pages {
     /// Opens the tree in `file`. An empty file becomes an empty tree.
-    pub fn open(file: File) -> Result<Pages> {
+    pub fn open(file: Box<dyn Storage>) -> Result<Pages> {
         let mut pages = Pages {
             file,
             commit: 0,
@@ -249,7 +244,6 @@ impl Pages {
             used: vec![(1 << FIRST) - 1],
             draft: Draft::default(),
             cache: RefCell::default(),
-            flushes: 0,
             failure: None,
         };
         // A crash while the file was made leaves some of its first header, and zeros.
@@ -278,10 +272,9 @@ impl Pages {
         };
         let newest = headers.iter().flatten().filter(whole).max_by_key(|header| u64_at(&header.0, 16));
         let Some(newest) = newest else {
-            return Err(Error::Damaged(format!(
-                "{} has no intact header: it is damaged, or not a database of this version of starlingdb",
-                self.file.name()
-            )));
+            return Err(Error::Damaged(
+                "the file has no intact header: it is damaged, or not a database of this version of starlingdb".into(),
+            ));
         };
         (self.commit, self.root) = (u64_at(&newest.0, 16), u32_at(&newest.0, 24));
         // Wipe the header of a commit that was cut off. Its pages may be written over from here on, and
@@ -327,7 +320,7 @@ impl Pages {
 
     fn damaged(&self, at: u32, problem: &str) -> Error {
         let byte = u64::from(at) * PAGE as u64;
-        Error::Damaged(format!("{} is damaged in the page at byte {byte}: {problem}", self.file.name()))
+        Error::Damaged(format!("the file is damaged in the page at byte {byte}: {problem}"))
     }
 
     fn read(&self, at: u32) -> Result<Page> {
@@ -369,11 +362,8 @@ impl Pages {
 
     fn scan_page(&self, at: u32, from: &[u8], to: &[u8], each: &mut Each) -> Result<bool> {
         let page = self.read(at)?;
-        let (start, end) = match page.level() {
-            0 => (page.below(from), page.below(to)),
-            _ => (page.child_of(from), page.child_of(to) + 1),
-        };
-        for i in start..end {
+        let start = if page.level() == 0 { page.below(from) } else { page.child_of(from) };
+        for i in start..page.below(to) {
             let (key, value) = page.entry(i);
             let more = match page.level() {
                 0 => each(key, value)?,
@@ -404,10 +394,14 @@ impl Pages {
         if page.level() == 0 {
             return Ok(page.sum(page.below(from), page.below(to)));
         }
-        let (first, last) = (page.child_of(from), page.child_of(to));
-        let mut sum = self.sum_in(page.child(first), from, to)?;
-        if last > first {
-            sum = sum.plus(page.sum(first + 1, last)).plus(self.sum_in(page.child(last), from, to)?);
+        // The children from `start` to `end` are whole in the range.
+        let (first, start, end) = (page.child_of(from), page.below(from), page.child_of(to));
+        let mut sum = page.sum(start, end);
+        if first < start.min(end) {
+            sum = sum.plus(self.sum_in(page.child(first), from, to)?);
+        }
+        if end < page.below(to) {
+            sum = sum.plus(self.sum_in(page.child(end), from, to)?);
         }
         Ok(sum)
     }
@@ -656,31 +650,8 @@ impl Pages {
         };
     }
 
-    /// Sets aside what was written since the last commit.
-    pub fn suspend(&mut self) -> Draft {
-        let draft = std::mem::take(&mut self.draft);
-        self.discard();
-        Draft {
-            flushes: self.flushes,
-            ..draft
-        }
-    }
-
-    /// Takes up a draft again. Fails if pages were written since it was set aside, by a commit or by a
-    /// transaction with many writes. Its tree may be built on pages that those have written over.
-    pub fn resume(&mut self, draft: Draft) -> Result<()> {
-        if draft.flushes != self.flushes {
-            return Err(Error::Invalid(
-                "the database was written to since this transaction was suspended; start it again".into(),
-            ));
-        }
-        self.draft = draft;
-        Ok(())
-    }
-
     /// Writes the draft's pages, and returns the number and checksum of each.
     fn flush(&mut self) -> Result<Vec<(u32, u64)>> {
-        self.flushes += 1;
         let mut listed = Vec::with_capacity(self.draft.dirty.len());
         // Pages that are side by side go in one write.
         let mut run: (u32, Vec<u8>) = (0, Vec::new());
@@ -703,8 +674,7 @@ impl Pages {
     pub fn commit(&mut self) -> Result<()> {
         if let Some(failure) = &self.failure {
             return Err(Error::Unusable(format!(
-                "{} is unusable after a failed write ({failure}); reopen it",
-                self.file.name()
+                "the file is unusable after a failed write ({failure}); reopen it"
             )));
         }
         if self.draft.root == self.root {
@@ -792,11 +762,7 @@ impl Pages {
         }
         let used: u32 = self.used.iter().map(|word| word.count_ones()).sum();
         if used as usize != reached.len() {
-            return Err(Error::Damaged(format!(
-                "{}: {used} pages are in use, not {}",
-                self.file.name(),
-                reached.len()
-            )));
+            return Err(Error::Damaged(format!("the file: {used} pages are in use, not {}", reached.len())));
         }
         Ok(())
     }

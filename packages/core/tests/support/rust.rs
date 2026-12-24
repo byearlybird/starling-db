@@ -3,12 +3,12 @@
 // traits' methods onto `Db` and `Tx`, and the files into `file.rs`.
 use std::cell::RefCell;
 
-use starlingdb::file::{File, Storage};
+use starlingdb::file::Storage;
 use starlingdb::{Changed, Db, Query, Result, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, Tx, Values};
 
 /// A file held in memory that starts with `bytes`.
-pub fn file_of(bytes: Vec<u8>) -> File {
-    File::from_storage(Box::new(Memory(RefCell::new(bytes))), "the file in memory")
+pub fn file_of(bytes: Vec<u8>) -> Box<dyn Storage> {
+    Box::new(Memory(RefCell::new(bytes)))
 }
 
 /// `Db` as a Rust program uses it.
@@ -147,7 +147,7 @@ mod on_disk {
     use std::os::unix::fs::FileExt;
     use std::path::Path;
 
-    use starlingdb::file::{File, Storage};
+    use starlingdb::file::Storage;
     use starlingdb::{Error, Result};
 
     struct OnDisk(std::fs::File);
@@ -156,7 +156,7 @@ mod on_disk {
     /// creates an empty one. A second open, from this process or another, fails with
     /// `Error::Busy`, so it cannot write over this one's commits. The lock is advisory, so it
     /// blocks only other opens through this function.
-    pub fn open(path: impl AsRef<Path>) -> Result<File> {
+    pub fn open(path: impl AsRef<Path>) -> Result<Box<dyn Storage>> {
         let path = path.as_ref();
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -174,7 +174,7 @@ mod on_disk {
             }
             Err(TryLockError::Error(error)) => return Err(error.into()),
         }
-        Ok(File::from_storage(Box::new(OnDisk(file)), &path.display().to_string()))
+        Ok(Box::new(OnDisk(file)))
     }
 
     impl Storage for OnDisk {

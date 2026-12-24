@@ -551,43 +551,6 @@ fn a_merge_keeps_each_field_of_the_later_stamp_in_any_order() {
 }
 
 #[test]
-fn a_suspended_transaction_resumes_with_its_writes_until_something_else_commits() {
-    let mut db = open("suspend", "laptop");
-    let mut tx = db.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk" })).unwrap();
-    let suspended = tx.suspend();
-    // Nothing reached the database, which is free for other reads meanwhile.
-    assert_eq!(db.begin().state("todos", "t1").unwrap(), State::Absent);
-
-    let mut tx = db.resume(suspended).unwrap();
-    tx.update("todos", "t1", json!({ "done": true })).unwrap();
-    let suspended = tx.suspend();
-    let mut tx = db.resume(suspended).unwrap();
-    assert_eq!(
-        tx.get("todos", "t1").unwrap(),
-        json!({ "title": "Buy milk", "done": true }).as_object().cloned()
-    );
-    tx.commit().unwrap();
-    assert!(db.begin().get("todos", "t1").unwrap().is_some());
-
-    // Dropped, a suspended transaction writes nothing.
-    let mut tx = db.begin();
-    tx.delete("todos", "t1").unwrap();
-    drop(tx.suspend());
-    assert!(db.begin().get("todos", "t1").unwrap().is_some());
-
-    // A suspended transaction that the database has moved on from is refused. It is not applied to
-    // a tree it was not built on.
-    let mut tx = db.begin();
-    tx.insert("todos", "t2", json!({})).unwrap();
-    let stale = tx.suspend();
-    let mut tx = db.begin();
-    tx.insert("todos", "t3", json!({})).unwrap();
-    tx.commit().unwrap();
-    assert!(matches!(db.resume(stale), Err(Error::Invalid(_))));
-}
-
-#[test]
 fn a_store_in_memory_ends_up_as_one_on_disk_does() {
     let (mut disk, mut memory) = (open("memory-twin", "laptop"), Db::in_memory("laptop").unwrap());
     // Many commits, so pages are freed and reused.
@@ -764,4 +727,12 @@ fn two_copies_written_apart_hold_both_writes_after_a_sync() -> starlingdb::Resul
     let failed = laptop.begin().update("todos", "none", json!({ "done": true }));
     assert_eq!(failed.unwrap_err().code(), "not-found");
     Ok(())
+}
+
+/// Two copies that hold the same records must have the same root, so JSON must have one spelling.
+/// serde_json's "preserve_order" and "arbitrary_precision" features would each break that.
+#[test]
+fn json_has_one_spelling() {
+    let json: serde_json::Value = serde_json::from_str(r#"{"b":1.50,"a":2}"#).unwrap();
+    assert_eq!(json.to_string(), r#"{"a":2,"b":1.5}"#);
 }

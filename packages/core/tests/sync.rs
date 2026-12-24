@@ -4,14 +4,15 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use starlingdb::file::{File, Storage};
 use starlingdb::hash::hex;
-use starlingdb::{Change, Changed, Db, Error, MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
+use starlingdb::{Change, Changed, Db, Error, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
 
 #[allow(dead_code)]
+mod disk;
+#[allow(dead_code)]
 mod support;
-use support::rust::file_of;
-use support::{RustDb, RustTx, Whole};
+use disk::{Disk, Handle};
+use support::{MIN_SYNC_BUDGET_BYTES, RustDb, RustTx, Whole};
 
 fn db(device: &str) -> Db {
     Db::in_memory(device).unwrap()
@@ -719,8 +720,6 @@ fn a_record_too_large_for_the_budget_travels_alone() {
     assert_eq!(backup.root(), phone.root());
     // One each way between the laptop and the server, two to the phone, and two to the backup.
     assert_eq!(over, 6);
-
-    assert!(laptop.start_sync_within(MIN_SYNC_BUDGET_BYTES - 1).is_err());
 }
 
 #[test]
@@ -864,13 +863,7 @@ fn requests_and_replies_travel_as_json() {
     let misspelt = json!({ "v": 2, "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
     let refused = server.answer_sync(&SyncRequest::from_json(&misspelt).unwrap()).unwrap_err();
     assert!(refused.to_string().contains("canonical"), "{refused}");
-    // A budget too small to hold a record is refused, and so is a key that names no record, and a
-    // range that ends before it starts.
-    assert!(
-        server
-            .answer_sync_within(&SyncRequest::default(), MIN_SYNC_BUDGET_BYTES - 1)
-            .is_err()
-    );
+    // So is a key that names no record, and a range that ends before it starts.
     for bad in [
         json!({ "v": 2, "want": [["no slash"]] }),
         json!({ "v": 2, "ranges": [["b", "a", null]] }),
@@ -1014,65 +1007,11 @@ fn db_with(device: &str, id: &str) -> Db {
     db
 }
 
-/// A disk that loses power. `cut_power` puts back the bytes as they were when last synced.
-#[derive(Clone)]
-struct Disk(Arc<Mutex<DiskFile>>);
-
-struct DiskFile {
-    current: File,
-    synced: Vec<u8>,
-}
-
-impl Disk {
-    fn new() -> Disk {
-        Disk(Arc::new(Mutex::new(DiskFile {
-            current: file_of(Vec::new()),
-            synced: Vec::new(),
-        })))
-    }
-
-    fn open(&self, device: &str) -> Db {
-        Db::open_file(File::from_storage(Box::new(self.clone()), device), device).unwrap()
-    }
-
-    /// Loses what was not synced, and opens the database again. `db` runs no destructor, as in a
-    /// real power cut.
-    fn cut_power(&self, db: Db, device: &str) -> Db {
-        std::mem::forget(db);
-        {
-            let mut disk = self.0.lock().unwrap();
-            disk.current = file_of(disk.synced.clone());
-        }
-        self.open(device)
-    }
-}
-
-impl Storage for Disk {
-    fn len_bytes(&self) -> starlingdb::Result<u64> {
-        self.0.lock().unwrap().current.len_bytes()
-    }
-
-    fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> starlingdb::Result<usize> {
-        self.0.lock().unwrap().current.read_at(buffer, offset_bytes)
-    }
-
-    fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starlingdb::Result<()> {
-        self.0.lock().unwrap().current.write_all_at(bytes, offset_bytes)
-    }
-
-    fn sync(&self) -> starlingdb::Result<()> {
-        let mut disk = self.0.lock().unwrap();
-        let mut bytes = vec![0; disk.current.len_bytes()? as usize];
-        disk.current.read_at(&mut bytes, 0)?;
-        disk.synced = bytes;
-        Ok(())
-    }
-}
-
 #[test]
 fn an_edit_after_a_power_cut_wins_over_the_one_synced_before_it() {
-    let disk = Disk::new();
-    let mut phone = disk.open("phone");
+    let disk = Arc::new(Mutex::new(Disk::default()));
+    let open = || Db::open_file(Box::new(Handle(disk.clone())), "phone").unwrap();
+    let mut phone = open();
     let mut server = db("server");
     insert(&mut phone, "a", "original");
     update(&mut phone, "a", json!({ "title": "z, typed first" }));
@@ -1080,7 +1019,13 @@ fn an_edit_after_a_power_cut_wins_over_the_one_synced_before_it() {
 
     // If the power cut took back the first edit, the second would get the same stamp. The merge would
     // then keep whichever text is greater, so the first edit's text is the greater one.
-    let mut phone = disk.cut_power(phone, "phone");
+    std::mem::forget(phone); // A real power cut runs no destructor.
+    {
+        let mut disk = disk.lock().unwrap();
+        disk.current = disk.durable.clone();
+        disk.unsynced.clear();
+    }
+    let mut phone = open();
     update(&mut phone, "a", json!({ "title": "a, typed last" }));
     assert!(phone.sync(|request| server.answer_sync(request), |_| {}).unwrap());
 

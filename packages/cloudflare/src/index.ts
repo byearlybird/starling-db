@@ -9,7 +9,6 @@ initSync({ module });
 export { Db } from "@starlingdb/core/wasm";
 export type * from "@starlingdb/core/wasm";
 export { memoryFile } from "@starlingdb/core";
-export type { SyncReply, SyncRequest } from "@starlingdb/core";
 export { durableFile } from "./durable-file";
 export type { SqlStorage } from "./durable-file";
 export { SyncedObject } from "./synced-object";

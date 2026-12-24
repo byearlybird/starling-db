@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 
-use crate::file::File;
+use crate::file::Storage;
 use crate::hash::{Hash, record_hash};
-use crate::pages::{Draft, ENTRY_MAX, FIRST_PART, LATER_PART, Pages, WHOLE};
+use crate::pages::{ENTRY_MAX, FIRST_PART, LATER_PART, Pages, WHOLE};
 use crate::query::{self, Direction, Filter, Query, Scalar};
 use crate::records::{self, Stamp};
 use crate::{Error, Result, keys};
@@ -121,8 +121,7 @@ impl Db {
     /// copy in the stamps of its writes. It must differ from every name that another copy of the
     /// file has written under. Otherwise two different writes could carry the same stamp. The
     /// name may differ from one open to the next.
-    pub fn open_file(file: File, device: &str) -> Result<Db> {
-        records::check_json_build()?;
+    pub fn open_file(file: Box<dyn Storage>, device: &str) -> Result<Db> {
         records::check_token(device, "device")?;
         Ok(Db {
             pages: Pages::open(file)?,
@@ -149,24 +148,21 @@ impl Db {
         }
     }
 
-    /// Resumes a transaction where `Tx::suspend` left it. Fails if anything was committed since then.
-    /// For `api`, which keeps a transaction between a binding's calls.
-    #[doc(hidden)]
-    pub fn resume(&mut self, suspended: Suspended) -> Result<Tx<'_>> {
-        self.pages.resume(suspended.0)?;
-        Ok(self.begin())
-    }
-
     /// Merges records from another store in one commit. Returns the records changed here, in order of
     /// collection and ID. A record is listed when anything stored for it changed, even if its values
     /// did not. Refuses a record that this store could not read back.
     pub fn merge(&mut self, changes: &[Change]) -> Result<Vec<Changed>> {
+        changes.iter().try_for_each(|change| records::check(&change.record))?;
+        self.merge_checked(changes)
+    }
+
+    /// Like `merge`, for records that `records::check` has passed.
+    pub(crate) fn merge_checked(&mut self, changes: &[Change]) -> Result<Vec<Changed>> {
         let tx = self.begin();
         // A set, because `changes` may name one record more than once.
         let mut changed = BTreeSet::new();
         for Change { collection, id, record } in changes {
             let key = keys::of_record(collection, id)?;
-            records::check(record)?;
             let merged = match read_record(tx.pages, &key)? {
                 Some(ours) => records::merge(&ours, record)?,
                 None => Some(Cow::Borrowed(record.as_str())),
@@ -203,10 +199,6 @@ impl Change {
 fn selects(filter: Option<&Filter>, text: &str) -> bool {
     !records::is_deleted(text) && filter.is_none_or(|filter| filter.matches(&|field| records::stored_field(text, field)))
 }
-
-/// A transaction set aside with its writes, from `Tx::suspend`.
-#[doc(hidden)]
-pub struct Suspended(Draft);
 
 /// A transaction on a `Db`, from `Db::begin`. Its reads see its own writes. Nothing reaches the
 /// file until `commit`, and dropping it discards what it wrote.
@@ -322,11 +314,9 @@ impl Tx<'_> {
     /// `[{ "id": …, "values": { … } }]`. It parses only the fields the query names, and copies the
     /// JSON of the records it returns as it is stored. Without an order, the scan stops at the limit.
     pub fn query_json(&mut self, collection: &str, query: &Query) -> Result<String> {
-        let rows = self.select(collection, query)?;
-        let mut out = Vec::with_capacity(rows.iter().map(|(_, text)| text.len() + 32).sum::<usize>() + 2);
-        out.push(b'[');
-        for (i, (id, text)) in rows.iter().enumerate() {
-            if i > 0 {
+        let mut out = vec![b'['];
+        let mut write = |id: &str, text: &str| -> Result<()> {
+            if out.len() > 1 {
                 out.push(b',');
             }
             out.extend_from_slice(b"{\"id\":");
@@ -334,45 +324,53 @@ impl Tx<'_> {
             out.extend_from_slice(b",\"values\":");
             records::write_values_json(text, &mut out)?;
             out.push(b'}');
+            Ok(())
+        };
+        if query.order_by.is_empty() {
+            let (mut to_skip, mut left) = (query.offset, query.limit.unwrap_or(usize::MAX));
+            self.each(collection, &mut |key, text| {
+                if left > 0 && selects(query.filter.as_ref(), text) {
+                    if to_skip == 0 {
+                        write(&keys::names(key)?.1, text)?;
+                        left -= 1;
+                    }
+                    to_skip = to_skip.saturating_sub(1);
+                }
+                Ok(left > 0)
+            })?;
+        } else {
+            self.sorted(collection, query)?.iter().try_for_each(|(id, text)| write(id, text))?;
         }
         out.push(b']');
         Ok(String::from_utf8(out).expect("the record texts and the JSON around them are UTF-8"))
     }
 
-    /// The records `query` gives, in its order: each one's ID and stored text.
-    fn select(&self, collection: &str, query: &Query) -> Result<Vec<(String, String)>> {
+    /// The records a query with an order gives, in that order: each one's ID and stored text.
+    fn sorted(&self, collection: &str, query: &Query) -> Result<Vec<(String, String)>> {
         let limit = query.limit.unwrap_or(usize::MAX);
         let orders = &query.order_by;
-        if orders.is_empty() {
-            let mut rows = Vec::new();
-            let mut to_skip = query.offset;
-            self.each(collection, &mut |key, text| {
-                if rows.len() < limit && selects(query.filter.as_ref(), text) {
-                    if to_skip == 0 {
-                        rows.push((keys::names(key)?.1, text.to_owned()));
-                    }
-                    to_skip = to_skip.saturating_sub(1);
-                }
-                Ok(rows.len() < limit)
-            })?;
-            return Ok(rows);
-        }
+        let by_id = orders.last().map_or(Direction::Asc, |order| order.direction);
+        type Row = (Vec<Scalar>, String, String);
+        let compare =
+            |(a, id_a, _): &Row, (b, id_b, _): &Row| query::compare_sort_values(orders, a, b).then_with(|| by_id.apply(id_a.cmp(id_b)));
+        let end = query.offset.saturating_add(limit);
         let mut sortable = Vec::new();
         self.each(collection, &mut |key, text| {
             if selects(query.filter.as_ref(), text)
                 && let Some(values) = query::sort_values(orders, &|field| records::stored_field(text, field))
             {
                 sortable.push((values, keys::names(key)?.1, text.to_owned()));
+                // Drop the rows after the page now and then, so that they do not fill the memory.
+                if sortable.len() / 2 > end {
+                    sortable.select_nth_unstable_by(end, compare);
+                    sortable.truncate(end);
+                }
             }
             Ok(true)
         })?;
-        let by_id = orders.last().map_or(Direction::Asc, |order| order.direction);
-        type Row = (Vec<Scalar>, String, String);
-        let compare =
-            |(a, id_a, _): &Row, (b, id_b, _): &Row| query::compare_sort_values(orders, a, b).then_with(|| by_id.apply(id_a.cmp(id_b)));
         // Only `offset..offset + limit` of the order is returned. So split that page from the rows
         // before and after it, and sort only the page.
-        let end = query.offset.saturating_add(limit).min(sortable.len());
+        let end = end.min(sortable.len());
         let start = query.offset.min(end);
         if end < sortable.len() {
             sortable.select_nth_unstable_by(end, compare);
@@ -415,11 +413,10 @@ impl Tx<'_> {
         }
     }
 
-    /// Releases the database and keeps the writes for `Db::resume`. Dropping the result discards
-    /// the writes. For `api`, which keeps a transaction between a binding's calls.
-    #[doc(hidden)]
-    pub fn suspend(self) -> Suspended {
-        Suspended(self.pages.suspend())
+    /// Releases the database and leaves the writes in it, for the next `begin` to go on with. For
+    /// `api`, which keeps a transaction between a binding's calls.
+    pub(crate) fn pause(self) {
+        std::mem::forget(self);
     }
 
     /// Commits the transaction. Writes nothing if the transaction changed nothing.

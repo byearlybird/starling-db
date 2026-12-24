@@ -10,6 +10,9 @@ pub mod rust;
 #[allow(unused_imports)]
 pub use rust::{RustDb, RustTx};
 
+#[allow(dead_code)]
+pub const MIN_SYNC_BUDGET_BYTES: usize = 32 * 1024;
+
 pub trait Whole {
     /// Lists every record in order of collection and ID, in the form another copy merges.
     fn changes(&mut self) -> Result<Vec<Change>>;

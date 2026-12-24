@@ -49,10 +49,6 @@ pub const SYNC_VERSION: u64 = 2;
 /// fit travels alone, in a message as large as the record.
 pub const SYNC_BUDGET_BYTES: usize = 512 * 1024;
 
-/// The smallest budget that the tests may sync within, to make a sync take many steps.
-#[doc(hidden)]
-pub const MIN_SYNC_BUDGET_BYTES: usize = 32 * 1024;
-
 /// Room for what a request or answer takes besides its records, ranges and wants, and for where a
 /// list stops. A name with many control characters takes six bytes for each.
 const ENVELOPE_BYTES: usize = 4096;
@@ -170,13 +166,6 @@ fn invalid<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(message.into()))
 }
 
-fn check_budget(budget_bytes: usize) -> Result<()> {
-    if budget_bytes < MIN_SYNC_BUDGET_BYTES {
-        return invalid(format!("a sync budget must be at least {MIN_SYNC_BUDGET_BYTES} bytes"));
-    }
-    Ok(())
-}
-
 /// Counts what goes into one request or answer against its budget. Once something is refused,
 /// everything after it is refused too. So what fits is always a run from the start of what was
 /// asked. The first thing is never refused. Something too large for any message travels in a
@@ -219,7 +208,7 @@ fn range_ends(from: &str, to: Option<&str>) -> (Vec<u8>, Vec<u8>) {
 }
 
 fn key_of(name: &str) -> Result<Vec<u8>> {
-    match records::parse_record_key(name) {
+    match name.split_once('/') {
         Some((collection, id)) => keys::of_record(collection, id),
         None => invalid(format!("{name:?} is not the key of a record")),
     }
@@ -509,7 +498,6 @@ impl Db {
     /// must answer with `answer_sync_within` and the same budget.
     #[doc(hidden)]
     pub fn start_sync_within(&mut self, budget_bytes: usize) -> Result<Syncer> {
-        check_budget(budget_bytes)?;
         let mut syncer = Syncer {
             budget_bytes,
             request: SyncRequest::default(),
@@ -709,9 +697,8 @@ impl Db {
     /// Like `answer_sync`, with an answer of at most `budget_bytes`, for tests.
     #[doc(hidden)]
     pub fn answer_sync_within(&mut self, request: &SyncRequest, budget_bytes: usize) -> Result<SyncReply> {
-        check_budget(budget_bytes)?;
         request.check_changes()?;
-        self.merge(&request.changes)?;
+        self.merge_checked(&request.changes)?;
         let mut room = Room::new(budget_bytes);
         let mut reply = SyncReply {
             root: self.root(),

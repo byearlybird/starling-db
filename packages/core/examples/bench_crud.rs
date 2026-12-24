@@ -1,8 +1,7 @@
 // Times the database's everyday operations on small JSON records, as JSON on stdout:
 //   cargo run --release --example bench_crud <records> <dir>
 //
-// Use it to compare two builds. Both must be from the first build that syncs by walking the tree,
-// or a later one.
+// Use it to compare two builds.
 use std::time::Instant;
 
 use serde_json::json;

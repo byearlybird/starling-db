@@ -47,7 +47,7 @@ pub mod pages;
 pub use db::{Change, Changed, Db, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Stamp, Values};
-pub use sync::{MIN_SYNC_BUDGET_BYTES, Range, RangeReply, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer, Want};
+pub use sync::{Range, RangeReply, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer, Want};
 
 /// Why a call failed. `code` names the kind in one word, and is the error's `code` in TypeScript.
 ///

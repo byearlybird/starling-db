@@ -28,25 +28,14 @@ import HomeDemo from "../../components/HomeDemo.astro";
   </Card>
 </CardGrid>
 
-## And it's quick, too
+## Syncs stay small
 
 <div class="proof not-content">
   <div>
-    <p class="proof-number">~25 KB</p>
+    <p class="proof-number">10–20 KB</p>
     <p>
       of JSON to sync one change each way, from 10,000 records to a million. [What a sync
       sends](/merging/#what-a-sync-sends)
-    </p>
-  </div>
-  <div>
-    <p class="proof-number">12 ms</p>
-    <p>for 10,000 gets by ID. SQLite takes 53 ms. [Compared with SQLite](/compared-with-sqlite/)</p>
-  </div>
-  <div>
-    <p class="proof-number">108 ms</p>
-    <p>
-      for 1,000 inserts, each in its own commit that waits for the disk. SQLite takes 246 ms.
-      [Compared with SQLite](/compared-with-sqlite/)
     </p>
   </div>
 </div>
@@ -76,7 +65,7 @@ Cloudflare Durable Objects. See [Sync through a server](/guides/server/) for the
 <details>
 <summary>How big is it?</summary>
 
-The WebAssembly module is 628 KB, or 194 KB gzipped.
+The WebAssembly module is 612 KB, or 190 KB gzipped.
 
 </details>
 

@@ -10,7 +10,6 @@
 //
 // A sync cuts the keys into ranges. It writes a cut as text, `<collection>/<start of an ID>`, or as
 // the start of a collection's name. Any text is a cut, and none falls inside a record.
-use crate::records;
 use crate::{Error, Result};
 
 /// After every key.
@@ -43,28 +42,34 @@ fn split_name(key: &[u8]) -> (Vec<u8>, Option<&[u8]>) {
     (name, None)
 }
 
+/// Adds a name and its end to `key`. Fails for a name that no collection or record can have.
+fn push_name(name: &str, what: &str, key: &mut Vec<u8>) -> Result<()> {
+    if name.is_empty() || name.contains('/') {
+        return Err(Error::Invalid(format!(
+            "{what} {name:?} must be non-empty and must not contain \"/\""
+        )));
+    }
+    if name.len() > NAME_MAX_BYTES {
+        return Err(Error::Invalid(format!(
+            "{:?}... is too long: a collection's name and an ID may each take {NAME_MAX_BYTES} bytes",
+            name.chars().take(60).collect::<String>()
+        )));
+    }
+    write(name, key);
+    key.push(0);
+    Ok(())
+}
+
 /// What the keys of a collection's records start with. `after` gives the end of them.
 pub fn of_collection(collection: &str) -> Result<Vec<u8>> {
-    // A placeholder ID lets `record_key` check the collection's name.
-    of_record(collection, "0").map(|mut key| {
-        key.truncate(key.len() - 2);
-        key
-    })
+    let mut key = Vec::new();
+    push_name(collection, "collection", &mut key)?;
+    Ok(key)
 }
 
 pub fn of_record(collection: &str, id: &str) -> Result<Vec<u8>> {
-    let named = records::record_key(collection, id)?;
-    if collection.len().max(id.len()) > NAME_MAX_BYTES {
-        return Err(Error::Invalid(format!(
-            "{:?}... is too long: a collection's name and an ID may each take {NAME_MAX_BYTES} bytes",
-            named.chars().take(60).collect::<String>()
-        )));
-    }
-    let mut key = Vec::with_capacity(named.len() + 5);
-    write(collection, &mut key);
-    key.push(0);
-    write(id, &mut key);
-    key.push(0);
+    let mut key = of_collection(collection)?;
+    push_name(id, "record id", &mut key)?;
     Ok(key)
 }
 

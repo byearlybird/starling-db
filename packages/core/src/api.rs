@@ -14,7 +14,7 @@ use std::rc::{Rc, Weak};
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Db, Suspended, Tx};
+use crate::db::{Db, Tx};
 use crate::hash::hex;
 use crate::query::Query;
 use crate::sync::{SyncReply, SyncRequest, SyncStep, Syncer};
@@ -27,11 +27,18 @@ struct Inner {
     open: Weak<Open>,
 }
 
-/// A transaction, set aside between the calls on its `Transaction`. The call to `transaction` owns
+/// A transaction that is open between the calls on its `Transaction`. The call to `transaction` owns
 /// it, and everything else points to it weakly. So it ends with that call, however the call ends,
-/// and what it did not commit is dropped. It is `None` while a call on it runs, and stays `None` if
-/// that call could not resume it.
-type Open = RefCell<Option<Suspended>>;
+/// and what it did not commit is dropped.
+struct Open(Rc<RefCell<Inner>>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        if let Some(db) = &mut self.0.borrow_mut().db {
+            drop(db.begin());
+        }
+    }
+}
 
 impl Inner {
     fn in_transaction(&self) -> bool {
@@ -173,22 +180,11 @@ impl Database {
     ///
     /// Inside `run`, a call on the `Database` itself is refused: use `tx`.
     pub fn transaction<T, E: From<Error>>(&self, run: impl FnOnce(&Transaction) -> std::result::Result<T, E>) -> std::result::Result<T, E> {
-        let open = {
-            let mut inner = self.inner.borrow_mut();
-            let open = Rc::new(RefCell::new(Some(inner.db()?.begin().suspend())));
-            inner.open = Rc::downgrade(&open);
-            open
-        };
-        let returned = run(&Transaction {
-            inner: Rc::downgrade(&self.inner),
-            open: Rc::downgrade(&open),
-        })?;
-        let suspended = open
-            .take()
-            .ok_or_else(|| Error::Unusable("the transaction could not go on after a call on it failed: open the database again".into()))?;
-        let mut inner = self.inner.borrow_mut();
-        let db = inner.db.as_mut().ok_or_else(closed)?;
-        db.resume(suspended).and_then(Tx::commit)?;
+        self.with(|_| Ok(()))?;
+        let open = Rc::new(Open(Rc::clone(&self.inner)));
+        self.inner.borrow_mut().open = Rc::downgrade(&open);
+        let returned = run(&Transaction(Rc::downgrade(&open)))?;
+        self.inner.borrow_mut().db.as_mut().ok_or_else(closed)?.begin().commit()?;
         Ok(returned)
     }
 
@@ -253,28 +249,19 @@ impl Operations for Database {
 /// What a `transaction` function is given. It works only until that function returns. Its reads
 /// see its own writes.
 #[derive(Clone)]
-pub struct Transaction {
-    /// Weak, so a `Transaction` that JavaScript still holds does not keep a closed
-    /// database's file open.
-    inner: Weak<RefCell<Inner>>,
-    open: Weak<Open>,
-}
+pub struct Transaction(Weak<Open>);
 
 impl Transaction {
-    /// Resumes the open transaction for `run`, then suspends it again with what `run` wrote.
+    /// Goes on with the open transaction for `run`, then leaves it open with what `run` wrote.
     fn within<T>(&self, run: impl FnOnce(&mut Tx) -> Result<T>) -> Result<T> {
-        let ended = "this transaction has ended: a `tx` works only until its function returns";
-        let (Some(inner), Some(open)) = (self.inner.upgrade(), self.open.upgrade()) else {
-            return invalid(ended);
+        let Some(open) = self.0.upgrade() else {
+            return invalid("this transaction has ended: a `tx` works only until its function returns");
         };
-        let Some(suspended) = open.take() else {
-            return invalid(ended);
-        };
-        let mut inner = inner.borrow_mut();
-        let mut tx = inner.db.as_mut().ok_or_else(closed)?.resume(suspended)?;
+        let mut inner = open.0.borrow_mut();
+        let mut tx = inner.db.as_mut().ok_or_else(closed)?.begin();
         let result = run(&mut tx);
         // A write that was refused changed nothing, so the transaction goes on either way.
-        open.replace(Some(tx.suspend()));
+        tx.pause();
         result
     }
 }

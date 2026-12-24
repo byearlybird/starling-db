@@ -37,51 +37,6 @@ pub struct Stamp {
     pub device: String,
 }
 
-const KEY_SEPARATOR: char = '/';
-
-/// Builds a record's name in messages, `<collection>/<id>`.
-pub fn record_key(collection: &str, id: &str) -> Result<String> {
-    check_name(collection, "collection")?;
-    check_name(id, "record id")?;
-    Ok(format!("{collection}{KEY_SEPARATOR}{id}"))
-}
-
-/// Splits what `record_key` built into its collection and ID. Gives `None` for any other text.
-pub fn parse_record_key(key: &str) -> Option<(&str, &str)> {
-    let (collection, id) = key.split_once(KEY_SEPARATOR)?;
-    let valid = !collection.is_empty() && !id.is_empty() && !id.contains(KEY_SEPARATOR);
-    valid.then_some((collection, id))
-}
-
-fn check_name(name: &str, what: &str) -> Result<()> {
-    if name.is_empty() || name.contains(KEY_SEPARATOR) {
-        return Err(Error::Invalid(format!(
-            "{what} {name:?} must be non-empty and must not contain \"{KEY_SEPARATOR}\""
-        )));
-    }
-    Ok(())
-}
-
-/// Fails if serde_json was built with a feature that changes how it writes a value. Each record
-/// must have one encoding, or two copies that hold the same records would have different root
-/// hashes. Cargo turns a feature on for the whole program if any crate in it asks for it, so a
-/// program can do this without knowing.
-// The check is on the text serde_json writes, so it must write the text.
-#[allow(clippy::cmp_owned)]
-pub(crate) fn check_json_build() -> Result<()> {
-    let sorted = serde_json::from_str::<Json>(r#"{"b":1,"a":2}"#).is_ok_and(|json| json.to_string() == r#"{"a":2,"b":1}"#);
-    let plain_numbers = serde_json::from_str::<Json>("1.50").is_ok_and(|json| json.to_string() == "1.5");
-    match (sorted, plain_numbers) {
-        (true, true) => Ok(()),
-        (false, _) => Err(Error::Invalid(
-            "starlingdb cannot run with serde_json's \"preserve_order\" feature, which some crate in this program turns on".into(),
-        )),
-        (_, false) => Err(Error::Invalid(
-            "starlingdb cannot run with serde_json's \"arbitrary_precision\" feature, which some crate in this program turns on".into(),
-        )),
-    }
-}
-
 /// Whitespace separates the parts of a field line, so field names and devices must not contain any.
 pub fn check_token(token: &str, what: &str) -> Result<()> {
     if token.is_empty() || token.contains(char::is_whitespace) {
@@ -286,21 +241,12 @@ pub struct Trade {
 /// Works out what two copies whose versions of a record differ must send each other. It takes our
 /// text or outline, and their outline.
 pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
-    match (is_deleted(ours), is_deleted(their_outline)) {
-        (true, true) => return Ok(Trade { send: None, want: None }),
-        (true, false) => {
-            return Ok(Trade {
-                send: Some(Vec::new()),
-                want: None,
-            });
-        }
-        (false, true) => {
-            return Ok(Trade {
-                send: None,
-                want: Some(Vec::new()),
-            });
-        }
-        (false, false) => {}
+    let (ours_deleted, theirs_deleted) = (is_deleted(ours), is_deleted(their_outline));
+    if ours_deleted || theirs_deleted {
+        return Ok(Trade {
+            send: (!theirs_deleted).then(Vec::new),
+            want: (!ours_deleted).then(Vec::new),
+        });
     }
     let (ours, theirs) = (lines(ours)?, lines(their_outline)?);
     // The names of the lines that `lines` holds and `others` does not hold at that stamp or later.

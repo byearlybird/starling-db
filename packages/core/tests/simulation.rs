@@ -16,15 +16,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
-use starlingdb::file::File;
-use starlingdb::{Change, Changed, Db, Error, MIN_SYNC_BUDGET_BYTES, Query, Stamp, SyncReply, SyncRequest, Syncer, Values};
+use starlingdb::{Change, Changed, Db, Error, Query, Stamp, SyncReply, SyncRequest, Syncer, Values};
 
 mod disk;
 #[allow(dead_code)]
 mod support;
 use disk::{Disk, Handle, Rng, SECTOR_BYTES};
 use support::rust::Found;
-use support::{Field, Read, Record, RustDb, RustTx, State, Whole, decode, encode};
+use support::{Field, MIN_SYNC_BUDGET_BYTES, Read, Record, RustDb, RustTx, State, Whole, decode, encode};
 
 type Key = (String, String);
 type Records = BTreeMap<Key, Record>;
@@ -121,16 +120,7 @@ fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
     let mut tx = db.begin();
     for collection in COLLECTIONS {
         let found = tx.query(collection, &Query::default()).map_err(|error| error.to_string())?;
-        let of_collection = model.records.iter().filter(|((name, _), _)| name == collection);
-        let live: Vec<Found> = of_collection
-            .filter_map(|((_, id), record)| match record {
-                Record::Live(fields) => Some(Found {
-                    id: id.clone(),
-                    values: values_of(fields),
-                }),
-                Record::Deleted => None,
-            })
-            .collect();
+        let live = live_in(model, collection);
         if found != live {
             return Err(format!(
                 "a query of {collection} found {} records, expected {}",
@@ -150,6 +140,20 @@ fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// A collection's live records, as a query should find them.
+fn live_in(model: &Model, collection: &str) -> Vec<Found> {
+    let of_collection = model.records.iter().filter(|((name, _), _)| name == collection);
+    of_collection
+        .filter_map(|((_, id), record)| match record {
+            Record::Live(fields) => Some(Found {
+                id: id.clone(),
+                values: values_of(fields),
+            }),
+            Record::Deleted => None,
+        })
+        .collect()
+}
+
 /// Every record a database holds, stamps and all.
 fn all_records(db: &mut Db) -> starlingdb::Result<Records> {
     let changes = db.changes()?;
@@ -163,19 +167,7 @@ fn all_records(db: &mut Db) -> starlingdb::Result<Records> {
 type Snapshot = (Records, Vec<Vec<Found>>);
 
 fn snapshot_of(model: &Model) -> Snapshot {
-    let live = |collection: &str| -> Vec<Found> {
-        let of_collection = model.records.iter().filter(|((name, _), _)| name == collection);
-        of_collection
-            .filter_map(|((_, id), record)| match record {
-                Record::Live(fields) => Some(Found {
-                    id: id.clone(),
-                    values: values_of(fields),
-                }),
-                Record::Deleted => None,
-            })
-            .collect()
-    };
-    (model.records.clone(), COLLECTIONS.map(live).to_vec())
+    (model.records.clone(), COLLECTIONS.map(|name| live_in(model, name)).to_vec())
 }
 
 fn read_snapshot(db: &mut Db) -> starlingdb::Result<Snapshot> {
@@ -320,7 +312,7 @@ struct World {
 }
 
 fn open(disk: &Arc<Mutex<Disk>>, device: &str) -> starlingdb::Result<Db> {
-    let file = File::from_storage(Box::new(Handle(disk.clone())), &format!("{device}'s disk"));
+    let file = Box::new(Handle(disk.clone()));
     Db::open_file(file, device)
 }
 
