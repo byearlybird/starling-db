@@ -1,6 +1,6 @@
 {
   "name": "@starlingdb/cloudflare",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "StarlingDB in Cloudflare Durable Objects: a database's file in an object's storage, and the server devices sync with",
   "keywords": [
     "cloudflare",

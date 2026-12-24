@@ -1,6 +1,6 @@
 {
   "name": "@starlingdb/worker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Runs StarlingDB in a web worker for you: define a database once, call it from the page",
   "keywords": [
     "database",
