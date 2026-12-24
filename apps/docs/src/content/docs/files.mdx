@@ -26,12 +26,11 @@ when the page closes, so use it for tests.
 ## When a write is safe
 
 Each call that writes, such as `insert` or `transaction`, saves all of its changes or none of them.
-If your app crashes, you keep every write that finished. If the power fails, you might lose the
-most recent one.
+Once the call finishes, the write is saved, and a crash of your app doesn't undo it.
 
-:::tip
-Close the database when your app shuts down. This makes the last write safe.
-:::
+StarlingDB also asks the system to flush each write to disk before the call finishes. In a browser,
+the browser decides how far that flush goes, so a power failure might still undo the most recent
+writes.
 
 ## Copy a database
 
@@ -43,6 +42,11 @@ those bytes.
 :::caution
 If you'll write to both the original and the copy and merge them later, open the copy with a
 different device name.
+:::
+
+:::caution
+After you restore a database from a backup, sync it before you write to it. Otherwise a merge may
+keep an older edit instead of your new one.
 :::
 
 ## Check a file for damage

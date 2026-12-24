@@ -84,8 +84,6 @@ export type Client<
   /** The worst status of the open databases that sync. Show it as the app's status. */
   readonly status: OverallStatus;
   onStatus(listener: (status: OverallStatus) => void): () => void;
-  /** Calls `listener` after any open database changed. */
-  onChange(listener: () => void): () => void;
   /** Closes every database and stops the worker. */
   close(): Promise<void>;
 };
@@ -124,7 +122,6 @@ export function createClient<
   >();
   const handles = new Map<number, HandleState>();
   const statusListeners = new Set<(status: OverallStatus) => void>();
-  const changeListeners = new Set<() => void>();
   /** Each open handle, keyed `${database}\n${file}`, with how many opens it has. */
   const shared = new Map<string, { db: Handle<any>; opens: number; shut: () => Promise<void> }>();
   let overall: OverallStatus = "synced";
@@ -180,7 +177,6 @@ export function createClient<
     if (!handle) return;
     if (message.type === "changed") {
       for (const listener of handle.changeListeners) listener();
-      for (const listener of changeListeners) listener();
     } else {
       handle.status = message.status;
       for (const listener of handle.statusListeners) listener(message.status);
@@ -216,10 +212,6 @@ export function createClient<
     onStatus(listener) {
       statusListeners.add(listener);
       return () => statusListeners.delete(listener);
-    },
-    onChange(listener) {
-      changeListeners.add(listener);
-      return () => changeListeners.delete(listener);
     },
 
     async close() {

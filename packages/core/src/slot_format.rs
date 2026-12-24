@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 
 use crate::hash::{Hash, checksum};
-use crate::mst::{BlobRef, Entry, Node, Placed, Pointer, Probe, Ref, Value, stored_node_hash, value_hash};
+use crate::mst::{BlobRef, Entry, Node, Placed, Pointer, Ref, Value, stored_node_hash, value_hash};
 use crate::slots::{Batch, Check, Content, FreeLists, Meta, Stored, add_ready};
 use crate::text::Text;
 use crate::{Error, Result};
@@ -89,13 +89,6 @@ impl<'a> Reader<'a> {
     fn hash(&mut self) -> Option<Hash> {
         self.raw(16)?.try_into().ok()
     }
-    fn value(&mut self) -> Option<RawValue> {
-        match self.byte()? {
-            0 => Some(RawValue::Inline(self.text_range()?)),
-            1 => Some(RawValue::Blob(self.pointer()??)),
-            _ => None,
-        }
-    }
     fn pointer(&mut self) -> Option<Option<Pointer>> {
         match self.byte()? {
             0 => Some(None),
@@ -110,21 +103,6 @@ impl<'a> Reader<'a> {
             }
             _ => None,
         }
-    }
-}
-
-/// A node entry's value, read but not yet checked as UTF-8: where its inline text is, or its blob.
-enum RawValue {
-    Inline(Range<usize>),
-    Blob(Pointer),
-}
-
-impl RawValue {
-    fn decode(self, slot: &Arc<[u8]>) -> Option<Value> {
-        Some(match self {
-            RawValue::Inline(range) => Value::Inline(Text::slice(slot, range)?, OnceLock::new()),
-            RawValue::Blob(blob) => Value::Blob(BlobRef::Stored(blob)),
-        })
     }
 }
 
@@ -169,7 +147,11 @@ fn read_node(input: &mut Reader, slot: &Arc<[u8]>) -> Option<Node> {
         if entries.last().is_some_and(|previous| *previous.key >= *key) {
             return None;
         }
-        let value = input.value()?.decode(slot)?;
+        let value = match input.byte()? {
+            0 => Value::Inline(Text::slice(slot, input.text_range()?)?, OnceLock::new()),
+            1 => Value::Blob(BlobRef::Stored(input.pointer()??)),
+            _ => return None,
+        };
         entries.push(Entry { key, value });
         children.push(input.pointer()?.map(Ref::Stored));
     }
@@ -300,38 +282,6 @@ fn slot_bytes(kind: u8, hash: &Hash, payload: &[u8]) -> Vec<u8> {
     let checksum = xxh3_64(&out[CHECKSUM_BYTES..]);
     out[..CHECKSUM_BYTES].copy_from_slice(&checksum.to_le_bytes());
     out
-}
-
-/// Looks for `key` in a node's slot, reading the slot's bytes only up to where `key` belongs, and
-/// decoding nothing else. Only the value it returns is checked as UTF-8. The slot's checksum must
-/// have been checked when it was read. `None` for a slot that is not a well-formed node.
-pub fn probe_node(slot: &Arc<[u8]>, key: &str) -> Option<Probe> {
-    let (_, kind, _, payload) = header(slot)?;
-    if kind != b'N' {
-        return None;
-    }
-    let mut input = Reader {
-        bytes: &slot[..payload.end],
-        at: payload.start,
-    };
-    input.byte()?; // the level
-    let count = input.varint()?;
-    if count == 0 {
-        return None;
-    }
-    let mut below = input.pointer()?;
-    for _ in 0..count {
-        let order = slot[input.text_range()?].cmp(key.as_bytes());
-        if order == std::cmp::Ordering::Greater {
-            break; // `key` sorts before this entry, so it is under the child before it
-        }
-        let value = input.value()?;
-        if order == std::cmp::Ordering::Equal {
-            return Some(Probe::Found(value.decode(slot)?));
-        }
-        below = input.pointer()?;
-    }
-    Some(Probe::Below(below.map(Ref::Stored)))
 }
 
 pub fn pad(bytes: &[u8], size_bytes: u64) -> Result<Vec<u8>> {

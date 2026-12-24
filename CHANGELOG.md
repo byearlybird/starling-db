@@ -4,6 +4,46 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
+## Unreleased
+
+### Changed
+
+- **A query refuses `undefined` in a condition.** It fails with `"invalid"`. Before, the condition was
+  left out, so `{ done: false, list: undefined }` matched the records of every list. To leave a
+  condition out, leave out its field.
+- **`SyncedObject` no longer names its copy "server" for you.** Pass the device name from your
+  constructor. To keep an object's name, pass `"server"`.
+
+  ```ts
+  export class UserDb extends SyncedObject<Env> {
+    constructor(ctx: DurableObjectState, env: Env) {
+      super(ctx, env, "server");
+    }
+  }
+  ```
+
+- **Repeated gets by ID are about twice as fast,** and gets spread over more records than the cache
+  holds are about twice as slow, at about 0.01 ms each.
+
+### Removed
+
+- **The client's `onChange` in `@starlingdb/worker`.** Call `onChange` on each database.
+- **`SyncedObject.sync`.** Send the request to `fetch`, or answer it with `this.db.answerSync`.
+- **Rust: `Db::diff_decoded`, `Db::change` and `api::Database::sync`.** Use `diff`, `changes`, and
+  `start_sync` with `sync_step`.
+- **Rust: `Db::close`.** Drop the `Db`. There is nothing left to flush.
+
+### Fixed
+
+- **A write is flushed to disk before its call finishes.** Before, a system crash or a power cut could
+  take back the last write, even one that a sync had already sent. The device's next write to that
+  record then looked like the same write, and a merge could keep the older value. Each write now flushes
+  the file twice, not once. To make many changes, put them in one `transaction`, which costs the same as
+  one write.
+
+  A power cut can still take back recent writes where a flush stops short of the drive itself. In a
+  browser, the browser decides that. In Rust on macOS, a flush doesn't empty the drive's own cache.
+
 ## 0.3.0 — 2026-12-23
 
 ### Added

@@ -17,6 +17,10 @@ sync (a POST) and the socket on which a device hears of changes.
 import { SyncedObject } from "@starlingdb/cloudflare";
 
 export class Tasks extends SyncedObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, "tasks-server"); // The name this copy writes under. No device may use the same name.
+  }
+
   // Your server's own work reads and writes `this.db`. Call `changed` after a write.
   addTask(id: string, title: string) {
     this.db.insert("tasks", id, { title, done: false });
@@ -40,7 +44,6 @@ your `wrangler.jsonc`.
 | ----------------- | ------------------------------------------------------------------------- |
 | `this.db`         | The server's copy, a `Db`. Every call on it is synchronous.               |
 | `fetch(request)`  | Answers a device's sync or opens its socket.                              |
-| `sync(request)`   | Answers one sync request, for a server that carries requests itself.      |
 | `changed()`       | Tells every open socket to sync. Call it after your own writes.           |
 | `accept(...tags)` | Accepts a socket with tags, when you override `fetch`.                    |
 | `destroy()`       | Deletes everything held, for good. Devices then see the database as gone. |

@@ -73,7 +73,7 @@ fn updates_reuse_freed_slots_and_survive_reopening() {
         sizes.push(std::fs::metadata(&path).unwrap().len());
     }
     let root = store.root();
-    store.close().unwrap();
+    drop(store);
     // The file stops growing once commits reuse the slots earlier ones freed.
     assert_eq!(sizes[200], sizes[299]);
 
@@ -236,7 +236,7 @@ fn losing_either_metas_page_leaves_the_commit_in_the_other() {
             tx.put("key", value).unwrap();
             tx.commit().unwrap();
         }
-        store.close().unwrap();
+        drop(store);
 
         spoil(&path, (lost_page * PAGE_BYTES) as u64, &vec![0xff; PAGE_BYTES]);
 
@@ -257,7 +257,7 @@ fn verify_finds_damage_that_opening_does_not_read() {
     }
     tx.commit().unwrap();
     store.verify().unwrap();
-    store.close().unwrap();
+    drop(store);
 
     // The first slots written hold leaves and blobs, far from the root that opening reads.
     spoil(&path, 2 * 16 * 1024, &[0xff; 4096]);
@@ -276,7 +276,7 @@ fn verify_finds_damage_to_slots_the_store_has_already_read() {
         tx.put(&format!("k{i:04}"), &"x".repeat(50)).unwrap();
     }
     tx.commit().unwrap();
-    store.close().unwrap();
+    drop(store);
 
     // Reading every slot checks each one, and a store does not check a slot twice.
     let mut store = SlotStore::open(&path).unwrap();
@@ -285,24 +285,4 @@ fn verify_finds_damage_to_slots_the_store_has_already_read() {
 
     let error = store.verify().unwrap_err();
     assert!(matches!(error, starlingdb::Error::Damaged(_)), "{error}");
-}
-
-#[test]
-fn dropping_a_store_writes_what_it_committed() {
-    // `close` is the way to learn whether the last write reached the disk. A store that is dropped
-    // instead still tries, so forgetting to close does not lose the commit.
-    let dir = std::env::temp_dir().join(format!("starling-drop-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("drop.starling");
-    {
-        let mut db = starlingdb::Db::open(&path, "a").unwrap();
-        let mut tx = db.begin();
-        tx.insert("todos", "t1", serde_json::json!({ "title": "Buy milk" })).unwrap();
-        tx.commit().unwrap();
-    }
-    let mut db = starlingdb::Db::open(&path, "a").unwrap();
-    assert!(db.begin().get("todos", "t1").unwrap().is_some());
-    drop(db);
-    std::fs::remove_dir_all(&dir).unwrap();
 }

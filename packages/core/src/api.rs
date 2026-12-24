@@ -20,7 +20,7 @@ use std::thread::ThreadId;
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Change, Changed, Conflict, Db, RecordDiff, State, Tx};
+use crate::db::{Change, Conflict, Db, RecordDiff, State, Tx};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
 use crate::records::{self, Record};
@@ -207,13 +207,6 @@ fn count_by_filter(options: &Json) -> Result<Option<Filter>> {
         return Err(Error::Invalid(format!("unknown countBy option {name:?}")));
     }
     options.get("where").map(Filter::parse).transpose()
-}
-
-pub(crate) fn changed_json(changed: &[Changed]) -> Json {
-    let changed = changed
-        .iter()
-        .map(|record| json!({ "collection": record.collection, "id": record.id }));
-    Json::Array(changed.collect())
 }
 
 /// A database, as a handle that a binding can share and call from any thread. Each call locks the
@@ -448,40 +441,15 @@ impl Database {
         self.with(|db| db.sync_step(syncer, &reply))
     }
 
-    /// Syncs with the copy that `exchange` reaches. `exchange` takes each request to that copy and
-    /// brings back its `answer_sync`. `on_change` is called with the records that each answer
-    /// changed here, as `[{ collection, id }]`. Returns whether the two copies ended with the same
-    /// records. They do unless one of them was written to while they synced.
-    ///
-    /// The database is not locked while either function runs, so it can be read and written meanwhile.
-    /// `exchange` blocks. A binding whose requests are asynchronous runs the same loop itself, with
-    /// `start_sync` and `sync_step`.
-    pub fn sync<E: From<Error>>(
-        &self,
-        mut exchange: impl FnMut(&Json) -> std::result::Result<Json, E>,
-        mut on_change: impl FnMut(Json),
-    ) -> std::result::Result<bool, E> {
-        let mut syncer = self.start_sync()?;
-        loop {
-            let reply = exchange(&syncer.request().to_json())?;
-            let step = self.sync_step(&mut syncer, &reply)?;
-            if !step.changed.is_empty() {
-                on_change(changed_json(&step.changed));
-            }
-            if let Some(same) = step.same {
-                return Ok(same);
-            }
-        }
-    }
-
-    /// Flushes and releases the file, so that it can be opened again. Every later call on this
+    /// Releases the file, so that it can be opened again. Every later call on this
     /// database, from any handle to it, fails. Closing a closed database does nothing.
     pub fn close(&self) -> Result<()> {
         let mut inner = self.shared.lock_between_transactions()?;
         if inner.open.is_some() {
             return invalid("a transaction is running: close the database after its function returns");
         }
-        inner.db.take().map_or(Ok(()), Db::close)
+        inner.db = None;
+        Ok(())
     }
 }
 

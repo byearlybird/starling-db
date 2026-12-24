@@ -80,13 +80,13 @@ fn bench(record_count: u64, dir: &str) -> Result<()> {
     })?;
     let mut store = Some(store);
     let reopen_ms = time(&mut || {
-        store.take().expect("open").close()?;
+        store = None;
         let mut reopened = SlotStore::open(&path)?;
         reopened.begin().get(&key_of(0))?;
         store = Some(reopened);
         Ok(())
     })?;
-    store.expect("reopened above").close()?;
+    drop(store);
     println!(
         r#"{{"openMs":{open_ms},"loadMs":{load_ms},"loadedBytes":{loaded_bytes},"updateMs":{update_ms},"updatedBytes":{updated_bytes},"getMs":{get_ms},"scanAllMs":{scan_all_ms},"scan100Ms":{scan100_ms},"reopenMs":{reopen_ms}}}"#
     );

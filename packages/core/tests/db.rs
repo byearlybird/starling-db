@@ -327,7 +327,7 @@ fn records_survive_reopening() {
         .unwrap();
     tx.commit().unwrap();
     let root = db.root();
-    db.close().unwrap();
+    drop(db);
 
     let mut db = Db::open(&path, "laptop").unwrap();
     assert_eq!(db.root(), root);
@@ -341,7 +341,7 @@ fn a_file_opens_once_at_a_time() {
     // `Busy` is its own kind of error. So a caller can tell a file to wait for from a file it cannot
     // use.
     assert!(matches!(Db::open(&path, "laptop"), Err(Error::Busy(_))));
-    db.close().unwrap();
+    drop(db);
     Db::open(&path, "laptop").unwrap();
 }
 
@@ -506,9 +506,13 @@ fn a_merge_reports_the_records_it_changed() {
     assert_eq!(names(phone.merge(&changes).unwrap()), ["todos/t1", "todos/t2"]);
     assert_eq!(names(phone.merge(&changes).unwrap()), [] as [&str; 0]);
     // A merge from a file also gives each record as it was before the merge and as it is after.
-    let before = laptop.change("notes", "n1").unwrap().map(|change| change.record);
+    let note = |db: &mut Db| {
+        let changes = db.changes().unwrap();
+        changes.into_iter().find(|change| change.id == "n1").map(|change| change.record)
+    };
+    let before = note(&mut laptop);
     let merged = laptop.merge_from(&mut phone).unwrap();
-    let after = laptop.change("notes", "n1").unwrap().map(|change| change.record);
+    let after = note(&mut laptop);
     assert_ne!(before, after);
     assert_eq!(
         merged,
@@ -829,7 +833,7 @@ fn a_diff_gives_each_differing_record_as_both_sides_hold_it() {
     tx.commit().unwrap();
     let mut phone = Db::in_memory("phone").unwrap();
     phone.merge_from(&mut laptop).unwrap();
-    assert_eq!(laptop.diff_decoded(&mut phone).unwrap(), []);
+    assert_eq!(laptop.diff(&mut phone).unwrap(), []);
 
     let mut tx = laptop.begin();
     tx.update("items", "a", json!({ "n": 2 })).unwrap();
@@ -844,25 +848,25 @@ fn a_diff_gives_each_differing_record_as_both_sides_hold_it() {
             counter,
             device: "laptop".into(),
         };
-        Some(Record::Live(BTreeMap::from([(
+        Some(encode(&Record::Live(BTreeMap::from([(
             "n".to_owned(),
             Field {
                 stamp,
                 value: json!(value),
             },
-        )])))
+        )]))))
     };
-    let diff = |id: &str, before, after| starlingdb::DecodedDiff {
+    let diff = |id: &str, before, after| RecordDiff {
         collection: "items".into(),
         id: id.into(),
         before,
         after,
     };
     assert_eq!(
-        laptop.diff_decoded(&mut phone).unwrap(),
+        laptop.diff(&mut phone).unwrap(),
         [
             diff("a", live(2, 2), live(1, 1)),
-            diff("b", live(1, 1), Some(Record::Deleted)),
+            diff("b", live(1, 1), Some(encode(&Record::Deleted))),
             diff("c", live(1, 1), None)
         ]
     );

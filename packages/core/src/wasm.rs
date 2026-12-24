@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::api::{self, Database, Operations, Transaction};
-use crate::db::Db;
+use crate::db::{Changed, Db};
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::query::Scalar;
 use crate::sync::{SyncStep, Syncer};
@@ -52,7 +52,13 @@ fn thrown<T>(result: Result<T>) -> Thrown<T> {
 /// something else than the app wrote. So `json_problem` looks for those first, and they are
 /// refused. A property whose value is `undefined` is still left out, as `JSON.stringify` leaves it.
 fn from_js(value: &JsValue, what: &str) -> Result<Json> {
-    if let Some(problem) = json_problem(value) {
+    json_from_js(value, what, false)
+}
+
+/// `from_js`, which with `is_query` also refuses an `undefined` inside an option. A condition left
+/// out would match more records than the app asked for.
+fn json_from_js(value: &JsValue, what: &str, is_query: bool) -> Result<Json> {
+    if let Some(problem) = json_problem(value, is_query) {
         return Err(Error::Invalid(format!("{what} must be a value JSON can hold, but {problem}")));
     }
     let not_json = || Error::Invalid(format!("{what} must be a value JSON can hold"));
@@ -84,7 +90,7 @@ const PLAIN_ARRAY = Array.prototype;
 // Returns where under `at` and what in `value` JSON cannot hold, or `undefined` if it can hold all.
 // `within` holds the objects that `value` is inside of, so that an object inside itself is found.
 // An object reached twice by different paths is no cycle, and JSON holds it twice.
-function problem(value, at, inArray, within) {
+function problem(value, at, noUndefined, within, isQuery) {
   switch (typeof value) {
     case "string":
     case "boolean":
@@ -92,7 +98,7 @@ function problem(value, at, inArray, within) {
     case "number":
       return Number.isFinite(value) ? undefined : [at, `${value}, which JSON has no number for`];
     case "undefined":
-      return inArray ? [at, "undefined"] : undefined;
+      return noUndefined ? [at, "undefined"] : undefined;
     case "function":
       return [at, "a function"];
     case "symbol":
@@ -112,11 +118,11 @@ function problem(value, at, inArray, within) {
   let found;
   if (Array.isArray(value)) {
     for (let index = 0; index < value.length && !found; index++) {
-      found = problem(value[index], `${at}[${index}]`, true, within);
+      found = problem(value[index], `${at}[${index}]`, true, within, isQuery);
     }
   } else {
     for (const key of Object.keys(value)) {
-      found = problem(value[key], `${at}.${key}`, false, within);
+      found = problem(value[key], `${at}.${key}`, isQuery && at !== "", within, isQuery);
       if (found) break;
     }
   }
@@ -124,11 +130,11 @@ function problem(value, at, inArray, within) {
   return found;
 }
 
-export function json_problem(value) {
+export function json_problem(value, isQuery) {
   if (value === undefined) return "it is undefined";
   let found;
   try {
-    found = problem(value, "", false, new Set());
+    found = problem(value, "", false, new Set(), isQuery);
   } catch (error) {
     // Nested deeper than the stack goes. `JSON.stringify` would fail on it too.
     if (error instanceof RangeError) return "it is nested too deeply";
@@ -141,14 +147,14 @@ export function json_problem(value) {
 "#)]
 extern "C" {
     /// Says what in `value` JSON cannot hold, and where. `undefined` if JSON can hold all of it.
-    fn json_problem(value: &JsValue) -> Option<String>;
+    fn json_problem(value: &JsValue, is_query: bool) -> Option<String>;
 }
 
-/// Like `from_js`, for an argument that JavaScript may leave out.
-fn optional_from_js(value: &JsValue, what: &str) -> Result<Option<Json>> {
+/// Like `from_js`, for the options of a query, which JavaScript may leave out.
+fn query_from_js(value: &JsValue, what: &str) -> Result<Option<Json>> {
     match value.is_undefined() {
         true => Ok(None),
-        false => from_js(value, what).map(Some),
+        false => json_from_js(value, what, true).map(Some),
     }
 }
 
@@ -182,17 +188,17 @@ fn get(on: &impl Operations, collection: &str, id: &str) -> Thrown<JsValue> {
 }
 
 fn query(on: &impl Operations, collection: &str, options: &JsValue) -> Thrown<JsValue> {
-    let found = optional_from_js(options, "query options").and_then(|options| on.query(collection, options.as_ref()));
+    let found = query_from_js(options, "query options").and_then(|options| on.query(collection, options.as_ref()));
     records_to_js(&thrown(found)?)
 }
 
 fn count(on: &impl Operations, collection: &str, options: &JsValue) -> Thrown<usize> {
-    thrown(optional_from_js(options, "query options").and_then(|options| on.count(collection, options.as_ref())))
+    thrown(query_from_js(options, "query options").and_then(|options| on.count(collection, options.as_ref())))
 }
 
 /// A `Map` from each value to its count. The key `undefined` counts records without a single value.
 fn count_by(on: &impl Operations, collection: &str, field: &str, options: &JsValue) -> Thrown<js_sys::Map> {
-    let counts = optional_from_js(options, "countBy options").and_then(|options| on.count_by(collection, field, options.as_ref()));
+    let counts = query_from_js(options, "countBy options").and_then(|options| on.count_by(collection, field, options.as_ref()));
     let map = js_sys::Map::new();
     for (value, count) in thrown(counts)? {
         let value = match value {
@@ -435,7 +441,7 @@ impl WasmDb {
     #[wasm_bindgen(js_name = syncStep)]
     pub fn sync_step(&self, syncer: &mut WasmSyncer, reply: JsValue) -> Thrown<JsValue> {
         let step = sync_step(&self.db, &mut syncer.syncer, &reply)?;
-        let mut json = json!({ "changed": api::changed_json(&step.changed) });
+        let mut json = json!({ "changed": changed_json(&step.changed) });
         if let Some(same) = step.same {
             json["same"] = same.into();
         }
@@ -449,7 +455,7 @@ impl WasmDb {
     }
 }
 
-/// `api::Database::sync`, with an `exchange` that resolves later. The database is not held while
+/// Runs a whole sync, with an `exchange` that resolves later. The database is not held while
 /// `exchange` runs, so other calls can read and write it meanwhile.
 async fn sync_with(db: &Database, exchange: &js_sys::Function, options: &JsValue) -> Thrown<JsValue> {
     let on_change = on_change_of(options)?;
@@ -461,12 +467,19 @@ async fn sync_with(db: &Database, exchange: &js_sys::Function, options: &JsValue
         if let Some(on_change) = &on_change
             && !step.changed.is_empty()
         {
-            on_change.call1(&JsValue::UNDEFINED, &to_js(&api::changed_json(&step.changed)))?;
+            on_change.call1(&JsValue::UNDEFINED, &to_js(&changed_json(&step.changed)))?;
         }
         if let Some(same) = step.same {
             return Ok(to_js(&json!({ "same": same })));
         }
     }
+}
+
+fn changed_json(changed: &[Changed]) -> Json {
+    let changed = changed
+        .iter()
+        .map(|record| json!({ "collection": record.collection, "id": record.id }));
+    Json::Array(changed.collect())
 }
 
 /// `api::Database::sync_step`, with an answer from JavaScript.

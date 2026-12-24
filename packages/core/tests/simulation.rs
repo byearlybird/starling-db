@@ -4,9 +4,11 @@
 //   SIM_SEED=1234 cargo test --release --test simulation -- --nocapture    # replay one seed, with a trace
 //   SIM_SEEDS=5000 cargo test --release --test simulation                  # more seeds than the default
 //
-// It also checks two things the README does not list. Two copies must have the same root hash
-// exactly when their models hold the same records. And a state recovered after a crash must be no
-// older than the last state that a later sync made durable.
+// It also checks three things the README does not list:
+// - Two copies must have the same root hash exactly when their models hold the same records.
+// - A crash must take back no write that returned.
+// - Two copies must never hold different values of a field under one stamp.
+//
 // Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -57,7 +59,6 @@ struct Disk {
     unsynced: Vec<Unsynced>,
     /// What reads see: `durable` with `unsynced` applied.
     current: Vec<u8>,
-    syncs: u64,
     /// How many more writes, truncations and syncs succeed before the disk fails.
     fails_in: Option<u64>,
     /// Set by the failure. Every write after it fails too, until `crash`.
@@ -161,7 +162,6 @@ impl Storage for Handle {
         disk.fault()?;
         disk.durable = disk.current.clone();
         disk.unsynced.clear();
-        disk.syncs += 1;
         Ok(())
     }
 }
@@ -185,6 +185,10 @@ fn merged(ours: Option<&Record>, theirs: &Record) -> Record {
     let rank = |field: &Field| (field.stamp.counter, field.stamp.device.clone(), field.value.to_string());
     let mut fields = ours.clone();
     for (name, theirs) in theirs {
+        // A device that lost a write to a crash would write its next one with the same stamp.
+        if let Some(ours) = fields.get(name).filter(|ours| ours.stamp == theirs.stamp) {
+            assert_eq!(ours.value, theirs.value, "two writes of {name} hold the stamp {}", ours.stamp);
+        }
         if fields.get(name).is_none_or(|ours| rank(theirs) > rank(ours)) {
             fields.insert(name.clone(), theirs.clone());
         }
@@ -355,7 +359,7 @@ fn damage(bytes: &mut [u8], rng: &mut Rng) -> String {
 fn check_damage_is_noticed(world: &mut World) {
     for r in 0..world.replicas.len() {
         // One last commit, so the state the older meta holds is known as well.
-        let before = world.replicas[r].model().clone();
+        let before = world.replicas[r].model.clone();
         let mut last = before.clone();
         last.records.insert(("lists".into(), "last".into()), Record::Deleted);
         let mut tx = world.replicas[r].db().begin();
@@ -368,7 +372,7 @@ fn check_damage_is_noticed(world: &mut World) {
         settle(world, r, result, last.clone());
 
         let replica = &mut world.replicas[r];
-        replica.db.take().expect("open").close().unwrap();
+        replica.db = None;
         let intact = replica.disk.lock().unwrap().current.clone();
         replica.db = Some(open(&replica.disk, &replica.device).unwrap());
         let accepted = [snapshot_of(&last), snapshot_of(&before)];
@@ -400,28 +404,13 @@ struct Replica {
     disk: Arc<Mutex<Disk>>,
     /// `None` only while a step has taken it out.
     db: Option<Db>,
-    /// The states the database has acknowledged that a crash could still bring back, oldest first.
-    /// Each comes with the disk's sync count when it was acknowledged. The last state is what the
-    /// database holds now.
-    states: Vec<(Model, u64)>,
+    /// What the database holds, as of the last write that returned.
+    model: Model,
 }
 
 impl Replica {
-    fn model(&self) -> &Model {
-        &self.states.last().expect("a replica always has a state").0
-    }
-
     fn db(&mut self) -> &mut Db {
         self.db.as_mut().expect("the database is open between steps")
-    }
-
-    /// Drops the states a crash can no longer bring back. Those are all the states older than the
-    /// newest state that the disk has synced since acknowledging it.
-    fn forget_superseded(&mut self) {
-        let syncs = self.disk.lock().unwrap().syncs;
-        while self.states.len() > 1 && self.states[1].1 < syncs {
-            self.states.remove(0);
-        }
     }
 }
 
@@ -483,20 +472,15 @@ fn settle(world: &mut World, r: usize, result: starlingdb::Result<()>, next: Mod
     match result {
         Ok(()) => {
             assert!(!failed, "{} reported success over a failed write", replica.device);
-            let syncs = replica.disk.lock().unwrap().syncs;
-            if *replica.model() != next {
-                replica.states.push((next, syncs));
-            }
-            replica.forget_superseded();
+            replica.model = next;
         }
         Err(Error::Io(_)) if failed => recover(world, r, Some(next)),
         Err(error) => panic!("{} refused a write the model allows: {error}", replica.device),
     }
 }
 
-/// Crashes replica `r` and reopens it. It must come back holding one of the states a crash could
-/// leave. Those are the states in `states`, or `in_flight`: the state a write was moving to when the
-/// disk failed.
+/// Crashes replica `r` and reopens it. It must come back holding every write that returned. It may
+/// also hold `in_flight`: the state a write was moving to when the disk failed.
 fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
     let World {
         rng,
@@ -506,9 +490,8 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
         ..
     } = world;
     let replica = &mut replicas[r];
-    // A crash runs no destructor. Dropping the database would sync it first, and lose nothing.
+    // A crash runs no destructor, so nothing here may depend on one.
     std::mem::forget(replica.db.take());
-    replica.forget_superseded();
     let mut db = loop {
         let mut disk = replica.disk.lock().unwrap();
         disk.crash(rng);
@@ -525,18 +508,18 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
     };
     replica.disk.lock().unwrap().fails_in = None;
 
-    let candidates: Vec<&Model> = replica.states.iter().map(|(model, _)| model).chain(&in_flight).collect();
+    let candidates: Vec<&Model> = std::iter::once(&replica.model).chain(&in_flight).collect();
     let mut problems = Vec::new();
     let mut recovered = None;
     let records = all_records(&mut db).unwrap();
-    for (age, model) in candidates.iter().enumerate() {
+    for (index, model) in candidates.iter().enumerate() {
         match check(&mut db, model, *id_count) {
-            Ok(()) if records == model.records => recovered = Some((age, (*model).clone())),
+            Ok(()) if records == model.records => recovered = Some((index, (*model).clone())),
             Ok(()) => problems.push("a field's stamp differs".into()),
             Err(problem) => problems.push(problem),
         }
     }
-    let Some((age, recovered)) = recovered else {
+    let Some((index, recovered)) = recovered else {
         panic!(
             "{} came back from a crash holding none of the {} states it could: {problems:?}",
             replica.device,
@@ -544,14 +527,10 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
         );
     };
     if *trace {
-        let newest = candidates.len() - 1;
-        eprintln!(
-            "    {} crashed and came back at state {age}, where 0 is the oldest it could and {newest} the newest",
-            replica.device
-        );
+        let held = if index == 0 { "without" } else { "with" };
+        eprintln!("    {} crashed and came back {held} a write in flight", replica.device);
     }
-    // Opening syncs, so what it found is now durable.
-    replica.states = vec![(recovered, 0)];
+    replica.model = recovered;
     replica.db = Some(db);
 }
 
@@ -585,7 +564,7 @@ fn transact(world: &mut World, r: usize) {
     } = world;
     let replica = &mut replicas[r];
     let device = replica.device.clone();
-    let mut next = replica.model().clone();
+    let mut next = replica.model.clone();
     let mut tx = replica.db.as_mut().expect("open").begin();
     let write_count = if rng.chance(20) { 10 + rng.below(60) } else { 1 + rng.below(4) };
     for _ in 0..write_count {
@@ -644,7 +623,7 @@ fn transact(world: &mut World, r: usize) {
 fn check_changed(world: &World, r: usize, result: starlingdb::Result<Vec<Changed>>, next: &Model) -> starlingdb::Result<()> {
     let mut reported: Vec<Key> = result?.into_iter().map(|record| (record.collection, record.id)).collect();
     reported.sort();
-    let before = &world.replicas[r].model().records;
+    let before = &world.replicas[r].model.records;
     let differing = next.records.iter().filter(|(key, record)| before.get(*key) != Some(*record));
     let expected: Vec<Key> = differing.map(|(key, _)| key.clone()).collect();
     assert_eq!(reported, expected, "the records replica {r} said a merge changed");
@@ -653,8 +632,8 @@ fn check_changed(world: &World, r: usize, result: starlingdb::Result<Vec<Changed
 
 /// Replica `r` merges in everything replica `from` holds, reading its file.
 fn merge_from(world: &mut World, r: usize, from: usize) {
-    let mut next = world.replicas[r].model().clone();
-    for (key, record) in &world.replicas[from].model().records {
+    let mut next = world.replicas[r].model.clone();
+    for (key, record) in &world.replicas[from].model.records {
         merge_into(&mut next.records, key, record);
     }
     let mut other = world.replicas[from].db.take().expect("open");
@@ -724,7 +703,7 @@ fn deliver(world: &mut World) -> Option<usize> {
             request,
         } => {
             // What the request brings is merged in; the rest is only read.
-            let next = with_changes(world.replicas[answerer].model(), &request.changes);
+            let next = with_changes(&world.replicas[answerer].model, &request.changes);
             let size_before = world.replicas[answerer].db().size_bytes().unwrap();
             let answer = world.replicas[answerer].db().answer_sync_within(&request, MIN_SYNC_BUDGET_BYTES);
             if request.changes.is_empty() && answer.is_ok() {
@@ -759,7 +738,7 @@ fn deliver(world: &mut World) -> Option<usize> {
                 return None; // late, or twice: the asker no longer waits for it
             };
             let mut syncing = world.syncing.swap_remove(index);
-            let next = with_changes(world.replicas[asker].model(), &reply.changes);
+            let next = with_changes(&world.replicas[asker].model, &reply.changes);
             let (result, more) = match world.replicas[asker].db().sync_step(&mut syncing.syncer, &reply) {
                 Ok(step) => (Ok(step.changed), step.same.is_none()),
                 Err(error) => (Err(error), false),
@@ -785,8 +764,8 @@ fn deliver(world: &mut World) -> Option<usize> {
 /// Replicas `r` and `other` sync, with nothing lost or late between them. Each ends holding what
 /// both held.
 fn sync(world: &mut World, r: usize, other: usize) {
-    let next = with_changes(world.replicas[r].model(), &changes_of(&world.replicas[other].model().records));
-    let next_other = with_changes(world.replicas[other].model(), &changes_of(&world.replicas[r].model().records));
+    let next = with_changes(&world.replicas[r].model, &changes_of(&world.replicas[other].model.records));
+    let next_other = with_changes(&world.replicas[other].model, &changes_of(&world.replicas[r].model.records));
     assert!(next == next_other, "the model's merge is not the same both ways");
     let mut answering = world.replicas[other].db.take().expect("open");
     let mut changed = Vec::new();
@@ -811,7 +790,7 @@ fn check_world(world: &mut World, written: impl IntoIterator<Item = usize>) {
     let id_count = world.id_count;
     for r in written {
         let replica = &mut world.replicas[r];
-        let model = replica.model().clone();
+        let model = replica.model.clone();
         if let Err(problem) = check(replica.db(), &model, id_count) {
             panic!("{}: {problem}", replica.device);
         }
@@ -819,7 +798,7 @@ fn check_world(world: &mut World, written: impl IntoIterator<Item = usize>) {
     }
     for a in &world.replicas {
         for b in &world.replicas {
-            let same_records = a.model().records == b.model().records;
+            let same_records = a.model.records == b.model.records;
             let same_root = a.db.as_ref().unwrap().root() == b.db.as_ref().unwrap().root();
             assert_eq!(
                 same_root, same_records,
@@ -845,7 +824,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
                 device: device.into(),
                 disk,
                 db: Some(db),
-                states: vec![(Model::default(), 0)],
+                model: Model::default(),
             }
         })
         .collect();
@@ -887,20 +866,9 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
                 }
                 None => "nothing to deliver".into(),
             },
-            90..95 => {
+            _ => {
                 recover(&mut world, r, None);
                 format!("{device} loses power")
-            }
-            _ => {
-                let replica = &mut world.replicas[r];
-                match replica.db.take().expect("open").close() {
-                    // Closing syncs, so from here a crash must lose nothing.
-                    Ok(()) => replica.states = vec![(replica.model().clone(), 0)],
-                    Err(Error::Io(_)) if replica.disk.lock().unwrap().failed => {}
-                    Err(error) => panic!("{device} did not close: {error}"),
-                }
-                recover(&mut world, r, None);
-                format!("{device} closes and reopens")
             }
         };
         if trace {
@@ -929,7 +897,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
     check_world(&mut world, 0..3);
     for replica in &mut world.replicas {
         assert!(
-            all_records(replica.db()).unwrap() == replica.model().records,
+            all_records(replica.db()).unwrap() == replica.model.records,
             "{}'s stamps differ from its model's",
             replica.device
         );
@@ -938,7 +906,7 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
     assert!(roots.iter().all(|root| *root == roots[0]), "the replicas did not converge");
     // And the same again once closed and read back from the disks alone.
     for replica in &mut world.replicas {
-        replica.db.take().expect("open").close().unwrap();
+        replica.db = None;
         replica.db = Some(open(&replica.disk, &replica.device).unwrap());
     }
     check_world(&mut world, 0..3);

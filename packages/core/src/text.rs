@@ -25,14 +25,6 @@ impl Text {
     }
 }
 
-impl Text {
-    /// The address and the length of the buffer this text keeps alive. Two texts with the same
-    /// answer share one buffer.
-    pub fn buffer(&self) -> (usize, usize) {
-        (self.bytes.as_ptr() as usize, self.bytes.len())
-    }
-}
-
 impl From<&str> for Text {
     fn from(text: &str) -> Text {
         Text {

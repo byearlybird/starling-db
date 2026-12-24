@@ -92,7 +92,10 @@ export type Order<T> = {
  * db.query("todos", { where: { done: false }, orderBy: { due: "asc" }, limit: 20 });
  */
 export type Query<T> = {
-  /** When left out, every live record of the collection matches. */
+  /**
+   * When left out, every live record of the collection matches. A condition that is `undefined`
+   * throws, so that a value you forgot to set cannot match more records.
+   */
   where?: Where<T>;
   /**
    * Sorts by the field, then by record ID. It leaves out records that lack a scalar in the field.
@@ -529,7 +532,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
     options?: SyncCallOptions,
   ): Promise<Synced>;
   /**
-   * Flushes and releases the file, so that it can be opened again. Afterwards, the object cannot be
+   * Releases the file, so that it can be opened again. Afterwards, the object cannot be
    * used.
    */
   close(): void;

@@ -234,8 +234,7 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
    */
   verify(): Promise<void>;
   /**
-   * Gives up the file for good, and makes the last commit safe from a power failure. Calls made
-   * after `close` reject with "closed".
+   * Gives up the file for good. Calls made after `close` reject with "closed".
    */
   close(): Promise<void>;
 };

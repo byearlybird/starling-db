@@ -1,5 +1,4 @@
 import { DurableObject } from "cloudflare:workers";
-import type { SyncReply, SyncRequest } from "@starlingdb/core";
 import { CHANGED, GONE_CLOSE_CODE, handleSync } from "@starlingdb/core/http";
 import { Db } from "@starlingdb/core/wasm";
 import { durableFile } from "./durable-file";
@@ -18,6 +17,10 @@ type State = ConstructorParameters<typeof DurableObject>[0];
  *
  * @example
  * export class Tasks extends SyncedObject<Env> {
+ *   constructor(ctx: DurableObjectState, env: Env) {
+ *     super(ctx, env, "tasks-server");
+ *   }
+ *
  *   addTask(id: string, title: string) {
  *     this.db.insert("tasks", id, { title, done: false });
  *     this.changed();
@@ -32,7 +35,7 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
    * `device` names this copy in the records it writes, just as a device's name does on a device.
    * No device may use the same name.
    */
-  constructor(ctx: State, env: Env, device = "server") {
+  constructor(ctx: State, env: Env, device: string) {
     super(ctx, env);
     // An object runs one call at a time, and `Db` is synchronous. So nothing comes between a
     // request's merge and its answer.
@@ -42,21 +45,6 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
   /** Whether `destroy` was called. A destroyed object holds nothing and syncs nothing. */
   get destroyed(): boolean {
     return this.ctx.storage.kv.get<boolean>(DESTROYED_KEY) ?? false;
-  }
-
-  /**
-   * Answers one request of a device's sync. Returns `undefined` once the object is destroyed.
-   * If the request changed the copy here, tells every open socket.
-   *
-   * @throws {DbError} What `Db.answerSync` throws, such as "version" for a request of a newer
-   * protocol.
-   */
-  sync(request: SyncRequest): SyncReply | undefined {
-    if (this.destroyed) return undefined;
-    const before = this.db.root();
-    const reply = this.db.answerSync(request);
-    if (this.db.root() !== before) this.changed();
-    return reply;
   }
 
   /**
@@ -77,7 +65,7 @@ export class SyncedObject<Env = unknown> extends DurableObject<Env> {
 
   /**
    * Tells every device with an open socket that the copy here changed, so the devices sync.
-   * `sync` calls it. Call it yourself after one of your methods writes to `db`.
+   * `fetch` calls it. Call it yourself after one of your methods writes to `db`.
    */
   protected changed(): void {
     for (const socket of this.ctx.getWebSockets()) socket.send(CHANGED);

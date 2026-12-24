@@ -53,7 +53,11 @@ a WebSocket when another device changed it. Extend it, and send it each device's
 ```ts
 import { SyncedObject } from "@starlingdb/cloudflare";
 
-export class UserDb extends SyncedObject {}
+export class UserDb extends SyncedObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, "tasks-server"); // The name this copy writes under. No device may use the same name.
+  }
+}
 
 // In the Worker, once it knows whose object the request is for:
 return userDb.fetch(request);
@@ -84,7 +88,7 @@ Node code converts the request and response:
   </TabItem>
 </Tabs>
 
-Close every copy when the server stops. Otherwise the last write may be lost if the power fails.
+Close every copy when the server stops. This frees each file for the next process that opens it.
 
 <Code code={region(source, "shutdown")} lang="ts" />
 

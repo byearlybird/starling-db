@@ -61,8 +61,7 @@ Bun.serve({ port: 3000, fetch: handle });
 // #endregion
 
 // #region shutdown
-// Close every copy when the server stops. Closing makes each copy's last commit safe from a
-// power failure.
+// Close every copy when the server stops, which removes its lock file.
 process.on("SIGTERM", () => {
   for (const db of copies.values()) db.close();
   process.exit(0);

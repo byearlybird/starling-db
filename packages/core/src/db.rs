@@ -29,7 +29,6 @@ use crate::{Error, Result};
 /// tx.update("todos", "t1", json!({ "done": true }))?;
 /// tx.commit()?;
 /// assert_eq!(db.begin().get("todos", "t1")?.unwrap()["done"], true);
-/// db.close()?;
 /// # Ok::<(), starlingdb::Error>(())
 /// ```
 pub struct Db {
@@ -76,20 +75,6 @@ pub struct Changed {
     pub collection: String,
     /// The record's ID.
     pub id: String,
-}
-
-/// A record that differs between two sets of records. `before` or `after` is `None` where that set
-/// lacks the record.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DecodedDiff {
-    /// The collection the record is in.
-    pub collection: String,
-    /// The record's ID.
-    pub id: String,
-    /// The record as this copy holds it. `None` when this copy does not hold it.
-    pub before: Option<Record>,
-    /// The record as the other copy holds it. `None` when the other copy does not hold it.
-    pub after: Option<Record>,
 }
 
 /// A `DecodedDiff` with each record in its text encoding, as a `Change` holds it. A merge returns
@@ -350,23 +335,6 @@ impl Db {
     /// Lists every record that this store and `other` hold differently, in key order. `before` is
     /// this store's version and `after` is `other`'s. Like `merge_from`, it reads only the parts of
     /// the two trees that differ. It changes neither store.
-    pub fn diff_decoded(&mut self, other: &mut Db) -> Result<Vec<DecodedDiff>> {
-        self.store
-            .diff_to(&mut other.store)?
-            .into_iter()
-            .map(|difference| {
-                let (collection, id) = split_key(&difference.key)?;
-                Ok(DecodedDiff {
-                    collection: collection.into(),
-                    id: id.into(),
-                    before: difference.before.map(|text| records::decode(&text)).transpose()?,
-                    after: difference.after.map(|text| records::decode(&text)).transpose()?,
-                })
-            })
-            .collect()
-    }
-
-    /// `diff`, with each record left in its text encoding.
     pub fn diff(&mut self, other: &mut Db) -> Result<Vec<RecordDiff>> {
         self.store
             .diff_to(&mut other.store)?
@@ -470,12 +438,6 @@ impl Db {
         Ok(changes)
     }
 
-    /// One record in its text encoding, in the form another store needs to merge it. `None` if this
-    /// store has never held the record. For a deleted record, this is the change that deletes it.
-    pub fn change(&mut self, collection: &str, id: &str) -> Result<Option<Change>> {
-        self.change_at(&records::record_key(collection, id)?)
-    }
-
     pub(crate) fn node_pointers(&mut self) -> Result<HashMap<Hash, Pointer>> {
         self.store.node_pointers()
     }
@@ -529,13 +491,6 @@ impl Db {
     /// calls check only what they read, against a cheaper checksum.
     pub fn verify(&self) -> Result<()> {
         self.store.verify()
-    }
-
-    /// Closes the database. A commit's last write is synced only by the next commit, or when the
-    /// database is closed or dropped. Dropping a `Db` syncs too, but cannot say that the sync
-    /// failed. So call `close` where you can act on the error.
-    pub fn close(self) -> Result<()> {
-        self.store.close()
     }
 }
 

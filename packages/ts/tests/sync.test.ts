@@ -357,6 +357,21 @@ test("a value that JSON cannot hold is refused, where it would read back as anot
   expect(await db.get("things", "c")).toEqual({ first: { ok: true }, second: [{ ok: true }] });
 });
 
+test("a query refuses `undefined` in a condition instead of matching more records", async () => {
+  const db = await inMemory("laptop");
+  await db.insert("todos", "a", { title: "Buy milk", done: false });
+  const refused = { code: "invalid", message: expect.stringContaining("at .where.title") };
+  const where = { done: false, title: undefined };
+  await expect(db.query("todos", { where })).rejects.toMatchObject(refused);
+  await expect(db.count("todos", { where })).rejects.toMatchObject(refused);
+  await expect(db.countBy("todos", "done", { where })).rejects.toMatchObject(refused);
+  await expect(db.query("todos", { where: { any: [where] } })).rejects.toMatchObject({
+    message: expect.stringContaining("at .where.any[0].title"),
+  });
+  // An option left `undefined` is an option left out.
+  expect(await db.count("todos", { where: undefined })).toBe(1);
+});
+
 test("an async transaction is refused, and what it does afterwards fails quietly", async () => {
   const db = await inMemory("laptop");
   const unhandled: unknown[] = [];

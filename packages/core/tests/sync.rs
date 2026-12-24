@@ -1,7 +1,10 @@
 // Native only. The npm package's tests run the same rules through the browser build.
 #![cfg(not(target_arch = "wasm32"))]
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::json;
+use starlingdb::file::{File, Storage};
 use starlingdb::{Change, Changed, Db, Error, MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
 
 fn db(device: &str) -> Db {
@@ -915,4 +918,84 @@ fn db_with(device: &str, id: &str) -> Db {
     let mut db = db(device);
     insert(&mut db, id, "Call home");
     db
+}
+
+/// A disk that loses power. `cut_power` puts back the bytes as they were when last synced.
+#[derive(Clone)]
+struct Disk(Arc<Mutex<DiskFile>>);
+
+struct DiskFile {
+    current: File,
+    synced: Vec<u8>,
+}
+
+impl Disk {
+    fn new() -> Disk {
+        Disk(Arc::new(Mutex::new(DiskFile {
+            current: File::in_memory(),
+            synced: Vec::new(),
+        })))
+    }
+
+    fn open(&self, device: &str) -> Db {
+        Db::open_file(File::from_storage(Box::new(self.clone()), device), device).unwrap()
+    }
+
+    /// Loses what was not synced, and opens the database again. `db` runs no destructor, as in a
+    /// real power cut.
+    fn cut_power(&self, db: Db, device: &str) -> Db {
+        std::mem::forget(db);
+        {
+            let mut disk = self.0.lock().unwrap();
+            disk.current = File::from_bytes(disk.synced.clone());
+        }
+        self.open(device)
+    }
+}
+
+impl Storage for Disk {
+    fn len_bytes(&self) -> starlingdb::Result<u64> {
+        self.0.lock().unwrap().current.len_bytes()
+    }
+
+    fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> starlingdb::Result<usize> {
+        self.0.lock().unwrap().current.read_at(buffer, offset_bytes)
+    }
+
+    fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starlingdb::Result<()> {
+        self.0.lock().unwrap().current.write_all_at(bytes, offset_bytes)
+    }
+
+    fn set_len(&self, length_bytes: u64) -> starlingdb::Result<()> {
+        self.0.lock().unwrap().current.set_len(length_bytes)
+    }
+
+    fn sync(&self) -> starlingdb::Result<()> {
+        let mut disk = self.0.lock().unwrap();
+        let mut bytes = vec![0; disk.current.len_bytes()? as usize];
+        disk.current.read_at(&mut bytes, 0)?;
+        disk.synced = bytes;
+        Ok(())
+    }
+}
+
+#[test]
+fn an_edit_after_a_power_cut_wins_over_the_one_synced_before_it() {
+    let disk = Disk::new();
+    let mut phone = disk.open("phone");
+    let mut server = db("server");
+    insert(&mut phone, "a", "original");
+    update(&mut phone, "a", json!({ "title": "z, typed first" }));
+    phone.sync(|request| server.answer_sync(request), |_| {}).unwrap();
+
+    // If the power cut took back the first edit, the second would get the same stamp. The merge would
+    // then keep whichever text is greater, so the first edit's text is the greater one.
+    let mut phone = disk.cut_power(phone, "phone");
+    update(&mut phone, "a", json!({ "title": "a, typed last" }));
+    assert!(phone.sync(|request| server.answer_sync(request), |_| {}).unwrap());
+
+    for db in [&mut phone, &mut server] {
+        let title = db.begin().get("todos", "a").unwrap().unwrap()["title"].clone();
+        assert_eq!(title, "a, typed last", "on {}", db.device());
+    }
 }

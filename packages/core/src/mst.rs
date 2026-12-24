@@ -86,8 +86,6 @@ pub struct Node {
 
 pub trait NodeIo {
     fn load(&mut self, node: Ref) -> Result<Arc<Node>>;
-    /// Says what `node` holds of `key`. A store can answer this without decoding the whole node.
-    fn probe(&mut self, node: Ref, key: &str) -> Result<Probe>;
     /// Returns `node`, loaded from `at`, for the caller to change into its replacement. A node the
     /// transaction made has no other parent and is replaced for good. So it is handed over rather
     /// than copied.
@@ -135,28 +133,15 @@ fn gap_index(entries: &[Entry], key: &str) -> usize {
     entries.partition_point(|entry| &*entry.key < key)
 }
 
-/// What a node holds of one key.
-pub enum Probe {
-    Found(Value),
-    /// The node lacks the key. If the tree holds it, it is under this child.
-    Below(Option<Ref>),
-}
-
-pub fn probe(node: &Node, key: &str) -> Probe {
-    let i = gap_index(&node.entries, key);
-    match node.entries.get(i).filter(|entry| &*entry.key == key) {
-        Some(entry) => Probe::Found(entry.value.clone()),
-        None => Probe::Below(node.children[i]),
-    }
-}
-
 pub fn get(io: &mut impl NodeIo, tree: Option<Ref>, key: &str) -> Result<Option<Value>> {
     let mut current = tree;
-    while let Some(node) = current {
-        match io.probe(node, key)? {
-            Probe::Found(value) => return Ok(Some(value)),
-            Probe::Below(child) => current = child,
+    while let Some(at) = current {
+        let node = io.load(at)?;
+        let i = gap_index(&node.entries, key);
+        if let Some(entry) = node.entries.get(i).filter(|entry| &*entry.key == key) {
+            return Ok(Some(entry.value.clone()));
         }
+        current = node.children[i];
     }
     Ok(None)
 }

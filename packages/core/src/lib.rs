@@ -73,7 +73,7 @@ pub mod slots;
 #[allow(missing_docs)]
 pub mod text;
 
-pub use db::{Change, Changed, Conflict, Db, DecodedDiff, Found, RecordDiff, Side, State, Tx};
+pub use db::{Change, Changed, Conflict, Db, Found, RecordDiff, Side, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
 pub use records::{Field, Record, RecordChange, Stamp, Values};
 pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer};

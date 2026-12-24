@@ -79,7 +79,10 @@ fn every_error_has_a_code() {
     assert_eq!(code(db.insert("todos", "t2", &json!("not an object"))), "invalid");
     assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
     assert_eq!(code(db.count_by("todos", "title", Some(&json!({ "limit": 1 })))), "invalid");
-    assert_eq!(code(db.answer_sync(&json!({ "v": 1, "changes": [{ "collection": "todos" }] }))), "invalid");
+    assert_eq!(
+        code(db.answer_sync(&json!({ "v": 1, "changes": [{ "collection": "todos" }] }))),
+        "invalid"
+    );
     assert_eq!(code(Database::from_bytes(b"not a database".to_vec(), "a")), "damaged");
 
     let path = std::env::temp_dir().join(format!("starlingdb-api-{}.starling", std::process::id()));
@@ -183,20 +186,7 @@ fn copies_merge_diff_and_sync() {
 
     // The other way, as a sync. Each request and answer is JSON, as it would travel.
     ours.insert("todos", "t4", &json!({ "title": "Rest" })).unwrap();
-    let mut arrived = Vec::new();
-    let same = theirs.sync(|request| ours.answer_sync(request), |changed| arrived.push(changed));
-    assert!(same.unwrap());
-    assert_eq!(arrived, [json!([{ "collection": "todos", "id": "t4" }])]);
-    assert_eq!(theirs.root().unwrap(), ours.root().unwrap());
-    let same = theirs.sync(|request| ours.answer_sync(request), |_| panic!("nothing changed"));
-    assert!(same.unwrap());
-
-    // An exchange that fails gives its own error back.
     theirs.insert("todos", "t3", &json!({ "title": "More" })).unwrap();
-    let offline: Result<bool, Box<dyn std::error::Error>> = theirs.sync(|_| Err("offline".into()), |_| ());
-    assert_eq!(offline.unwrap_err().to_string(), "offline");
-
-    // The same sync, one step at a time.
     let mut syncer = ours.start_sync().unwrap();
     let last = loop {
         let reply = theirs.answer_sync(&syncer.request().to_json()).unwrap();
@@ -206,6 +196,7 @@ fn copies_merge_diff_and_sync() {
         }
     };
     assert_eq!((last.changed.len(), last.same), (1, Some(true)));
+    assert_eq!(theirs.root().unwrap(), ours.root().unwrap());
     assert_eq!(
         ours.get("todos", "t3").unwrap().as_deref().map(parsed),
         Some(json!({ "title": "More" }))

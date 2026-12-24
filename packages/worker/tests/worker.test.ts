@@ -381,18 +381,13 @@ test("opening a file twice gives one handle, which closes when both have closed"
   expect(await again.query.count()).toBe(1);
 });
 
-test("the client hears every database's changes, and closes them all", async () => {
+test("closing the client closes every database", async () => {
   const { starling } = setup();
   const one = starling.open("tasks", { file: "one" });
   const two = starling.open("tasks", { file: "two" });
-  let heard = 0;
-  starling.onChange(() => heard++);
-  await one.mutate.add("a", "One");
-  await two.mutate.add("b", "Two");
-  await nextTask();
-  expect(heard).toBe(2);
   await starling.close();
   expect(await rejection(one.query.count())).toBe("that database was closed");
+  expect(await rejection(two.query.count())).toBe("that database was closed");
 });
 
 // Type checks only. `tsc` checks them, and they never run.

@@ -320,7 +320,7 @@ fn main() -> Result<()> {
     });
     println!("| {WRITE_COUNT} deletes, a commit each | {starlingdb_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
 
-    db.close()?;
+    drop(db);
     drop(sqlite);
     std::fs::remove_dir_all(&dir)?;
     Ok(())

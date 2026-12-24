@@ -36,7 +36,7 @@ database on disks held in memory. One seeded random number generator decides eve
 - what a crash loses
 
 After every step, the simulation checks each copy against a model. Each copy must recover from every
-crash with a state it acknowledged, and all copies must converge. Last, the simulation damages bytes
+crash with every write it acknowledged, and all copies must converge. Last, the simulation damages bytes
 of each file. The file must then either refuse to be read or read back what it held. If a seed
 fails, the test prints it. To replay that run exactly, set `SIM_SEED=<seed>`.
 
@@ -184,8 +184,10 @@ records that differ, and repeats until both roots are the same. Each comparison 
 of summaries or keys, and the next one finds the rest. So a sync that moves many records, such as a
 first one, holds little of them in memory at a time.
 
-Some cases need no repair: a lost answer, a copy the server has never seen, or a copy restored from
-a backup. Just sync again.
+Some cases need no repair: a lost answer, or a copy the server has never seen. Just sync again.
+
+After you restore a copy from a backup, sync it before you write to it. Otherwise a new write can get
+the same stamp as one made after the backup, and a merge may keep the older of the two.
 
 ### On Cloudflare
 
@@ -199,7 +201,11 @@ good. Extend it, and send it each device's requests:
 ```js
 import { SyncedObject } from "@starlingdb/cloudflare";
 
-export class UserDb extends SyncedObject {}
+export class UserDb extends SyncedObject {
+  constructor(ctx, env) {
+    super(ctx, env, "tasks-server"); // the name this copy writes under, which no device may use
+  }
+}
 
 // in the Worker, once it knows whose object the request is for:
 return userDb.fetch(request); // a POST is one request of a sync; a WebSocket upgrade listens for changes
@@ -209,14 +215,10 @@ return userDb.fetch(request); // a POST is one request of a sync; a WebSocket up
 | ----------------- | --------------------------------------------------------------------------------------- |
 | `db`              | The copy, for your own methods to read and write.                                       |
 | `fetch(request)`  | Answers a device's sync (410 once destroyed), or accepts its socket.                    |
-| `sync(request)`   | One request of a sync, as a method. Returns `undefined` once destroyed.                 |
 | `changed()`       | Tells every open socket to sync. Call it after one of your methods writes to `db`.      |
 | `accept(...tags)` | Accepts a socket with tags. Use it in your own `fetch` that first checks who is asking. |
 | `destroy()`       | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
 | `destroyed`       | Whether `destroy` was called.                                                           |
-
-The server's copy writes under the device name "server", so no device may use that name. To use
-another name, call `super(ctx, env, "tasks-server")` in your constructor.
 
 `SyncedObject` speaks the protocol that the `sync` option of
 [@starlingdb/worker](packages/worker) expects of a server. The two apps in [`apps/`](apps) use it.
@@ -311,10 +313,9 @@ The apps are built from these packages:
 
 ## Not here yet
 
-- Durability of the newest commit. A commit survives an app crash as soon as `commit` returns. But
-  it survives an operating system crash or a power loss only after the next commit or `close` has
-  run. Such a crash can drop the last commit, and nothing older. Flushing the file to disk twice per
-  commit would close the gap, but each commit would take about twice as long.
+- Safety from a power cut in Rust on macOS. Each commit is synced with `fdatasync`, which survives an
+  operating system crash but doesn't empty the drive's own cache. So a power cut can still drop recent
+  commits. `F_FULLFSYNC` would close the gap, but each commit would take about 3 ms instead of 0.1 ms.
 - Collecting deletions. A deleted record's ID stays retired, and its marker stays in the file.
 - Telling the other tabs what a write changed. The tabs share the database, and must read it again
   to see changes.
