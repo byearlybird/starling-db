@@ -5,7 +5,7 @@ use serde_json::{Value as Json, json};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::api::{self, Database, Operations, Transaction};
+use crate::api::{Database, Operations, Transaction};
 use crate::db::{Changed, Db};
 use crate::file::{File, FileSystemSyncAccessHandle};
 use crate::query::Scalar;
@@ -213,21 +213,6 @@ fn count_by(on: &impl Operations, collection: &str, field: &str, options: &JsVal
     Ok(map)
 }
 
-/// The fields of a record in its text encoding, each as `{ name, stamp, json }`. The stamp is
-/// `<counter>.<device>`, and the value is its JSON text. Returns `undefined` for a deleted record.
-#[wasm_bindgen(js_name = recordFields, skip_typescript)]
-pub fn record_fields(record: &str) -> Thrown<JsValue> {
-    thrown(api::record_fields(record)).map(optional_to_js)
-}
-
-/// How a record differs between two versions, each in its text encoding or left out if there is
-/// none, as `{ before, after, fields }`. `before` and `after` are `"live"`, `"deleted"` or
-/// `"absent"`. `fields` maps each field whose value differs to `{ before, after }`.
-#[wasm_bindgen(js_name = recordDiff, skip_typescript)]
-pub fn record_diff(before: Option<String>, after: Option<String>) -> Thrown<JsValue> {
-    Ok(to_js(&thrown(api::record_diff(before.as_deref(), after.as_deref()))?))
-}
-
 #[wasm_bindgen(js_name = Db, skip_typescript)]
 pub struct WasmDb {
     db: Database,
@@ -350,11 +335,6 @@ impl WasmDb {
         thrown(self.db.deleted_ids(collection, limit))
     }
 
-    #[wasm_bindgen(js_name = deletedCount)]
-    pub fn deleted_count(&self, collection: &str) -> Thrown<usize> {
-        thrown(self.db.deleted_count(collection))
-    }
-
     /// The database's whole file, to save elsewhere or to open with `memoryFile`.
     #[wasm_bindgen(js_name = toBytes)]
     pub fn to_bytes(&self) -> Thrown<Vec<u8>> {
@@ -373,41 +353,10 @@ impl WasmDb {
         count_by(&self.db, collection, field, &options)
     }
 
-    /// Merges in every record of another open database that differs from this one's. Returns the
-    /// records it changed here as `{ collection, id, before, after }`. `before` and `after` are the
-    /// record before and after the merge, each in its text encoding. `before` is left out if this
-    /// database did not hold the record.
-    #[wasm_bindgen(js_name = mergeFrom)]
-    pub fn merge_from(&self, other: &WasmDb) -> Thrown<JsValue> {
-        Ok(to_js(&thrown(self.db.merge_from(&other.db))?))
-    }
-
-    /// Lists every record that this database and `other` hold differently, in key order, as
-    /// `{ collection, id, before, after }`. `before` is this database's record and `after` is the
-    /// other's, each in its text encoding, or left out if that database has never held the record.
-    /// It reads only the parts of the two files that differ, and changes neither.
-    pub fn diff(&self, other: &WasmDb) -> Thrown<JsValue> {
-        Ok(to_js(&thrown(self.db.diff(&other.db))?))
-    }
-
-    /// Lists the edits that merging `other` into this database would drop, judged against `base`,
-    /// where the two last agreed. Each is `{ collection, id, field, base, ours, theirs, kept }` for
-    /// a field that both sides set, or `{ collection, id, deletedBy, dropped, kept }` for a record
-    /// that one side deleted and the other edited. It changes none of the three databases.
-    pub fn conflicts(&self, other: &WasmDb, base: &WasmDb) -> Thrown<JsValue> {
-        Ok(to_js(&thrown(self.db.conflicts(&other.db, &base.db))?))
-    }
-
     /// Reads everything in the file and checks it against its hashes. Throws where the file is
     /// damaged.
     pub fn verify(&self) -> Thrown<()> {
         thrown(self.db.verify())
-    }
-
-    /// Every record as `{ collection, id, record }`, in key order, with the record in its text
-    /// encoding. It reads the whole file.
-    pub fn changes(&self) -> Thrown<JsValue> {
-        Ok(to_js(&thrown(self.db.changes())?))
     }
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
@@ -543,11 +492,6 @@ impl WasmTx {
     #[wasm_bindgen(js_name = deletedIds)]
     pub fn deleted_ids(&self, collection: &str, limit: Option<usize>) -> Thrown<Vec<String>> {
         thrown(self.tx.deleted_ids(collection, limit))
-    }
-
-    #[wasm_bindgen(js_name = deletedCount)]
-    pub fn deleted_count(&self, collection: &str) -> Thrown<usize> {
-        thrown(self.tx.deleted_count(collection))
     }
 
     #[wasm_bindgen(js_name = countBy)]

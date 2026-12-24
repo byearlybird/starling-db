@@ -158,14 +158,13 @@ function syncDirectory(path: string) {
  * Opens the file at `path`, and creates it empty if it is not there. Its directory must exist.
  * The file belongs to this process alone until it is closed. `Db.close` closes it.
  *
- * @throws {DbError} "not-found" if the file is missing and `create` is `false`, or if its
- * directory is missing. "invalid" if `path` is a directory. "busy" if another `Db` has the file
- * open. "io" if the system refuses it, such as for want of permission. The system's own error is
- * the `cause`.
+ * @throws {DbError} "not-found" if its directory is missing. "invalid" if `path` is a directory.
+ * "busy" if another `Db` has the file open. "io" if the system refuses it, such as for want of
+ * permission. The system's own error is the `cause`.
  */
-export function diskFile(path: string, { create = true }: { create?: boolean } = {}): SyncFile {
+export function diskFile(path: string): SyncFile {
   try {
-    return openDiskFile(path, create);
+    return openDiskFile(path);
   } catch (error) {
     if (!(error as NodeJS.ErrnoException).syscall) throw error;
     const errno = (error as NodeJS.ErrnoException).code;
@@ -174,7 +173,7 @@ export function diskFile(path: string, { create = true }: { create?: boolean } =
   }
 }
 
-function openDiskFile(path: string, create: boolean): SyncFile {
+function openDiskFile(path: string): SyncFile {
   // Use one name for the file, however it was reached, so that every open of it meets the same lock.
   const full = existsSync(path)
     ? realpathSync(path)
@@ -183,8 +182,8 @@ function openDiskFile(path: string, create: boolean): SyncFile {
   const token = lock(path, lockPath);
   let descriptor: number;
   try {
-    descriptor = openSync(full, constants.O_RDWR | (create ? constants.O_CREAT : 0));
-    if (create) syncDirectory(full); // makes a new file's name durable
+    descriptor = openSync(full, constants.O_RDWR | constants.O_CREAT);
+    syncDirectory(full); // makes a new file's name durable
   } catch (error) {
     rmSync(lockPath, { force: true });
     throw error;

@@ -6,7 +6,7 @@ import { initSync } from "@starlingdb/core/wasm";
 
 initSync({ module });
 
-export { Db, recordDiff, recordFields } from "@starlingdb/core/wasm";
+export { Db } from "@starlingdb/core/wasm";
 export type * from "@starlingdb/core/wasm";
 export { memoryFile } from "@starlingdb/core";
 export type { SyncReply, SyncRequest } from "@starlingdb/core";

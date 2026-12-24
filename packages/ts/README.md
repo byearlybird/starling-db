@@ -96,7 +96,7 @@ them yourself only for a runtime that no entry covers, and expect them to change
 - [Syncing through a server](https://starlingdb.dev/guides/server/)
 - [The source, and what is not here yet](https://github.com/byearlybird/starlingdb#readme)
 
-For Cloudflare Durable Objects, see `@starlingdb/cloudflare`. For a shell, see `@starlingdb/cli`.
+For Cloudflare Durable Objects, see `@starlingdb/cloudflare`.
 
 ## License
 

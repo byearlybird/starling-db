@@ -93,17 +93,14 @@ fn main() -> Result<()> {
     let sorted_ms = time(&mut || db.begin().query("todos", &sorted).map(drop))?;
     let count_ms = time(&mut || db.begin().count("todos", &filter).map(drop))?;
 
-    // A merge and a sync, each bringing a copy 1,000 changed records. Then a sync with nothing new.
-    let mut by_file = open(dir, "crud-by-file", "phone")?;
-    let mut by_sync = open(dir, "crud-by-sync", "tablet")?;
-    by_file.merge_from(&mut db)?;
-    by_sync.sync(|request| db.answer_sync(request), drop)?;
+    // A sync that brings a copy 1,000 changed records. Then a sync with nothing new.
+    let mut copy = open(dir, "crud-copy", "phone")?;
+    copy.sync(|request| db.answer_sync(request), drop)?;
     let mut tx = db.begin();
     for version in 0..SMALL_COMMITS {
         tx.update("todos", &id_of(random_index()), json!({ "title": format!("changed {version}") }))?;
     }
     tx.commit()?;
-    let merge_from_ms = time(&mut || by_file.merge_from(&mut db).map(drop))?;
     // How many requests the sync takes, and how many bytes of JSON go each way.
     let (mut requests, mut sent_bytes, mut received_bytes) = (0, 0, 0);
     let sync_ms = time(&mut || {
@@ -114,18 +111,17 @@ fn main() -> Result<()> {
             received_bytes += reply.to_json().to_string().len();
             Ok(reply)
         };
-        by_sync.sync(exchange, drop).map(drop)
+        copy.sync(exchange, drop).map(drop)
     })?;
-    let in_sync_ms = time(&mut || by_sync.sync(|request| db.answer_sync(request), drop).map(drop))?;
-    assert_eq!(by_file.root(), db.root());
-    assert_eq!(by_sync.root(), db.root());
+    let in_sync_ms = time(&mut || copy.sync(|request| db.answer_sync(request), drop).map(drop))?;
+    assert_eq!(copy.root(), db.root());
 
     println!(
         "{}",
         json!({
             "loadMs": load_ms, "insertMs": insert_ms, "updateMs": update_ms, "deleteMs": delete_ms, "getMs": get_ms,
             "queryMs": query_ms, "sortedMs": sorted_ms, "countMs": count_ms,
-            "mergeFromMs": merge_from_ms, "syncMs": sync_ms, "syncRequests": requests,
+            "syncMs": sync_ms, "syncRequests": requests,
             "syncSentBytes": sent_bytes, "syncReceivedBytes": received_bytes, "inSyncMs": in_sync_ms,
         })
     );

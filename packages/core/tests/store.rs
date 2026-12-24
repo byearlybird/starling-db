@@ -1,8 +1,12 @@
 // Native only. The browser build has its own tests in tests/web.rs.
 #![cfg(not(target_arch = "wasm32"))]
 
-use starlingdb::slots::SlotStore;
-use starlingdb::slots::{Difference, slot_size_for};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use starlingdb::hash::Hash;
+use starlingdb::mst::{Node, parse_summary};
+use starlingdb::slots::{SlotStore, slot_size_for};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("starlingdb-test-{}", std::process::id()));
@@ -10,6 +14,16 @@ fn temp_path(name: &str) -> std::path::PathBuf {
     let path = dir.join(name);
     let _ = std::fs::remove_file(&path);
     path
+}
+
+/// Every node of the store's tree, by hash, as another copy reads it from its summary.
+fn summarized_nodes(store: &mut SlotStore) -> HashMap<Hash, Arc<Node>> {
+    let pointers = store.node_pointers().unwrap();
+    let nodes = pointers.values().map(|pointer| {
+        let (hash, node) = parse_summary(&store.summary(pointer).unwrap()).unwrap();
+        (hash, Arc::new(node))
+    });
+    nodes.collect()
 }
 
 #[test]
@@ -95,7 +109,18 @@ fn diff_finds_exactly_the_keys_whose_values_differ() {
         store
     });
     let [a, b] = &mut stores;
-    assert_eq!(a.diff_to(b).unwrap(), []);
+    // Each key that differs, with whether each store holds it.
+    let diff = |a: &mut SlotStore, b: &mut SlotStore| {
+        let (pointers, nodes) = (a.node_pointers().unwrap(), summarized_nodes(b));
+        let mut found = Vec::new();
+        let ended = a.diff_remote(&pointers, b.root(), &nodes, &mut |difference| {
+            found.push((difference.key.to_string(), difference.before.is_some(), difference.after.is_some()));
+            true
+        });
+        assert!(ended.unwrap());
+        found
+    };
+    assert_eq!(diff(a, b), []);
 
     let long = "long ".repeat(200); // stored in a slot of its own
     let mut tx = b.begin();
@@ -104,21 +129,13 @@ fn diff_finds_exactly_the_keys_whose_values_differ() {
     tx.put("k9999", "added").unwrap();
     tx.delete("k2500").unwrap();
     tx.commit().unwrap();
-
-    let difference = |key: &str, before: Option<&str>, after: Option<&str>| Difference {
-        key: key.into(),
-        before: before.map(Into::into),
-        after: after.map(Into::into),
-    };
-    assert_eq!(
-        a.diff_to(b).unwrap(),
-        [
-            difference("k0500", Some("value 500"), Some("changed")),
-            difference("k1500", Some("value 1500"), Some(&long)),
-            difference("k2500", Some("value 2500"), None),
-            difference("k9999", None, Some("added")),
-        ]
-    );
+    let expected = [
+        ("k0500", true, true),
+        ("k1500", true, true),
+        ("k2500", true, false),
+        ("k9999", false, true),
+    ];
+    assert_eq!(diff(a, b), expected.map(|(key, before, after)| (key.to_string(), before, after)));
 }
 
 #[test]
@@ -146,20 +163,13 @@ fn a_tree_elsewhere_is_compared_through_the_summaries_of_the_nodes_it_does_not_s
     // Each summary names its node: it parses to a node with the same hash.
     for (hash, pointer) in &pointers {
         let summary = ours.summary(pointer).unwrap();
-        assert_eq!(starlingdb::mst::parse_summary(&summary).unwrap().0, *hash);
+        assert_eq!(parse_summary(&summary).unwrap().0, *hash);
     }
 
     // The only nodes of theirs that we lack are the few on the path to the key that differs. From
     // their summaries and our own nodes, the difference is that one key.
-    let theirs_pointers = theirs.node_pointers().unwrap();
-    let fetched: std::collections::HashMap<_, _> = theirs_pointers
-        .iter()
-        .filter(|(hash, _)| !pointers.contains_key(*hash))
-        .map(|(_, pointer)| {
-            let (hash, node) = starlingdb::mst::parse_summary(&theirs.summary(pointer).unwrap()).unwrap();
-            (hash, std::sync::Arc::new(node))
-        })
-        .collect();
+    let mut fetched = summarized_nodes(&mut theirs);
+    fetched.retain(|hash, _| !pointers.contains_key(hash));
     assert!((1..8).contains(&fetched.len()), "{} nodes", fetched.len());
     let mut keys = Vec::new();
     ours.diff_remote(&pointers, theirs.root(), &fetched, &mut |difference| {

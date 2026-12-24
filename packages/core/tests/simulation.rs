@@ -17,10 +17,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
 use starlingdb::file::{File, Storage};
-use starlingdb::records::{decode, encode};
-use starlingdb::{
-    Change, Changed, Db, Error, Field, Found, MIN_SYNC_BUDGET_BYTES, Query, Record, Stamp, State, SyncReply, SyncRequest, Syncer, Values,
-};
+use starlingdb::records::{Field, Record, decode, encode};
+use starlingdb::{Change, Changed, Db, Error, Found, MIN_SYNC_BUDGET_BYTES, Query, Stamp, State, SyncReply, SyncRequest, Syncer, Values};
 
 /// SplitMix64: small, and good enough to pick what happens next.
 struct Rng(u64);
@@ -187,7 +185,7 @@ fn merged(ours: Option<&Record>, theirs: &Record) -> Record {
     for (name, theirs) in theirs {
         // A device that lost a write to a crash would write its next one with the same stamp.
         if let Some(ours) = fields.get(name).filter(|ours| ours.stamp == theirs.stamp) {
-            assert_eq!(ours.value, theirs.value, "two writes of {name} hold the stamp {}", ours.stamp);
+            assert_eq!(ours.value, theirs.value, "two writes of {name} hold the stamp {:?}", ours.stamp);
         }
         if fields.get(name).is_none_or(|ours| rank(theirs) > rank(ours)) {
             fields.insert(name.clone(), theirs.clone());
@@ -637,8 +635,7 @@ fn merge_from(world: &mut World, r: usize, from: usize) {
         merge_into(&mut next.records, key, record);
     }
     let mut other = world.replicas[from].db.take().expect("open");
-    let result = world.replicas[r].db().merge_from(&mut other);
-    let result = result.map(|changed| changed.into_iter().map(Into::into).collect());
+    let result = other.changes().and_then(|changes| world.replicas[r].db().merge(&changes));
     world.replicas[from].db = Some(other);
     let result = check_changed(world, r, result, &next);
     settle(world, r, result, next);

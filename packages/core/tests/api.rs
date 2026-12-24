@@ -1,10 +1,10 @@
-// Tests `api`, the JSON API that every language's binding exposes, as a binding would call it.
+// Tests `api`, the JSON API that a binding to another language exposes, as a binding would call it.
 // Native only. tests/web.rs runs the JavaScript binding in a browser.
 #![cfg(not(target_arch = "wasm32"))]
 
 use serde_json::{Value as Json, json};
 use starlingdb::Error;
-use starlingdb::api::{Database, Operations, record_diff, record_fields};
+use starlingdb::api::{Database, Operations};
 
 fn open(device: &str) -> Database {
     Database::in_memory(device).unwrap()
@@ -57,7 +57,6 @@ fn reads_and_writes_cross_as_json() {
     assert_eq!(db.state("todos", "t2").unwrap(), json!({ "kind": "deleted" }));
     assert_eq!(db.state("todos", "t3").unwrap(), json!({ "kind": "absent" }));
     assert_eq!(db.deleted_ids("todos", None).unwrap(), ["t2"]);
-    assert_eq!(db.deleted_count("todos").unwrap(), 1);
     assert_eq!(db.root().unwrap().unwrap().len(), 32);
 }
 
@@ -150,11 +149,10 @@ fn a_transaction_commits_all_or_nothing() {
 }
 
 #[test]
-fn copies_merge_diff_and_sync() {
+fn copies_sync() {
     let ours = open("a");
     ours.insert("todos", "t1", &json!({ "title": "Buy milk", "done": false })).unwrap();
     ours.insert("todos", "t2", &json!({ "title": "Ship", "done": false })).unwrap();
-    let base = Database::from_bytes(ours.to_bytes().unwrap(), "base").unwrap();
     let theirs = Database::from_bytes(ours.to_bytes().unwrap(), "b").unwrap();
     assert_eq!(ours.size_bytes().unwrap(), ours.to_bytes().unwrap().len() as u64);
 
@@ -162,40 +160,23 @@ fn copies_merge_diff_and_sync() {
     theirs.update("todos", "t1", &json!({ "title": "Buy soy milk" })).unwrap();
     theirs.delete("todos", "t2").unwrap();
 
-    let differences = ours.diff(&theirs).unwrap();
-    assert_eq!(differences.as_array().unwrap().len(), 2);
-    assert_eq!(differences[0]["id"], "t1");
-    let compared = record_diff(differences[0]["before"].as_str(), differences[0]["after"].as_str()).unwrap();
-    assert_eq!(
-        compared["fields"],
-        json!({ "title": { "before": "Buy oat milk", "after": "Buy soy milk" } })
-    );
-
-    let conflicts = ours.conflicts(&theirs, &base).unwrap();
-    assert_eq!(conflicts[0]["field"], "title");
-    assert_eq!(conflicts[0]["base"], "Buy milk");
-    assert_eq!(code(ours.conflicts(&theirs, &theirs)), "invalid");
-
-    // A database holds nothing that differs from itself. A second handle is the same database.
-    assert_eq!(ours.diff(&ours.clone()).unwrap(), json!([]));
-    assert_eq!(ours.merge_from(&ours).unwrap(), json!([]));
-
-    let merged = ours.merge_from(&theirs).unwrap();
-    assert_eq!(merged.as_array().unwrap().len(), 2);
-    assert_eq!(ours.state("todos", "t2").unwrap(), json!({ "kind": "deleted" }));
-
-    // The other way, as a sync. Each request and answer is JSON, as it would travel.
     ours.insert("todos", "t4", &json!({ "title": "Rest" })).unwrap();
     theirs.insert("todos", "t3", &json!({ "title": "More" })).unwrap();
+    // Each request and answer is JSON, as it would travel.
     let mut syncer = ours.start_sync().unwrap();
-    let last = loop {
+    let mut changed = Vec::new();
+    let same = loop {
         let reply = theirs.answer_sync(&syncer.request().to_json()).unwrap();
         let step = ours.sync_step(&mut syncer, &reply).unwrap();
-        if step.same.is_some() {
-            break step;
+        changed.extend(step.changed.into_iter().map(|record| record.id));
+        if let Some(same) = step.same {
+            break same;
         }
     };
-    assert_eq!((last.changed.len(), last.same), (1, Some(true)));
+    changed.sort();
+    assert!(same);
+    assert_eq!(changed, ["t1", "t2", "t3"]);
+    assert_eq!(ours.state("todos", "t2").unwrap(), json!({ "kind": "deleted" }));
     assert_eq!(theirs.root().unwrap(), ours.root().unwrap());
     assert_eq!(
         ours.get("todos", "t3").unwrap().as_deref().map(parsed),
@@ -203,16 +184,6 @@ fn copies_merge_diff_and_sync() {
     );
 
     ours.verify().unwrap();
-}
-
-#[test]
-fn a_record_text_takes_apart_into_fields() {
-    let db = open("a");
-    db.insert("todos", "t1", &json!({ "title": "Buy milk", "tags": ["home"] })).unwrap();
-    let record = db.changes().unwrap()[0]["record"].as_str().unwrap().to_owned();
-    let fields = record_fields(&record).unwrap().unwrap();
-    assert_eq!(fields[1], json!({ "name": "title", "stamp": "1.a", "json": "\"Buy milk\"" }));
-    assert_eq!(record_fields("deleted").unwrap(), None);
 }
 
 #[test]
@@ -224,82 +195,6 @@ fn a_closed_database_refuses_every_call() {
     assert_eq!(code(other.get("todos", "t1")), "closed");
     assert_eq!(code(other.root()), "closed");
     assert_eq!(code(other.transaction(|_| Ok::<_, Error>(()))), "closed");
-}
-
-#[test]
-fn threads_share_a_database() {
-    let db = open("a");
-    let other = open("b");
-    std::thread::scope(|scope| {
-        for thread in 0..4 {
-            let (db, other) = (&db, &other);
-            scope.spawn(move || {
-                for n in 0..50 {
-                    let id = format!("{thread}-{n}");
-                    db.insert("todos", &id, &json!({ "n": n })).unwrap();
-                    other.insert("notes", &id, &json!({ "n": n })).unwrap();
-                    // Each pair of threads names the two databases the other way round.
-                    match thread % 2 {
-                        0 => db.merge_from(other).unwrap(),
-                        _ => other.merge_from(db).unwrap(),
-                    };
-                }
-            });
-        }
-    });
-    db.merge_from(&other).unwrap();
-    other.merge_from(&db).unwrap();
-    assert_eq!(db.count("todos", None).unwrap(), 200);
-    assert_eq!(db.count("notes", None).unwrap(), 200);
-    assert_eq!(db.root().unwrap(), other.root().unwrap());
-}
-
-#[test]
-fn a_call_from_another_thread_waits_for_a_transaction() {
-    use std::sync::mpsc::channel;
-    use std::time::Duration;
-
-    let db = open("a");
-    let other = open("b");
-    other.insert("todos", "theirs", &json!({ "n": 0 })).unwrap();
-    let (inside, is_inside) = channel();
-    let (go_on, may_go_on) = channel::<()>();
-    let (done, is_done) = channel();
-    std::thread::scope(|scope| {
-        let db = &db;
-        scope.spawn(move || {
-            db.transaction(|tx| -> Result<(), Error> {
-                tx.insert("todos", "first", &json!({ "n": 1 }))?;
-                // Inside the function, a call on the database itself is still refused at once.
-                assert_eq!(code(db.count("todos", None)), "invalid");
-                inside.send(()).unwrap();
-                may_go_on.recv().unwrap();
-                tx.insert("todos", "second", &json!({ "n": 2 }))
-            })
-            .unwrap();
-        });
-        is_inside.recv().unwrap();
-        // Each of these waits. None fails, and none runs between the transaction's writes and its
-        // commit. A call that takes two databases waits without keeping the other one locked.
-        let waiters = [
-            scope.spawn(|| db.insert("todos", "third", &json!({ "n": 3 })).map(|()| 0)),
-            scope.spawn(|| db.count("todos", None)),
-            scope.spawn(|| db.merge_from(&other).map(|_| 0)),
-            scope.spawn(|| db.transaction(|tx| tx.count("todos", None))),
-        ];
-        let done = &done;
-        for waiter in waiters {
-            scope.spawn(move || done.send(waiter.join().unwrap()).unwrap());
-        }
-        assert!(is_done.recv_timeout(Duration::from_millis(200)).is_err(), "a call did not wait");
-        other.insert("todos", "meanwhile", &json!({ "n": 4 })).unwrap(); // not locked by a waiter
-        go_on.send(()).unwrap();
-        for _ in 0..4 {
-            let count = is_done.recv_timeout(Duration::from_secs(10)).expect("a call never ran").unwrap();
-            assert!(count == 0 || count >= 2, "a call saw half a transaction: {count} records");
-        }
-    });
-    assert_eq!(db.count("todos", None).unwrap(), 5);
 }
 
 #[test]

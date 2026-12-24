@@ -32,8 +32,8 @@
 //! tx.update("todos", "t1", json!({ "done": true }))?;
 //! tx.commit()?;
 //!
-//! // The copies merge in any order, and then hold the same records.
-//! laptop.merge_from(&mut phone)?;
+//! // A sync merges each copy into the other, so both then hold the same records.
+//! laptop.sync(|request| phone.answer_sync(request), |_changed| {})?;
 //! assert_eq!(laptop.root(), phone.root());
 //! let done = laptop.begin().query("todos", &Query::parse(&json!({ "where": { "done": true } }))?)?;
 //! assert_eq!(done[0].id, "t1");
@@ -42,7 +42,7 @@
 #![warn(missing_docs)]
 
 pub mod api;
-/// The database: [`Db`], its transaction [`Tx`], and what merges and diffs give back.
+/// The database: [`Db`], its transaction [`Tx`], and what merges give back.
 pub mod db;
 /// The file a database reads and writes, and the [`Storage`](file::Storage) a host supplies for one.
 pub mod file;
@@ -73,9 +73,9 @@ pub mod slots;
 #[allow(missing_docs)]
 pub mod text;
 
-pub use db::{Change, Changed, Conflict, Db, Found, RecordDiff, Side, State, Tx};
+pub use db::{Change, Changed, Db, Found, State, Tx};
 pub use query::{Direction, Filter, Op, OrderBy, Query, Scalar};
-pub use records::{Field, Record, RecordChange, Stamp, Values};
+pub use records::{Stamp, Values};
 pub use sync::{MIN_SYNC_BUDGET_BYTES, SYNC_BUDGET_BYTES, SYNC_VERSION, SyncReply, SyncRequest, SyncStep, Syncer};
 
 /// Why a call failed. `code` names the kind in one word, the same in every language's API.

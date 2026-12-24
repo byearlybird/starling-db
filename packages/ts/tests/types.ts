@@ -89,8 +89,6 @@ const byList: Map<string | null | undefined, number> = db.countBy("todos", "list
 // @ts-expect-error copies merge through `sync`, and writes go together in a transaction
 db.merge([{ collection: "todos", id: "t1", record: "deleted" }]);
 // @ts-expect-error the same
-db.mergeFrom(db);
-// @ts-expect-error the same
 db.write([{ op: "update", collection: "todos", id: "t1", values: { priority: 1 } }]);
 
 const title: string | undefined = db.transaction((tx) => {

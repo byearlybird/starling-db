@@ -27,10 +27,25 @@ write instead.
 
 ### Removed
 
+- **The command line tool, `@starlingdb/cli`.** To look into a file, open it in `@starlingdb/editor`. To
+  merge two files, open both with `Db` and call `sync`.
+- **`Db.diff`, `Db.conflicts`, `recordDiff` and `recordFields`,** with the types `Conflict`, `RecordChange`,
+  `RecordDiff`, `RecordField` and `Side`. Only the command line tool used them. To see what a sync changed, pass
+  `onChange` to `sync`.
+- **`deletedCount`.** Use the length of `deletedIds`.
+- **The `create` option of `diskFile`.** It always creates a missing file. To refuse one, check for it first.
 - **The client's `onChange` in `@starlingdb/worker`.** Call `onChange` on each database.
 - **`SyncedObject.sync`.** Send the request to `fetch`, or answer it with `this.db.answerSync`.
-- **Rust: `Db::diff_decoded`, `Db::change` and `api::Database::sync`.** Use `diff`, `changes`, and
-  `start_sync` with `sync_step`.
+- **Rust: `merge_from`,** on `Db` and in `api`. To merge two files, open both and sync them:
+  `ours.sync(|request| theirs.answer_sync(request), |_changed| {})`.
+- **Rust: every call that compares two copies.** These are `Db::diff`, `Db::diff_decoded`, `Db::conflicts` and
+  `records::compare`, and in `api`, `diff`, `conflicts`, `record_fields` and `record_diff`.
+- **Rust: `Record` and `Field`,** the decoded form of a record, and `Display` for `Stamp`. Read a record with
+  `Tx::get` and its stamps with `Tx::stamps`.
+- **Rust: `Db::change`, `Tx::deleted_count` and `api::Database::sync`.** Use `changes`, the length of
+  `deleted_ids`, and `start_sync` with `sync_step`. In `api`, `changes` is gone too: sync instead.
+- **Rust: the locking in `api`.** An `api::Database` stays on the thread that opened it. A `Db` can still move
+  between threads.
 - **Rust: `Db::close`.** Drop the `Db`. There is nothing left to flush.
 
 ### Fixed

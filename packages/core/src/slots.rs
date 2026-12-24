@@ -300,14 +300,6 @@ impl Cache {
     }
 }
 
-/// A key whose value differs between two trees. A value is `None` where that tree lacks the key.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Difference {
-    pub key: Text,
-    pub before: Option<Text>,
-    pub after: Option<Text>,
-}
-
 pub struct SlotStore {
     file: File,
     current: Meta,
@@ -409,35 +401,6 @@ impl SlotStore {
             nodes,
             blobs,
         })
-    }
-
-    /// Every key whose value differs between this store's tree (`before`) and `other`'s tree
-    /// (`after`), in key order. It skips subtrees that the two stores share without reading them.
-    pub fn diff_to(&mut self, other: &mut SlotStore) -> Result<Vec<Difference>> {
-        let (before, after) = (self.current.root, other.current.root);
-        let mut differences = Vec::new();
-        mst::diff(
-            &mut |side, pointer| match side {
-                mst::Side::Before => self.load_node(&pointer).map(Some),
-                mst::Side::After => other.load_node(&pointer).map(Some),
-            },
-            before,
-            after,
-            &mut |difference| {
-                differences.push(difference);
-                true
-            },
-        )?;
-        differences
-            .into_iter()
-            .map(|difference| {
-                Ok(Difference {
-                    key: difference.key,
-                    before: difference.before.map(|value| self.stored_value(&value)).transpose()?,
-                    after: difference.after.map(|value| other.stored_value(&value)).transpose()?,
-                })
-            })
-            .collect()
     }
 
     pub fn size_bytes(&self) -> Result<u64> {

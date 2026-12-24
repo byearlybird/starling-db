@@ -1,9 +1,9 @@
 ---
 title: Run agents in parallel
-description: Give each agent its own copy of the database so they all write at once, then merge the copies back. Do it with the starlingdb command line tool or with TypeScript.
+description: Give each agent its own copy of the database so they all write at once, then merge the copies back.
 ---
 
-import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
+import { Code } from "@astrojs/starlight/components";
 import { region } from "../../snippet";
 import ts from "../../../snippets/agents.ts?raw";
 
@@ -14,133 +14,31 @@ take turns.
 Merges give the same result in any order, and a failed agent costs nothing: just don't merge its
 copy.
 
-Choose how your agents work with the database:
-
-- **Command line:** the `starlingdb` tool. Any agent that can run a shell command can use it, so it
-  suits coding agents.
-- **TypeScript:** your program opens a copy for each agent in memory with `@starlingdb/core`.
-
 ## 1. Give each agent a copy
-
-<Tabs syncKey="agents-tool">
-<TabItem label="Command line">
-
-Install the tool with `npm install -g @starlingdb/cli`.
-
-Copy the database file once for each agent, plus one more as the base. The base is the file as it
-was when the agents started; a merge uses it to report clashing edits.
-
-```sh
-for agent in formatter enricher deduper; do
-  cp crm.starling $agent.starling
-done
-cp crm.starling base.starling
-```
-
-Copy a file only while no command is writing to it.
-
-</TabItem>
-<TabItem label="TypeScript">
 
 Get the main database as bytes, then open one copy for each agent from those bytes. Give each copy
 a different device name.
 
 <Code code={region(ts, "fork")} lang="ts" />
 
-</TabItem>
-</Tabs>
-
 ## 2. Let the agents work
-
-<Tabs syncKey="agents-tool">
-<TabItem label="Command line">
-
-Tell each agent which file is its own. For example, add this to a coding agent's instructions:
-
-```text
-Your database is enricher.starling. Run `starlingdb help` to learn the commands.
-Read and write only that file.
-```
-
-The agents run at the same time, each writing only its own file:
-
-```sh
-starlingdb write formatter.starling '{ "op": "update", "collection": "contacts", "id": "a3f9c1", "values": { "name": "Ada Lindqvist" } }'
-starlingdb write enricher.starling '{ "op": "update", "collection": "contacts", "id": "a3f9c1", "values": { "title": "Head of Data" } }'
-starlingdb write deduper.starling '{ "op": "delete", "collection": "contacts", "id": "7be210" }'
-```
-
-</TabItem>
-<TabItem label="TypeScript">
 
 Run the agents. They don't need to know about each other.
 
 <Code code={region(ts, "work")} lang="ts" />
 
-</TabItem>
-</Tabs>
-
 ## 3. Check a copy before you merge it
 
-You can't undo a merge, so if you don't trust an agent's work, read its copy first.
-
-<Tabs syncKey="agents-tool">
-<TabItem label="Command line">
-
-`diff` lists the records the agent changed, field by field:
-
-```sh
-starlingdb diff crm.starling enricher.starling
-```
-
-```json
-{
-  "sameRecords": false,
-  "differences": [
-    {
-      "collection": "contacts",
-      "id": "a3f9c1",
-      "fields": { "title": { "before": null, "after": "Head of Data" } }
-    }
-  ]
-}
-```
-
-</TabItem>
-<TabItem label="TypeScript">
-
-A copy is a database, so you can query it. Merge it only if it looks right.
+You can't undo a merge. A copy is a database, so if you don't trust an agent's work, query its copy
+first, and merge it only if it looks right.
 
 <Code code={region(ts, "review")} lang="ts" />
 
-</TabItem>
-</Tabs>
-
 ## 4. Merge the copies back
-
-<Tabs syncKey="agents-tool">
-<TabItem label="Command line">
-
-Merge each copy into the main file, in any order:
-
-```sh
-for agent in formatter enricher deduper; do
-  starlingdb merge crm.starling $agent.starling --base=base.starling
-done
-```
-
-Each merge prints the records it changed in `changed`, and the edits it dropped in `conflicts`.
-When you're done, delete the copies and the base.
-
-</TabItem>
-<TabItem label="TypeScript">
 
 Sync the main database with each copy. A sync sends only the records that differ.
 
 <Code code={region(ts, "merge")} lang="ts" />
-
-</TabItem>
-</Tabs>
 
 ## Avoid lost edits
 
@@ -157,9 +55,6 @@ you which. To avoid losing work:
 
 - **Remember that a deletion always wins,** even over another agent's change to the same record.
 
-To see the edits a merge drops, use the command line with `--base` and read `conflicts`.
-
 ## Next steps
 
-- [Command line](/cli/) covers the rest of the `starlingdb` tool.
 - [Merging](/merging/) explains which change wins.

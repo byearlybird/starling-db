@@ -401,7 +401,8 @@ fn every_request_and_answer_fits_the_budget() {
 
 #[test]
 fn syncing_ends_where_merging_both_ways_does() {
-    // Pairs of copies written to at random. Syncing them must leave both where `merge_from` would.
+    // Pairs of copies written to at random. Syncing them must leave both where
+    // merging every record of each into the other would.
     let mut seed: u64 = 7;
     let mut random = |below: u64| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -426,8 +427,8 @@ fn syncing_ends_where_merging_both_ways_does() {
             Db::from_bytes(a.to_bytes().unwrap(), "a").unwrap(),
             Db::from_bytes(b.to_bytes().unwrap(), "b").unwrap(),
         );
-        a_merged.merge_from(&mut b_merged).unwrap();
-        b_merged.merge_from(&mut a_merged).unwrap();
+        a_merged.merge(&b_merged.changes().unwrap()).unwrap();
+        b_merged.merge(&a_merged.changes().unwrap()).unwrap();
         sync_within(&mut a, &mut b, MIN_SYNC_BUDGET_BYTES);
         assert_eq!(a.root(), a_merged.root(), "round {round}");
         assert_eq!(b.root(), b_merged.root(), "round {round}");

@@ -123,35 +123,6 @@ export type State<T> = { kind: "live"; values: T } | { kind: "deleted" } | { kin
 export type Change = { collection: string; id: string; record: string };
 
 /**
- * One field of a record's text encoding. `stamp` holds the field's stamp as `<counter>.<device>`.
- * `json` holds its value as JSON text.
- */
-export type RecordField = { name: string; stamp: string; json: string };
-
-/**
- * Returns the fields of a record in its text encoding, as a `Change` holds it. Returns `undefined`
- * for a deleted record.
- */
-export function recordFields(record: string): RecordField[] | undefined;
-
-/**
- * How a record differs between two versions. `before` and `after` say what each version is.
- * `fields` holds each field whose value differs, and leaves out the side that lacks the field. A
- * deleted or absent version has no fields.
- */
-export type RecordChange = {
-  before: "live" | "deleted" | "absent";
-  after: "live" | "deleted" | "absent";
-  fields: { [name: string]: { before?: Json; after?: Json } };
-};
-
-/**
- * Compares two versions of a record, each in its text encoding, as `diff` gives
- * them. Leave one out if there is no such version. It compares values and not stamps.
- */
-export function recordDiff(before?: string, after?: string): RecordChange;
-
-/**
  * What a copy sends to the copy that it syncs with. `Db.sync` gives each request to its `exchange`.
  * `Db.answerSync` answers it. Every part is optional. Each request and answer takes at most 512 KB.
  * The exception is a record larger than that, which travels alone. A request is plain JSON.
@@ -236,39 +207,6 @@ export type Synced = { same: boolean };
  * may be one that the schema lacks.
  */
 export type Changed = { collection: string; id: string };
-
-/**
- * A record that two databases hold differently. `before` is the first database's record and `after`
- * is the other's, each in its text encoding, as a `Change` holds it. Either is left out if that
- * database has never held the record. `recordDiff` compares them.
- */
-export type RecordDiff = { collection: string; id: string; before?: string; after?: string };
-
-/** Which copy a value comes from in a merge. `ours` is the database merged into. */
-export type Side = "ours" | "theirs";
-
-/**
- * An edit that a merge drops. Either both sides set `field` to different values, and the merge
- * keeps the `kept` side's value (`base` is the value where the two last agreed, left out if there
- * was none), or one side deleted the record and the other edited the fields in `dropped`.
- */
-export type Conflict =
-  | {
-      collection: string;
-      id: string;
-      field: string;
-      base?: Json;
-      ours: Json;
-      theirs: Json;
-      kept: Side;
-    }
-  | {
-      collection: string;
-      id: string;
-      deletedBy: Side;
-      dropped: { [field: string]: Json };
-      kept: Side;
-    };
 
 /**
  * What `Db` needs from the file that it lives in. These are the six methods that it calls on an
@@ -437,8 +375,6 @@ interface Operations<Schema> {
    * leaves these records out, because a deleted record holds nothing to filter or sort by.
    */
   deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): string[];
-  /** Returns how many of the collection's records are deleted. */
-  deletedCount(collection: keyof Schema & string): number;
 }
 
 /**
@@ -480,18 +416,6 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * });
    */
   transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): R;
-  /**
-   * Lists every record that this database and `other` hold differently, in key order. It reads only
-   * the parts of the two files that differ, and changes neither.
-   */
-  diff(other: Db<Schema>): RecordDiff[];
-  /**
-   * Lists the edits that merging `other` into this database would drop, in key order. `base` is
-   * where the two copies last agreed, such as the copy that a branch was made from. An edit is a
-   * field that one side wrote since `base`. A field that both sides set to the same value is not a
-   * conflict. It changes none of the three databases, which must be different databases.
-   */
-  conflicts(other: Db<Schema>, base: Db<Schema>): Conflict[];
   /**
    * Returns the database's whole file. You can save it elsewhere, or open it with
    * `new Db(memoryFile(bytes), device)`.

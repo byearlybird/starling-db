@@ -193,20 +193,13 @@ async fn a_refused_call_throws_an_error_that_says_why() -> Test {
 }
 
 #[wasm_bindgen_test]
-async fn merges_report_the_records_they_changed() -> Test {
-    let laptop = open("merge-laptop.starling", "laptop", true).await?;
-    let phone = open("merge-phone.starling", "phone", true).await?;
+async fn a_sync_reports_the_records_it_changed() -> Test {
+    let laptop = open("sync-laptop.starling", "laptop", true).await?;
+    let phone = open("sync-phone.starling", "phone", true).await?;
     laptop.insert("todos", "t1", js(r#"{"title":"Buy milk"}"#))?;
+    phone.insert("todos", "t2", js(r#"{"title":"Ship"}"#))?;
 
-    let merged = json(&phone.merge_from(&laptop)?);
-    assert!(
-        merged.starts_with(r#"[{"after":""#) && merged.ends_with(r#"","collection":"todos","id":"t1"}]"#),
-        "{merged}"
-    );
-    assert_eq!(json(&phone.merge_from(&laptop)?), "[]");
-
-    // The same, through a sync. Its requests and answers are plain JSON to send between devices.
-    phone.update("todos", "t1", js(r#"{"done":true}"#))?;
+    // The requests and answers are plain JSON to send between devices.
     let mut syncer = laptop.start_sync()?;
     let mut step = String::new();
     for _ in 0..4 {
@@ -216,7 +209,7 @@ async fn merges_report_the_records_they_changed() -> Test {
             break;
         }
     }
-    assert_eq!(step, r#"{"changed":[{"collection":"todos","id":"t1"}],"same":true}"#);
+    assert_eq!(step, r#"{"changed":[{"collection":"todos","id":"t2"}],"same":true}"#);
     assert_eq!(laptop.root(), phone.root());
     laptop.close()?;
     phone.close()?;

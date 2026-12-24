@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
-use starlingdb::records::{compare, decode, encode};
-use starlingdb::{Change, Changed, Conflict, Db, Error, Field, Filter, Query, Record, RecordDiff, Scalar, Side, Stamp, State};
+use starlingdb::records::{Field, Record, decode, encode};
+use starlingdb::{Change, Changed, Db, Error, Filter, Query, Scalar, Stamp, State};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
@@ -40,6 +40,11 @@ fn mixed_items(name: &str) -> Db {
     tx.delete("items", "gone").unwrap();
     tx.commit().unwrap();
     db
+}
+
+/// Merges every record of `from` into `to`.
+fn merge_from(to: &mut Db, from: &mut Db) -> Vec<Changed> {
+    to.merge(&from.changes().unwrap()).unwrap()
 }
 
 #[test]
@@ -354,7 +359,7 @@ fn concurrent_edits_merge_per_field_and_deletion_wins() {
     tx.insert("todos", "t2", json!({ "title": "Call Sam" })).unwrap();
     tx.insert("todos", "t4", json!({ "title": "Ship", "done": false })).unwrap();
     tx.commit().unwrap();
-    phone.merge_from(&mut laptop).unwrap();
+    merge_from(&mut phone, &mut laptop);
     assert_eq!(phone.root(), laptop.root());
 
     let mut tx = laptop.begin();
@@ -371,8 +376,8 @@ fn concurrent_edits_merge_per_field_and_deletion_wins() {
     tx.update("todos", "t4", json!({ "done": true })).unwrap();
     tx.commit().unwrap();
 
-    laptop.merge_from(&mut phone).unwrap();
-    phone.merge_from(&mut laptop).unwrap();
+    merge_from(&mut laptop, &mut phone);
+    merge_from(&mut phone, &mut laptop);
     assert_eq!(phone.root(), laptop.root());
     let mut tx = phone.begin();
     // Each field holds the value of the copy that wrote it. Both copies wrote `list`. The laptop
@@ -425,15 +430,15 @@ fn stores_converge_whatever_order_they_merge_in() {
             let (left, right) = all.split_at_mut(from);
             (&mut *right[0], &mut *left[to])
         };
-        to.merge_from(from).unwrap();
+        merge_from(to, from);
     }
     let [a, b, c] = &mut devices;
     // Two orders of the same merges.
-    a.merge_from(b).unwrap();
-    a.merge_from(c).unwrap();
-    c.merge_from(b).unwrap();
-    c.merge_from(a).unwrap();
-    b.merge_from(c).unwrap();
+    merge_from(a, b);
+    merge_from(a, c);
+    merge_from(c, b);
+    merge_from(c, a);
+    merge_from(b, c);
     assert!(a.root().is_some());
     assert_eq!(a.root(), c.root());
     assert_eq!(a.root(), b.root());
@@ -483,14 +488,8 @@ fn a_merge_reports_the_records_it_changed() {
     tx.insert("todos", "t2", json!({ "title": "Ship" })).unwrap();
     tx.insert("notes", "n1", json!({ "body": "new" })).unwrap();
     tx.commit().unwrap();
-    assert_eq!(
-        names(phone.merge_from(&mut laptop).unwrap().into_iter().map(Into::into).collect()),
-        ["notes/n1", "todos/t1", "todos/t2"]
-    );
-    assert_eq!(
-        names(phone.merge_from(&mut laptop).unwrap().into_iter().map(Into::into).collect()),
-        [] as [&str; 0]
-    );
+    assert_eq!(names(merge_from(&mut phone, &mut laptop)), ["notes/n1", "todos/t1", "todos/t2"]);
+    assert_eq!(names(merge_from(&mut phone, &mut laptop)), [] as [&str; 0]);
 
     let mut tx = laptop.begin();
     tx.update("todos", "t1", json!({ "done": true })).unwrap();
@@ -505,72 +504,8 @@ fn a_merge_reports_the_records_it_changed() {
     changes.extend(changes.clone());
     assert_eq!(names(phone.merge(&changes).unwrap()), ["todos/t1", "todos/t2"]);
     assert_eq!(names(phone.merge(&changes).unwrap()), [] as [&str; 0]);
-    // A merge from a file also gives each record as it was before the merge and as it is after.
-    let note = |db: &mut Db| {
-        let changes = db.changes().unwrap();
-        changes.into_iter().find(|change| change.id == "n1").map(|change| change.record)
-    };
-    let before = note(&mut laptop);
-    let merged = laptop.merge_from(&mut phone).unwrap();
-    let after = note(&mut laptop);
-    assert_ne!(before, after);
-    assert_eq!(
-        merged,
-        [RecordDiff {
-            collection: "notes".into(),
-            id: "n1".into(),
-            before,
-            after,
-        }]
-    );
+    assert_eq!(names(merge_from(&mut laptop, &mut phone)), ["notes/n1"]);
     assert_eq!(phone.root(), laptop.root());
-}
-
-#[test]
-fn compare_lists_the_fields_whose_values_differ() {
-    let live = |fields: &[(&str, u64, Json)]| {
-        let fields = fields.iter().map(|(name, counter, value)| {
-            let field = Field {
-                stamp: stamp(*counter, "laptop"),
-                value: value.clone(),
-            };
-            (name.to_string(), field)
-        });
-        encode(&Record::Live(fields.collect()))
-    };
-    let before = live(&[
-        ("title", 1, json!("Buy milk")),
-        ("done", 1, json!(false)),
-        ("due", 1, json!("today")),
-    ]);
-    // `title` changes, `done` is written again with the same value, `due` goes and `tags` arrives.
-    let after = live(&[
-        ("title", 2, json!("Buy oat milk")),
-        ("done", 2, json!(false)),
-        ("tags", 2, json!(["home"])),
-    ]);
-    let compared = compare(Some(&before), Some(&after)).unwrap();
-    assert_eq!(
-        compared.to_json(),
-        json!({
-            "before": "live",
-            "after": "live",
-            "fields": {
-                "due": { "before": "today" },
-                "tags": { "after": ["home"] },
-                "title": { "before": "Buy milk", "after": "Buy oat milk" },
-            },
-        })
-    );
-
-    // A deleted or absent version has no fields, so every field of the other side differs.
-    let deleted = encode(&Record::Deleted);
-    let gone = compare(Some(&after), Some(&deleted)).unwrap();
-    assert_eq!((gone.before, gone.after, gone.fields.len()), ("live", "deleted", 3));
-    assert!(gone.fields.values().all(|(before, after)| before.is_some() && after.is_none()));
-    let new = compare(None, Some(&after)).unwrap();
-    assert_eq!((new.before, new.after, new.fields.len()), ("absent", "live", 3));
-    assert!(compare(Some(&after), Some(&after)).unwrap().fields.is_empty());
 }
 
 #[test]
@@ -718,11 +653,11 @@ fn stamps_say_which_write_each_field_holds() {
     let mut tx = laptop.begin();
     tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
     tx.commit().unwrap();
-    phone.merge_from(&mut laptop).unwrap();
+    merge_from(&mut phone, &mut laptop);
     let mut tx = phone.begin();
     tx.update("todos", "t1", json!({ "done": true })).unwrap();
     tx.commit().unwrap();
-    laptop.merge_from(&mut phone).unwrap();
+    merge_from(&mut laptop, &mut phone);
     let stamps = laptop.begin().stamps("todos", "t1").unwrap().unwrap();
     assert_eq!(
         stamps,
@@ -821,127 +756,4 @@ fn a_record_at_the_last_counter_refuses_updates() {
     let mut tx = db.begin();
     assert!(matches!(tx.update("items", "a", json!({ "n": 2 })), Err(Error::Invalid(_))));
     assert_eq!(tx.get("items", "a").unwrap().unwrap()["n"], json!(1));
-}
-
-#[test]
-fn a_diff_gives_each_differing_record_as_both_sides_hold_it() {
-    let mut laptop = Db::in_memory("laptop").unwrap();
-    let mut tx = laptop.begin();
-    tx.insert("items", "a", json!({ "n": 1 })).unwrap();
-    tx.insert("items", "b", json!({ "n": 1 })).unwrap();
-    tx.insert("items", "same", json!({ "n": 1 })).unwrap();
-    tx.commit().unwrap();
-    let mut phone = Db::in_memory("phone").unwrap();
-    phone.merge_from(&mut laptop).unwrap();
-    assert_eq!(laptop.diff(&mut phone).unwrap(), []);
-
-    let mut tx = laptop.begin();
-    tx.update("items", "a", json!({ "n": 2 })).unwrap();
-    tx.insert("items", "c", json!({ "n": 1 })).unwrap();
-    tx.commit().unwrap();
-    let mut tx = phone.begin();
-    tx.delete("items", "b").unwrap();
-    tx.commit().unwrap();
-
-    let live = |counter, value: i32| {
-        let stamp = Stamp {
-            counter,
-            device: "laptop".into(),
-        };
-        Some(encode(&Record::Live(BTreeMap::from([(
-            "n".to_owned(),
-            Field {
-                stamp,
-                value: json!(value),
-            },
-        )]))))
-    };
-    let diff = |id: &str, before, after| RecordDiff {
-        collection: "items".into(),
-        id: id.into(),
-        before,
-        after,
-    };
-    assert_eq!(
-        laptop.diff(&mut phone).unwrap(),
-        [
-            diff("a", live(2, 2), live(1, 1)),
-            diff("b", live(1, 1), Some(encode(&Record::Deleted))),
-            diff("c", live(1, 1), None)
-        ]
-    );
-    // Neither store was changed by being compared.
-    assert_eq!(phone.begin().state("items", "c").unwrap(), State::Absent);
-}
-
-#[test]
-fn conflicts_lists_the_edits_a_merge_drops() {
-    let mut main = Db::in_memory("main").unwrap();
-    let mut tx = main.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
-    tx.insert("todos", "t2", json!({ "title": "Ship", "done": false })).unwrap();
-    tx.insert("todos", "t3", json!({ "title": "Book flights" })).unwrap();
-    tx.commit().unwrap();
-    let mut base = Db::from_bytes(main.to_bytes().unwrap(), "base").unwrap();
-    let mut agent = Db::from_bytes(main.to_bytes().unwrap(), "agent").unwrap();
-
-    let mut tx = agent.begin();
-    tx.update("todos", "t1", json!({ "title": "Buy oat milk" })).unwrap();
-    tx.update("todos", "t2", json!({ "done": true })).unwrap();
-    tx.update("todos", "t3", json!({ "title": "Book trains" })).unwrap();
-    tx.insert("todos", "n1", json!({ "title": "From the agent" })).unwrap();
-    tx.commit().unwrap();
-    let mut tx = main.begin();
-    tx.update("todos", "t1", json!({ "title": "Buy soy milk" })).unwrap(); // the same field, another value
-    tx.update("todos", "t2", json!({ "done": true })).unwrap(); // the same field, the same value
-    tx.delete("todos", "t3").unwrap(); // the deletion wins over the agent's edit
-    tx.insert("todos", "n1", json!({ "title": "From a person" })).unwrap(); // new on both sides
-    tx.commit().unwrap();
-
-    let conflicts = main.conflicts(&mut agent, &mut base).unwrap();
-    let [n1, t1, t3] = conflicts.as_slice() else {
-        panic!("{conflicts:#?}");
-    };
-    let Conflict::Field { id, base: None, .. } = n1 else {
-        panic!("{n1:?}")
-    };
-    assert_eq!(id, "n1");
-    let Conflict::Field {
-        id,
-        field,
-        base,
-        ours,
-        theirs,
-        kept,
-        ..
-    } = t1
-    else {
-        panic!("{t1:?}")
-    };
-    assert_eq!((id.as_str(), field.as_str()), ("t1", "title"));
-    assert_eq!(
-        (base, ours, theirs),
-        (&Some(json!("Buy milk")), &json!("Buy soy milk"), &json!("Buy oat milk"))
-    );
-    assert_eq!(
-        t3,
-        &Conflict::Deleted {
-            collection: "todos".into(),
-            id: "t3".into(),
-            deleted_by: Side::Ours,
-            dropped: BTreeMap::from([("title".to_owned(), json!("Book trains"))]),
-        }
-    );
-
-    // The merge keeps the side that `kept` names.
-    let kept = match kept {
-        Side::Ours => ours,
-        Side::Theirs => theirs,
-    };
-    main.merge_from(&mut agent).unwrap();
-    let State::Live(values) = main.begin().state("todos", "t1").unwrap() else {
-        panic!()
-    };
-    assert_eq!(&values["title"], kept);
-    assert_eq!(main.begin().deleted_count("todos").unwrap(), 1);
 }

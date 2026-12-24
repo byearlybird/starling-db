@@ -10,21 +10,20 @@ same root hash. When you compare two copies, StarlingDB reads only the parts tha
 StarlingDB is in alpha, so the file format and the API can still change. The documentation site in
 `apps/docs` explains how to use it and compares it with SQLite.
 
-| Folder                | What it is                                                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                                   |
-| `packages/cli`        | `@starlingdb/cli`: `starlingdb`, a command line tool for Node and Bun that reads, writes, diffs and merges database files. It prints JSON. |
-| `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                                |
-| `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                          |
-| `packages/editor`     | `@starlingdb/editor`, an in-page editor for a database's records                                                                           |
-| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `bun run --filter docs check` compiles.       |
+| Folder                | What it is                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                             |
+| `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                          |
+| `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                    |
+| `packages/editor`     | `@starlingdb/editor`, an in-page editor for a database's records                                                                     |
+| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `bun run --filter docs check` compiles. |
 
 ```bash
 cargo test --release --workspace
 SIM_SEEDS=5000 cargo test --release --test simulation        # the simulation, over more seeds than the default 100
 cargo run --release --example bench_store 10000 "$(mktemp -d)"   # timings of the underlying store, as JSON
 cargo run --release --example bench_queries 10000            # the same queries on StarlingDB and on SQLite
-cargo run --release --example bench_crud 10000 "$(mktemp -d)"    # timings of everyday reads, writes and merges
+cargo run --release --example bench_crud 10000 "$(mktemp -d)"    # timings of everyday reads, writes and syncs
 ```
 
 `packages/core/tests/simulation.rs` is a deterministic simulation. It runs three copies of a
@@ -39,72 +38,6 @@ After every step, the simulation checks each copy against a model. Each copy mus
 crash with every write it acknowledged, and all copies must converge. Last, the simulation damages bytes
 of each file. The file must then either refuse to be read or read back what it held. If a seed
 fails, the test prints it. To replay that run exactly, set `SIM_SEED=<seed>`.
-
-## From a shell
-
-You can use `starlingdb` to work on a database file from a shell. It is built for people and for
-coding agents. Every command prints JSON. A command opens the file only while it runs, so several
-programs can take turns on one file.
-
-```bash
-npm install -g @starlingdb/cli           # installs `starlingdb`. Or run it once with `npx @starlingdb/cli` or `bunx @starlingdb/cli`
-starlingdb help                          # every command, the query and write JSON, and the output's shape
-
-starlingdb write todos.starling '{ "op": "insert", "collection": "todos", "id": "t1", "values": { "title": "Buy milk", "done": false } }'
-starlingdb describe todos.starling       # collections, their fields, sample records and the root
-starlingdb query todos.starling todos '{ "where": { "done": false } }'
-
-cp todos.starling mine.starling                  # a copy to work on
-starlingdb write mine.starling '{ "op": "update", "collection": "todos", "id": "t1", "values": { "done": true } }'
-starlingdb diff todos.starling mine.starling     # what the two now hold differently, field by field
-starlingdb merge todos.starling mine.starling --dry-run
-starlingdb merge todos.starling mine.starling
-rm mine.starling
-```
-
-Other commands:
-
-- `diff` compares any two files.
-- `verify` checks a file for damage.
-- `dump` prints every record with its stamps, one per line.
-
-A stamp records which write set a field and on which device. Each `write` stamps its fields with a
-new device name used only for that run. So if you copy a file by any means, the copy still merges
-with the original.
-
-A merge never stops to ask you anything. Instead, `merge --base=<file>` lists the edits it drops in
-`conflicts`. The base is a copy of the file as it was when the two files last agreed. An edit is
-dropped when both files set the same field since then, or when one file deleted a record that the
-other edited. `packages/cli/tests/cli.test.ts` tests the built tool: two copies edit the same
-records, and merging them in either order gives the same root.
-
-### With git
-
-You can keep a database file in a git repository. Git cannot merge the file as text, but it can
-hand the merge to `starlingdb`. `starlingdb` keeps both sides' edits and prints the conflicts it
-settled. Git can also show each commit's changes as records, instead of "binary files differ":
-
-```bash
-# .gitattributes, committed
-*.starling merge=starling diff=starling
-
-# once in each clone: git keeps drivers in each clone's own config
-git config merge.starling.driver 'starlingdb merge %A %B --base=%O >&2'
-git config diff.starling.textconv 'starlingdb dump'
-```
-
-Git passes the common ancestor as `%O`, so `conflicts` compares with where both branches started.
-
-A clone without the driver sees a conflict in a binary file instead. So does GitHub's merge button,
-which runs no drivers. In that case, merge on your own machine. Or merge by hand from the three
-versions git keeps while it waits:
-
-- `git show :1:<file>`: the ancestor
-- `:2:`: ours
-- `:3:`: theirs
-
-Git keeps a full copy of a binary file for each commit that changes it. So a large database that
-changes often makes the repository grow.
 
 ## In a browser
 
@@ -285,7 +218,7 @@ Each layer uses only the layers above it. Paths are within `packages/core`.
 | `src/query.rs`                       | Filters, ordering and counts (pure)                                                                                                                                                                          |
 | `src/db.rs`                          | Collections, writes, queries and merging (`Db`)                                                                                                                                                              |
 | `src/sync.rs`                        | The rules for syncing one copy with another by comparing the hashes of their trees' nodes, and the JSON they exchange                                                                                        |
-| `src/api.rs`                         | `Db` as every language's binding exposes it: JSON in and out, errors with a code, and a handle that threads can share                                                                                        |
+| `src/api.rs`                         | `Db` as every language's binding exposes it: JSON in and out, errors with a code, and a handle to share                                                                                                      |
 | `src/wasm.rs`, `src/wasm.d.ts`       | `api` as a JavaScript class, in the wasm build only, and its TypeScript types                                                                                                                                |
 
 The file format is described at the top of `slots.rs` and `slot_format.rs`. A record's format is
@@ -332,7 +265,7 @@ Merging a version bump to `main` publishes the npm packages. They share one vers
 request:
 
 ```bash
-for package in cli cloudflare editor react ts worker; do
+for package in cloudflare editor react ts worker; do
   (cd packages/$package && bun pm version minor --no-git-tag-version) # or patch, major
 done
 ```

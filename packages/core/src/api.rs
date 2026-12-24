@@ -1,29 +1,25 @@
-//! The API that every language's binding exposes. JavaScript's is wasm.rs. Swift's, Kotlin's and
-//! any other would sit on this module in the same way.
+//! The API that a binding to another language exposes. The only binding is JavaScript's, wasm.rs.
 //!
-//! A binding differs from a Rust program in three ways, and this module handles each one once:
+//! A binding differs from a Rust program in two ways, and this module handles each one once:
 //! - Values cross as JSON. So every call here takes and returns `serde_json` values, in the shapes
 //!   that packages/core/src/wasm.d.ts describes. A binding only converts them to its own language.
 //!   `get` and `query` return records as JSON text instead, copied from the stored records without
 //!   parsing them. A binding parses that text once, in its own language.
 //! - The other language cannot hold a Rust borrow between calls. So a `Database` is a handle that
 //!   can be shared, and a transaction is set aside between the calls on its `Transaction`.
-//! - The other language may call from any thread. So a `Database` locks itself for each call. On
-//!   every target but the browser's, it is `Send` and `Sync`.
 //!
 //! Errors are `crate::Error`. `Error::code` names the kind of each, the same in every language.
 //!
 //! A Rust program has no such limits, and uses `Db` directly.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
-use std::thread::ThreadId;
+use std::rc::{Rc, Weak};
 
 use serde_json::{Value as Json, json};
 
-use crate::db::{Change, Conflict, Db, RecordDiff, State, Tx};
+use crate::db::{Db, State, Tx};
 use crate::hash::hex;
 use crate::query::{Filter, Query, Scalar};
-use crate::records::{self, Record};
 use crate::slots::Suspended;
 use crate::sync::{SyncReply, SyncRequest, SyncStep, Syncer};
 use crate::{Error, Result};
@@ -42,36 +38,14 @@ struct Inner {
 struct Open {
     /// Its number, which tells its `Transaction` from an earlier transaction's.
     number: u32,
-    /// The thread that runs its function. A call from that thread on the `Database` itself can
-    /// never be answered, so it is refused. A call from any other thread waits.
-    thread: ThreadId,
     /// The transaction itself, set aside between the calls on its `Transaction`.
     suspended: Suspended,
-}
-
-/// A database and what tells a waiting thread that its transaction has ended.
-struct Shared {
-    inner: Mutex<Inner>,
-    ended: Condvar,
-}
-
-impl Shared {
-    /// Locks the database for a call on the `Database` itself. If another thread is running a
-    /// transaction, this waits until it ends, as it would wait for any other call of that thread.
-    /// If this thread is running one, the lock is given at once, and `Inner::db` refuses the call.
-    fn lock_between_transactions(&self) -> Result<MutexGuard<'_, Inner>> {
-        let mut inner = lock(&self.inner)?;
-        while inner.open.as_ref().is_some_and(|open| open.thread != std::thread::current().id()) {
-            inner = self.ended.wait(inner).map_err(|_| poisoned())?;
-        }
-        Ok(inner)
-    }
 }
 
 impl Inner {
     /// The database, for a call made on `Database` itself. It is refused inside a `transaction`
     /// function. A second transaction would not see the first one's writes, and could not commit
-    /// beside it. The caller has already waited out a transaction of another thread.
+    /// beside it.
     fn db(&mut self) -> Result<&mut Db> {
         if self.open.is_some() {
             return invalid("a transaction is running: inside its function, use the `tx` it is given");
@@ -86,15 +60,6 @@ fn invalid<T>(message: &str) -> Result<T> {
 
 fn closed() -> Error {
     Error::Closed("the database is closed".into())
-}
-
-fn lock(inner: &Mutex<Inner>) -> Result<MutexGuard<'_, Inner>> {
-    inner.lock().map_err(|_| poisoned())
-}
-
-/// A call that panicked may have stopped halfway, so what it left cannot be trusted.
-fn poisoned() -> Error {
-    Error::Unusable("an earlier call on this database panicked: open the database again".into())
 }
 
 /// What both a `Database` and a transaction's `Transaction` can do. On a `Database`, each write is
@@ -187,11 +152,6 @@ pub trait Operations {
     fn deleted_ids(&self, collection: &str, limit: Option<usize>) -> Result<Vec<String>> {
         self.reading(|tx| tx.deleted_ids(collection, limit))
     }
-
-    /// How many of the collection's records are deleted.
-    fn deleted_count(&self, collection: &str) -> Result<usize> {
-        self.reading(|tx| tx.deleted_count(collection))
-    }
 }
 
 fn query_options(options: Option<&Json>) -> Result<Query> {
@@ -209,14 +169,11 @@ fn count_by_filter(options: &Json) -> Result<Option<Filter>> {
     options.get("where").map(Filter::parse).transpose()
 }
 
-/// A database, as a handle that a binding can share and call from any thread. Each call locks the
-/// database until it returns. Cloning the handle gives another handle to the same database.
-///
-/// A transaction counts as one call. While one thread runs a `transaction` function, a call from
-/// another thread waits until that function returns and its writes are committed.
+/// A database, as a handle that a binding can share. Cloning the handle gives another handle to the
+/// same database. It belongs to the thread that opened it.
 #[derive(Clone)]
 pub struct Database {
-    shared: Arc<Shared>,
+    inner: Rc<RefCell<Inner>>,
 }
 
 impl std::fmt::Debug for Database {
@@ -233,11 +190,9 @@ impl Database {
             open: None,
             begun: 0,
         };
-        let shared = Shared {
-            inner: Mutex::new(inner),
-            ended: Condvar::new(),
-        };
-        Database { shared: Arc::new(shared) }
+        Database {
+            inner: Rc::new(RefCell::new(inner)),
+        }
     }
 
     /// Opens the database in the file at `path`, and creates the file if there is none. See
@@ -258,52 +213,14 @@ impl Database {
     }
 
     fn with<T>(&self, run: impl FnOnce(&mut Db) -> Result<T>) -> Result<T> {
-        run(self.shared.lock_between_transactions()?.db()?)
-    }
-
-    /// Locks this database and `others` for one call, and runs `run` on all of them, this one
-    /// first. Returns `None` if any two are the same database, which has only one lock. The locks
-    /// are always taken in the same order, so two threads that name the same databases the other
-    /// way round cannot each wait for the other.
-    fn with_others<T>(&self, others: &[&Database], run: impl FnOnce(&mut [&mut Db]) -> Result<T>) -> Result<Option<T>> {
-        // Each database with its place in the order they were named in.
-        let mut all: Vec<(usize, &Arc<Shared>)> = std::iter::once(self)
-            .chain(others.iter().copied())
-            .map(|db| &db.shared)
-            .enumerate()
-            .collect();
-        all.sort_by_key(|(_, shared)| Arc::as_ptr(shared));
-        if all.windows(2).any(|pair| Arc::ptr_eq(pair[0].1, pair[1].1)) {
-            return Ok(None);
-        }
-        let this_thread = std::thread::current().id();
-        let mut guards = loop {
-            let mut guards = Vec::with_capacity(all.len());
-            let mut busy = None;
-            for (place, shared) in &all {
-                let guard = lock(&shared.inner)?;
-                if guard.open.as_ref().is_some_and(|open| open.thread != this_thread) {
-                    busy = Some((*shared, guard));
-                    break;
-                }
-                guards.push((*place, guard));
-            }
-            let Some((shared, guard)) = busy else { break guards };
-            // Another thread is running a transaction on one of them. Wait for it with no other
-            // database locked, so that its function can use those, then lock them all again.
-            drop(guards);
-            drop(shared.ended.wait(guard).map_err(|_| poisoned())?);
-        };
-        guards.sort_by_key(|(place, _)| *place);
-        let mut dbs = guards.iter_mut().map(|(_, guard)| guard.db()).collect::<Result<Vec<_>>>()?;
-        run(&mut dbs).map(Some)
+        run(self.inner.borrow_mut().db()?)
     }
 
     /// The root hash, as 32 hex characters. Two databases have equal roots exactly when they hold
     /// the same records. `None` when the database is empty.
     pub fn root(&self) -> Result<Option<String>> {
         // Read even while a transaction runs. The root is that of the last commit.
-        let inner = lock(&self.shared.inner)?;
+        let inner = self.inner.borrow();
         Ok(inner.db.as_ref().ok_or_else(closed)?.root().map(|root| hex(&root)))
     }
 
@@ -311,12 +228,10 @@ impl Database {
     /// as one commit, and returns what `run` returned. Reads on `tx` see its earlier writes. If
     /// `run` fails, nothing is written and its error is returned. Transactions do not nest.
     ///
-    /// The database is not locked while `run` runs, so `run` may call into another language.
-    /// Inside `run`, a call on the `Database` itself is refused: use `tx`. A call from another
-    /// thread waits until `run` has returned and its writes are committed.
+    /// Inside `run`, a call on the `Database` itself is refused: use `tx`.
     pub fn transaction<T, E: From<Error>>(&self, run: impl FnOnce(&Transaction) -> std::result::Result<T, E>) -> std::result::Result<T, E> {
         let number = {
-            let mut inner = self.shared.lock_between_transactions()?;
+            let mut inner = self.inner.borrow_mut();
             if inner.open.is_some() {
                 return Err(Error::Invalid("a transaction is already running; they do not nest".into()).into());
             }
@@ -324,77 +239,26 @@ impl Database {
             inner.begun += 1;
             inner.open = Some(Open {
                 number: inner.begun,
-                thread: std::thread::current().id(),
                 suspended,
             });
             inner.begun
         };
         let tx = Transaction {
-            shared: Arc::downgrade(&self.shared),
+            inner: Rc::downgrade(&self.inner),
             number,
         };
         // Ends the transaction however `run` ends, a panic included. Otherwise the database would
-        // refuse or keep waiting every later call.
-        let ending = Ending(&self.shared);
-        let returned = run(&tx)?; // On an error, `ending` drops the transaction with its writes.
-        // The transaction stays open until its commit is done. So a thread that waits for it
-        // cannot write between the two.
-        let mut inner = lock(&self.shared.inner)?;
+        // refuse every later call.
+        let _ending = Ending(&self.inner);
+        let returned = run(&tx)?; // On an error, `_ending` drops the transaction with its writes.
+        let mut inner = self.inner.borrow_mut();
         let open = inner
             .open
             .take()
             .ok_or_else(|| Error::Unusable("the transaction could not go on after a call on it failed: open the database again".into()))?;
         let db = inner.db.as_mut().ok_or_else(closed)?;
         db.resume(open.suspended).and_then(Tx::commit)?;
-        drop(inner);
-        drop(ending);
         Ok(returned)
-    }
-
-    /// Merges in every record of `other` that differs from this database's. Returns the records it
-    /// changed here as `[{ collection, id, before, after }]`. `before` and `after` are the record
-    /// before and after the merge, each in its text encoding. `before` is left out if this
-    /// database did not hold the record.
-    pub fn merge_from(&self, other: &Database) -> Result<Json> {
-        let merged = self.with_others(&[other], |dbs| {
-            let [ours, theirs] = dbs else {
-                unreachable!("two databases were named")
-            };
-            ours.merge_from(theirs)
-        })?;
-        // A database holds nothing that differs from itself.
-        Ok(merged.unwrap_or_default().iter().map(RecordDiff::to_json).collect())
-    }
-
-    /// Lists every record that this database and `other` hold differently, in key order, as
-    /// `[{ collection, id, before, after }]`. `before` is this database's record and `after` is
-    /// the other's, each in its text encoding, or left out if that database has never held the
-    /// record. It reads only the parts of the two files that differ, and changes neither.
-    pub fn diff(&self, other: &Database) -> Result<Json> {
-        let differences = self.with_others(&[other], |dbs| {
-            let [ours, theirs] = dbs else {
-                unreachable!("two databases were named")
-            };
-            ours.diff(theirs)
-        })?;
-        Ok(differences.unwrap_or_default().iter().map(RecordDiff::to_json).collect())
-    }
-
-    /// Lists the edits that merging `other` into this database would drop, judged against `base`,
-    /// where the two last agreed. Each is `{ collection, id, field, base, ours, theirs, kept }` for
-    /// a field that both sides set, or `{ collection, id, deletedBy, dropped, kept }` for a record
-    /// that one side deleted and the other edited. It changes none of the three databases.
-    pub fn conflicts(&self, other: &Database, base: &Database) -> Result<Json> {
-        let conflicts = self.with_others(&[other, base], |dbs| {
-            let [ours, theirs, base] = dbs else {
-                unreachable!("three databases were named")
-            };
-            ours.conflicts(theirs, base)
-        })?;
-        let Some(conflicts) = conflicts else {
-            return invalid("conflicts needs three different databases");
-        };
-        Ok(conflicts.iter().map(Conflict::to_json).collect())
     }
 
     /// The database's whole file, to save elsewhere or to open with `from_bytes`.
@@ -411,12 +275,6 @@ impl Database {
     /// damaged.
     pub fn verify(&self) -> Result<()> {
         self.with(|db| db.verify())
-    }
-
-    /// Every record as `{ collection, id, record }`, in key order, with the record in its text
-    /// encoding. It reads the whole file.
-    pub fn changes(&self) -> Result<Json> {
-        self.with(|db| Ok(db.changes()?.iter().map(Change::to_json).collect()))
     }
 
     /// Answers a sync request from another copy. It merges in the records the request brings, then
@@ -444,7 +302,7 @@ impl Database {
     /// Releases the file, so that it can be opened again. Every later call on this
     /// database, from any handle to it, fails. Closing a closed database does nothing.
     pub fn close(&self) -> Result<()> {
-        let mut inner = self.shared.lock_between_transactions()?;
+        let mut inner = self.inner.borrow_mut();
         if inner.open.is_some() {
             return invalid("a transaction is running: close the database after its function returns");
         }
@@ -468,16 +326,13 @@ impl Operations for Database {
     }
 }
 
-/// Ends the open transaction when `transaction` is done with it, and wakes the threads that wait
-/// for it. Whatever the transaction wrote and did not commit is dropped.
-struct Ending<'d>(&'d Shared);
+/// Ends the open transaction when `transaction` is done with it. Whatever the transaction wrote and
+/// did not commit is dropped.
+struct Ending<'d>(&'d RefCell<Inner>);
 
 impl Drop for Ending<'_> {
     fn drop(&mut self) {
-        if let Ok(mut inner) = self.0.inner.lock() {
-            inner.open = None;
-        }
-        self.0.ended.notify_all();
+        self.0.borrow_mut().open = None;
     }
 }
 
@@ -487,7 +342,7 @@ impl Drop for Ending<'_> {
 pub struct Transaction {
     /// Weak, so a `Transaction` that the other language still holds does not keep a closed
     /// database's file open.
-    shared: Weak<Shared>,
+    inner: Weak<RefCell<Inner>>,
     number: u32,
 }
 
@@ -495,11 +350,10 @@ impl Transaction {
     /// Resumes the open transaction for `run`, then suspends it again with what `run` wrote.
     fn within<T>(&self, run: impl FnOnce(&mut Tx) -> Result<T>) -> Result<T> {
         let ended = "this transaction has ended: a `tx` works only until its function returns";
-        let Some(shared) = self.shared.upgrade() else {
+        let Some(inner) = self.inner.upgrade() else {
             return invalid(ended);
         };
-        let mut inner = lock(&shared.inner)?;
-        let inner = &mut *inner;
+        let inner = &mut *inner.borrow_mut();
         let open = match inner.open.take() {
             Some(open) if open.number == self.number => open,
             other => {
@@ -528,31 +382,3 @@ impl Operations for Transaction {
         self.within(run)
     }
 }
-
-/// The fields of a record in its text encoding, as `[{ name, stamp, json }]`. The stamp is
-/// `<counter>.<device>`, and the value is its JSON text. `None` for a deleted record.
-pub fn record_fields(record: &str) -> Result<Option<Json>> {
-    let fields = match records::decode(record)? {
-        Record::Deleted => return Ok(None),
-        Record::Live(fields) => fields,
-    };
-    let fields = fields
-        .iter()
-        .map(|(name, field)| json!({ "name": name, "stamp": field.stamp.to_string(), "json": field.value.to_string() }));
-    Ok(Some(Json::Array(fields.collect())))
-}
-
-/// How a record differs between two versions, each in its text encoding or left out if there is
-/// none, as `{ before, after, fields }`. `before` and `after` are `"live"`, `"deleted"` or
-/// `"absent"`. `fields` maps each field whose value differs to `{ before, after }`.
-pub fn record_diff(before: Option<&str>, after: Option<&str>) -> Result<Json> {
-    Ok(records::compare(before, after)?.to_json())
-}
-
-/// Fails to compile if a `Database` could not be shared between threads.
-#[cfg(not(target_arch = "wasm32"))]
-const _: fn() = || {
-    fn shared<T: Send + Sync>() {}
-    shared::<Database>();
-    shared::<Syncer>();
-};

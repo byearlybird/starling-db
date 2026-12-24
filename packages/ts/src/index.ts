@@ -29,14 +29,11 @@ export type { FileAdapter } from "./adapter";
 export { memory } from "./memory";
 export { memoryFile } from "./memory-file";
 export { opfs } from "./opfs";
-// These read a record's text. They work once a database has been opened.
-export { recordDiff, recordFields } from "./starlingdb.js";
 export type { SyncReply, SyncRequest } from "./sync";
 export type {
   Change,
   Changed,
   Collections,
-  Conflict,
   DbError,
   ErrorCode,
   Found,
@@ -45,9 +42,6 @@ export type {
   NotAsync,
   Order,
   Query,
-  RecordChange,
-  RecordDiff,
-  RecordField,
   Scalar,
   ScalarField,
   Stamp,
@@ -63,8 +57,7 @@ export type {
 /**
  * A database that `open` gives. It has every call of `Db`, and each returns a promise. A call
  * rejects where the same call on `Db` throws. Each call waits for its turn with the file, which
- * others may share, such as the app's other tabs. It leaves out `diff` and `conflicts`, which take
- * a second open database.
+ * others may share, such as the app's other tabs.
  *
  * @example
  * type Todo = { title: string; done: boolean };
@@ -178,8 +171,6 @@ export type SharedDb<Schema extends Collections<Schema> = Untyped> = {
   ): Promise<Record<string, Stamp> | undefined>;
   /** The IDs of the collection's deleted records, in order, up to `limit` of them. `query` leaves these records out. */
   deletedIds<C extends keyof Schema & string>(collection: C, limit?: number): Promise<string[]>;
-  /** How many of the collection's records are deleted. */
-  deletedCount(collection: keyof Schema & string): Promise<number>;
   /**
    * The root hash, as 32 hex characters, or `undefined` when the database is empty. Two copies
    * have equal roots exactly when they hold the same records.
@@ -376,7 +367,6 @@ function through<Schema extends Collections<Schema>>(
     collections: () => call((db) => db.collections()),
     stamps: (collection, id) => call((db) => db.stamps(collection, id)),
     deletedIds: (collection, limit) => call((db) => db.deletedIds(collection, limit)),
-    deletedCount: (collection) => call((db) => db.deletedCount(collection)),
     root: () => call((db) => db.root()),
     transaction: (run) => call((db) => db.transaction(run)),
     toBytes: () => call((db) => db.toBytes()),
