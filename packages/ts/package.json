@@ -1,6 +1,6 @@
 {
   "name": "@starlingdb/core",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The embedded database for apps and agents, whose copies merge: in browsers, Node, Bun and Cloudflare",
   "keywords": [
     "database",

@@ -4,7 +4,7 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
-## Unreleased
+## 0.4.1 — 2026-12-26
 
 ### Fixed
 
