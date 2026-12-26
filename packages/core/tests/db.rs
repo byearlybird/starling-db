@@ -499,6 +499,7 @@ fn a_record_has_exactly_one_encoding() {
         "7.phone\ndone false\ntitle {\"a\":1,\"b\":[1.5,\"x y\"]}",
         "7.phone\ndone false\nlist @3.laptop \"errands\"\ntitle \"Buy milk\"",
         "7.phone\ndone @3.laptop false\ntitle \"@3.laptop is a value here\"", // as common: the higher is first
+        "7.phone\nn 941575.9207622869\nsum 0.30000000000000004",              // misread without "float_roundtrip"
         "live",                                                               // no fields
         "deleted",
     ] {

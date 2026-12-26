@@ -4,6 +4,16 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
+## Unreleased
+
+### Fixed
+
+- **Every number reads back as it was written.** Before, about one in ten of the numbers with 16 or 17
+  digits changed in the last one: `941575.9207622869` was stored as `941575.9207622868`. A sync could
+  also fail with `"damaged"` over such a number. Numbers that are stored already stay as they are.
+  Update the server before its devices, because a server without this fix refuses some of the numbers
+  that a device with it sends.
+
 ## 0.4.0 — 2026-12-24
 
 ### Changed

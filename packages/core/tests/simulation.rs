@@ -391,7 +391,8 @@ fn random_value(rng: &mut Rng) -> Json {
         0 => Json::Null,
         1 => json!(rng.chance(50)),
         2 => json!(rng.below(1000)),
-        3 => json!(rng.below(1000) as f64 / 8.0 - 60.0),
+        // Sevenths have as many digits as a number holds.
+        3 => json!(rng.below(1000) as f64 / 7.0 - 60.0),
         4 => json!([rng.below(5), "tag"]),
         5 => json!({ "nested": rng.below(5) }),
         // Too long for one entry of a page, so it takes several.

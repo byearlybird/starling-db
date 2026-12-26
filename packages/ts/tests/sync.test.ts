@@ -371,6 +371,23 @@ test("a value that JSON cannot hold is refused, where it would read back as anot
   });
 });
 
+test("a number reads back as it was written, here and on another copy", async () => {
+  type Numbers = { numbers: { n: number } };
+  const db = new Db<Numbers>(memoryFile(), "server");
+  // Fractions of every size, all with as many digits as a number holds.
+  const written = Array.from({ length: 5000 }, (_, i) => Math.sin(i + 1) * 10 ** ((i % 40) - 20));
+  written.push(941575.9207622869, 0.1 + 0.2, Number.MAX_VALUE, Number.MIN_VALUE, 2 ** 53, 1e21);
+  db.transaction((tx) => {
+    written.forEach((n, i) => tx.insert("numbers", String(i), { n }));
+  });
+  const other = new Db<Numbers>(memoryFile(), "phone");
+  await sync(other, async (request) => db.answerSync(request));
+  for (const copy of [db, other]) {
+    const read = written.map((_, i) => copy.get("numbers", String(i))?.n);
+    expect(read).toEqual(written);
+  }
+});
+
 test("a query refuses `undefined` in a condition instead of matching more records", () => {
   const { db } = server();
   db.insert("todos", "a", { title: "Buy milk", done: false });
