@@ -210,9 +210,6 @@ export type SyncFile = {
  * - "unusable": a write failed earlier, so open the database again
  * - "io": the file could not be read or written
  * - "closed": the database was closed, so open it again
- * - "network": a sync request did not reach the server, or its answer did not come back
- * - "http": the server answered a sync request with a status that is not a success
- * - "gone": the server answered 410: it no longer has the database
  */
 export type ErrorCode =
   | "invalid"
@@ -224,10 +221,7 @@ export type ErrorCode =
   | "busy"
   | "unusable"
   | "io"
-  | "closed"
-  | "network"
-  | "http"
-  | "gone";
+  | "closed";
 
 /**
  * An error that a database throws. To tell errors apart, check its `code` and not its message.
@@ -241,8 +235,6 @@ export type ErrorCode =
  */
 export type DbError = Error & {
   code: ErrorCode;
-  /** The HTTP status the server answered with, for the codes "http" and "gone". */
-  status?: number;
 };
 
 /**

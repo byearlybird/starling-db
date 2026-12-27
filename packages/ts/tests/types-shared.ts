@@ -11,7 +11,6 @@ import type {
   SyncRequest,
   Untyped,
 } from "../src/index";
-import { handleSync, httpExchange } from "../src/http";
 import type { Db } from "../../core/src/wasm";
 
 type Todo = { title: string; done: boolean };
@@ -46,7 +45,8 @@ const exchange = (request: SyncRequest) => shared.use((db) => db.answerSync(requ
 const same: Promise<boolean> = sync(server, exchange, {
   onChange: (changed) => void changed.map(({ collection, id }) => `${collection}/${id}`),
 }).then((synced) => synced.same);
-void handleSync(new Request("https://example.test/sync"), server);
+// An exchange may also answer at once.
+void sync(shared, (request) => server.answerSync(request));
 // @ts-expect-error the exchange resolves to a reply
 void sync(shared, async () => ({}));
 // @ts-expect-error the `Db` that `use` lends is gone before the first answer
@@ -60,12 +60,6 @@ void open<Schema>("app.starling");
 void open<Schema>("app.starling", { adapter: memory() });
 // @ts-expect-error the device name goes in the options
 void open<Schema>("app.starling", "laptop");
-void plain.then((shared) =>
-  sync(
-    shared,
-    httpExchange("/sync", async () => ({ Authorization: "Bearer token" })),
-  ),
-);
 
 // ---- a schema's records hold JSON ----
 

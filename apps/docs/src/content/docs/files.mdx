@@ -32,6 +32,14 @@ StarlingDB also asks the system to flush each write to disk before the call fini
 the browser decides how far that flush goes, so a power failure might still undo the most recent
 writes.
 
+## Keep a browser from clearing it
+
+A browser can clear a site's storage when the device runs low on space. Ask it to keep yours:
+
+```ts
+await navigator.storage.persist(); // resolves to true if the browser agreed
+```
+
 ## Copy a database
 
 To export or back up data, get the whole database as bytes. You can open a database in memory from

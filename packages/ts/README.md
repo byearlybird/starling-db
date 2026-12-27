@@ -3,7 +3,7 @@
 StarlingDB is an embedded database for apps and agents. You keep a copy for every user, device and
 agent. You write to each copy on its own, then merge the copies in any order.
 
-This package is the database itself, for browsers, Node, Bun and Cloudflare. It is a Rust crate
+This package is the database itself, for browsers, Node and Bun. It is a Rust crate
 built to WebAssembly, with TypeScript types.
 
 StarlingDB is in alpha. Its file format and its API can still change, and there is no tool to
@@ -78,20 +78,18 @@ try {
 ```
 
 The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, `"damaged"`,
-`"busy"`, `"unusable"`, `"io"`, `"closed"`, `"network"`, `"http"` and `"gone"`.
+`"busy"`, `"unusable"`, `"io"`, and `"closed"`.
 
 ## What is in the package
 
-| Import                     | What it holds                                                                     |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `@starlingdb/core`         | `open`, `sync`, `memoryFile`, and where `open` keeps files: `opfs` and `memory`   |
-| `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                               |
-| `@starlingdb/core/http`    | `handleSync` and `httpExchange`: a sync over HTTP, for any runtime with `Request` |
-| `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                  |
+| Import                     | What it holds                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------- |
+| `@starlingdb/core`         | `open`, `sync`, `memoryFile`, and where `open` keeps files: `opfs` and `memory` |
+| `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                             |
+| `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                |
 
 Two more exports are internal: `@starlingdb/core/wasm` and `@starlingdb/core/starlingdb_bg.wasm`.
-The entries above set them up for you. `@starlingdb/cloudflare` uses them to run in a Worker. Import
-them yourself only for a runtime that no entry covers, and expect them to change.
+The entries above set them up for you. Import them yourself only for a runtime that no entry covers, and expect them to change.
 
 ## Read more
 
@@ -101,7 +99,8 @@ them yourself only for a runtime that no entry covers, and expect them to change
 - [Syncing through a server](https://starlingdb.dev/guides/server/)
 - [The source, and what is not here yet](https://github.com/byearlybird/starlingdb#readme)
 
-For Cloudflare Durable Objects, see `@starlingdb/cloudflare`.
+For a web app, [Sync](https://github.com/byearlybird/sync) is a ready-made server, and its client adds
+a worker, React hooks, sign-in and encryption.
 
 ## License
 

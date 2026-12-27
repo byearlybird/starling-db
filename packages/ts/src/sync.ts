@@ -19,20 +19,28 @@ export type SyncCallOptions = {
 export type Synced = { same: boolean };
 
 /**
+ * Takes a request to the other copy, and gives back that copy's `answerSync` reply. How they travel
+ * is up to you: both are plain JSON.
+ */
+export type Exchange = (request: SyncRequest) => SyncReply | Promise<SyncReply>;
+
+/**
  * Syncs `db` with another copy, such as a server's. `db` is what `open` gives, or a `Db`.
- * `exchange` takes each request to the other copy and resolves to that copy's `answerSync` reply.
  * Other calls may read and write `db` while it waits. `options.onChange` hears which records the
  * sync changes here. A sync that fails partway needs no repair: sync again. An error that `exchange`
  * or `onChange` throws ends the sync and reaches you as it is.
  *
  * @example
- * await sync(shared, httpExchange("/sync"), { onChange: (changed) => refresh(changed) });
+ * // With a copy in the same program. For one elsewhere, send `request` there and return its reply.
+ * await sync(shared, (request) => other.answerSync(request), {
+ *   onChange: (changed) => refresh(changed),
+ * });
  */
 export async function sync(
   // The steps, which are the same for every schema. The `Db` that `use` lends has no `close`, so it is
   // refused: it is gone before the first answer.
   db: SharedDb<any> | Pick<Db, "startSync" | "syncStep" | "close">,
-  exchange: (request: SyncRequest) => Promise<SyncReply>,
+  exchange: Exchange,
   { onChange }: SyncCallOptions = {},
 ): Promise<Synced> {
   // Each step of a `SharedDb` has a `use` of its own, so another tab may take the file between them.

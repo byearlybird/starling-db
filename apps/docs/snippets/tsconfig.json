@@ -1,14 +1,9 @@
 {
+  "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "strict": true,
-    "noEmit": true,
-    "target": "es2022",
-    "module": "es2022",
-    "moduleResolution": "bundler",
     "lib": ["es2022", "webworker"],
     // server.ts runs under Node.
-    "types": ["node"],
-    "skipLibCheck": true
+    "types": ["node"]
   },
   "include": ["*.ts"]
 }

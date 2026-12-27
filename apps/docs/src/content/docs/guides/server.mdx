@@ -1,9 +1,9 @@
 ---
 title: Sync through a server
-description: Keep a copy of each user's database on a server, on Cloudflare or under Node or Bun, and sync every device with it.
+description: Keep a copy of each user's database on your own server, under Node or Bun, and sync every device with it.
 ---
 
-import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
+import { Code } from "@astrojs/starlight/components";
 import { region } from "../../../snippet";
 import source from "../../../../snippets/server.ts?raw";
 
@@ -11,18 +11,16 @@ This guide keeps a user's devices in sync by giving your server one more copy of
 database. Each device syncs with that copy. The server has no merge logic of its own: it answers
 each request and forgets it.
 
-You need a database open on the device, as in the [quickstart](/typescript/quickstart/). Then
-choose where the server's copy lives:
+You need a database open on the device, as in the [quickstart](/typescript/quickstart/). The
+server's copy is a file on disk, under Node or Bun.
 
-- **On Cloudflare,** in a Durable Object for each user, with `@starlingdb/cloudflare`.
-- **On your own server,** in a file on disk under Node or Bun, with `@starlingdb/core/node`.
-
-The code on the device is the same either way.
+If you'd rather not write a server, [Sync](https://github.com/byearlybird/sync) is a ready-made one,
+with user accounts.
 
 ## 1. Sync from the device
 
-`httpExchange` sends each sync request to your server. Pass it any headers your server needs, such
-as a sign-in token.
+StarlingDB doesn't know how a sync travels. You give `sync` a function that sends each request to
+your server and returns the reply. Both are plain JSON. This one uses `fetch`:
 
 <Code code={region(source, "device")} lang="ts" />
 
@@ -30,57 +28,25 @@ as a sign-in token.
 user sees. Good times to sync are when the app starts, after each write, and when the device comes
 back online.
 
-When a sync fails, check the error's `code`. `"network"` means the device is probably offline, so
-sync again later. `"gone"` means the server no longer has the database, so syncing again won't
-help.
-
-<Code code={region(source, "errors")} lang="ts" />
+An error your function throws ends the sync, and `sync` rejects with it. Nothing needs repair: sync
+again later.
 
 ## 2. Run the server's copy
 
-<Tabs syncKey="server-host">
-<TabItem label="Cloudflare">
-
-Install the package in your Worker:
-
-```bash
-npm install @starlingdb/cloudflare
-```
-
-`SyncedObject` is a Durable Object that holds one database, answers each sync, and tells devices on
-a WebSocket when another device changed it. Extend it, and send it each device's requests:
-
-```ts
-import { SyncedObject } from "@starlingdb/cloudflare";
-
-export class UserDb extends SyncedObject<Env> {}
-
-// In the Worker, once it knows whose object the request is for:
-return userDb.fetch(request);
-```
-
-In the Worker, check who is asking before you pass the request on. Give each user their own
-object, for example with `env.USER_DB.idFromName(userId)`.
-
-</TabItem>
-<TabItem label="Node or Bun">
-
-`handleSync` answers a device's request with a `Response`. Open one copy for each user and keep it
-open:
+Pass each request to `answerSync` and send back what it returns. Open one copy for each user and
+keep it open:
 
 <Code code={region(source, "server")} lang="ts" />
 
-Then serve `handle`. Bun's server passes it a `Request` directly. Node's own server doesn't, so the
-Node code converts the request and response:
+`answerSync` throws an error with the code `"invalid"` or `"version"` when the request is at fault, so
+a real server answers those with a 400.
 
-<Tabs syncKey="server-runtime">
-  <TabItem label="Node">
-    <Code code={region(source, "node")} lang="ts" />
-  </TabItem>
-  <TabItem label="Bun">
-    <Code code={region(source, "bun")} lang="ts" />
-  </TabItem>
-</Tabs>
+Then serve `handle`. With Bun:
+
+<Code code={region(source, "bun")} lang="ts" />
+
+Node's own server doesn't use `Request` and `Response`, so there you need a small adapter or a
+framework that does.
 
 Close every copy when the server stops. This frees each file for the next process that opens it.
 
@@ -88,10 +54,3 @@ Close every copy when the server stops. This frees each file for the next proces
 
 Open each user's file in one process only, so requests for the same user must reach the same
 server.
-
-</TabItem>
-</Tabs>
-
-## Next steps
-
-- [Build a web app in JavaScript](/guides/web/javascript/) syncs with this server for you.

@@ -1,14 +1,11 @@
-// The "Sync through a server" guide shows the regions of this file. `bun run --filter docs check` checks their types.
+// The "Sync through a server" guide shows the regions of this file. `bun lint` checks their types.
 import { Db, diskFile } from "@starlingdb/core/node";
-import { handleSync, httpExchange } from "@starlingdb/core/http";
 import { open, sync } from "@starlingdb/core";
-import type { Changed, DbError } from "@starlingdb/core";
+import type { Changed, Exchange } from "@starlingdb/core";
 
 declare function userIdOf(request: Request): Promise<string | undefined>;
 declare const token: string;
 declare function refresh(changed: Changed[]): void;
-declare function signInAgain(): Promise<void>;
-declare function showAsGone(): void;
 declare const Bun: { serve(options: { port: number; fetch: typeof handle }): unknown };
 
 // #region server
@@ -27,32 +24,8 @@ function copyFor(userId: string): Db {
 async function handle(request: Request): Promise<Response> {
   const userId = await userIdOf(request); // your own sign-in check
   if (!userId) return new Response("Unauthorized", { status: 401 });
-  return handleSync(request, copyFor(userId));
+  return Response.json(copyFor(userId).answerSync(await request.json()));
 }
-// #endregion
-
-// #region node
-import { createServer } from "node:http";
-
-// Node's server gives you its own request and response objects. This turns them into a Request
-// for `handle`, and its Response back.
-createServer(async (incoming, outgoing) => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of incoming) chunks.push(chunk);
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(incoming.headers)) {
-    if (typeof value === "string") headers.set(name, value);
-  }
-  const request = new Request(new URL(incoming.url ?? "/", "http://localhost"), {
-    method: incoming.method,
-    headers,
-    body: incoming.method === "POST" ? new Uint8Array(Buffer.concat(chunks)) : null,
-  });
-  const response = await handle(request);
-  outgoing.statusCode = response.status;
-  response.headers.forEach((value, name) => outgoing.setHeader(name, value));
-  outgoing.end(new Uint8Array(await response.arrayBuffer()));
-}).listen(3000);
 // #endregion
 
 // #region bun
@@ -69,20 +42,14 @@ process.on("SIGTERM", () => {
 
 // #region device
 const shared = await open("app.starling");
-const exchange = httpExchange("https://example.com/sync", { Authorization: `Bearer ${token}` });
+const exchange: Exchange = async (request) => {
+  const response = await fetch("https://example.com/sync", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
+  return response.json();
+};
 await sync(shared, exchange, { onChange: (changed) => refresh(changed) });
 // #endregion
-
-// #region errors
-try {
-  await sync(shared, exchange);
-} catch (error) {
-  const { code, status } = error as DbError;
-  if (code === "gone") showAsGone();
-  else if (status === 401) await signInAgain();
-  else if (code !== "network" && code !== "http") throw error;
-  // "network": offline. "http": the server is down. Sync again later.
-}
-// #endregion
-
-export { handle };

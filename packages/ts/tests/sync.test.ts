@@ -1,14 +1,12 @@
 import { expect, test } from "bun:test";
 import { memory, memoryFile, open, sync } from "@starlingdb/core";
-import { handleSync, httpExchange } from "@starlingdb/core/http";
-import type { Changed, SharedDb, SyncReply, SyncRequest, Tx } from "@starlingdb/core";
+import type { Changed, Exchange, SharedDb, SyncReply, SyncRequest, Tx } from "@starlingdb/core";
 import init, { Db } from "@starlingdb/core/wasm";
 
 await init();
 
 type Todo = { title: string; done: boolean };
 type Schema = { todos: Todo };
-type Exchange = (request: SyncRequest) => Promise<SyncReply>;
 
 const inMemory = (device: string) => open<Schema>(device, { device, adapter: memory() });
 
@@ -302,11 +300,10 @@ test("every error StarlingDB throws has a code", async () => {
     code: "invalid",
     message: expect.stringContaining("dedicated worker"),
   });
-  // A request that never reaches a server.
+  // An error that the exchange throws reaches the caller as it is.
+  const offline = new Error("offline");
   const unreachable = await inMemory("laptop");
-  await expect(sync(unreachable, httpExchange("http://127.0.0.1:1/sync"))).rejects.toMatchObject({
-    code: "network",
-  });
+  await expect(sync(unreachable, () => Promise.reject(offline))).rejects.toBe(offline);
 });
 
 test("a value that JSON cannot hold is refused, where it would read back as another", () => {
@@ -454,69 +451,21 @@ test("a request says which protocol it speaks, and a newer one is refused", asyn
   expect(db.answerSync({ v: 2 })).toEqual({ root: db.root()! });
 });
 
-test("sync over HTTP: a bad request is answered 400, and a failure carries its status", async () => {
+test("a request that is not one is refused, and writes nothing", () => {
   const { db } = server();
-  const post = (body: string) =>
-    handleSync(new Request("https://example.test/sync", { method: "POST", body }), db);
-  expect((await post("not json")).status).toBe(400);
-  const notOne = await post(JSON.stringify({ v: 2, ranges: "abc" }));
-  expect([notOne.status, await notOne.text()]).toEqual([400, expect.stringContaining("`ranges`")]);
-  const newer = await post(JSON.stringify({ v: 3 }));
-  expect([newer.status, await newer.text()]).toEqual([400, expect.stringContaining("version 3")]);
-  // A record that is not one is the request's fault too, and not damage in the server's file.
-  const badRecord = await post(
-    JSON.stringify({ v: 2, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
+  const refused = (request: unknown, error: object) =>
+    expect(() => db.answerSync(request as SyncRequest)).toThrow(expect.objectContaining(error));
+  refused({}, { code: "invalid" });
+  refused(
+    { v: 2, ranges: "abc" },
+    { code: "invalid", message: expect.stringContaining("`ranges`") },
   );
-  expect([badRecord.status, await badRecord.text()]).toEqual([
-    400,
-    expect.stringContaining("todos/a"),
-  ]);
+  // A record that is not one is the request's fault too, and not damage in this copy's file.
+  refused(
+    { v: 2, changes: [{ collection: "todos", id: "a", record: "nonsense" }] },
+    { code: "invalid", message: expect.stringContaining("todos/a") },
+  );
   expect(db.root()).toBeUndefined();
-  expect((await post("{}")).status).toBe(400);
-  expect((await post(JSON.stringify({ v: 2 }))).status).toBe(200);
-  expect((await handleSync(new Request("https://example.test/sync"), db)).status).toBe(405);
-
-  // The client's half, with `fetch` going straight to the server's half.
-  const realFetch = globalThis.fetch;
-  const seen: (string | null)[] = [];
-  let answer = (request: Request): Promise<Response> => handleSync(request, db);
-  globalThis.fetch = async (url, init) => {
-    const request = new Request(url as string, init);
-    seen.push(request.headers.get("Authorization"));
-    return answer(request);
-  };
-  try {
-    const laptop = await inMemory("laptop");
-    await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
-    // A function gives the headers anew for each request.
-    let token = 0;
-    const exchange = httpExchange("https://example.test/sync", async () => ({
-      Authorization: `Bearer ${++token}`,
-    }));
-    expect((await sync(laptop, exchange)).same).toBe(true);
-    expect(seen.length).toBeGreaterThan(1);
-    expect(seen).toEqual(seen.map((_, index) => `Bearer ${index + 1}`));
-    // An object is sent as it is.
-    await sync(
-      laptop,
-      httpExchange("https://example.test/sync", { Authorization: "Bearer fixed" }),
-    );
-    expect(seen.at(-1)).toBe("Bearer fixed");
-
-    answer = async () => new Response("sign in again", { status: 401 });
-    const refused = await sync(laptop, exchange).catch((error) => error);
-    expect([refused.code, refused.status, refused.message]).toEqual([
-      "http",
-      401,
-      "sync failed: 401 sign in again",
-    ]);
-
-    answer = (request) => handleSync(request, undefined);
-    const gone = await sync(laptop, exchange).catch((error) => error);
-    expect([gone.code, gone.status]).toEqual(["gone", 410]);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
 });
 
 test("an answer that is not one is refused, not taken for a copy with no records", async () => {

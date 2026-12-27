@@ -10,12 +10,14 @@ same root hash. When you compare two copies, StarlingDB reads only the parts tha
 StarlingDB is in alpha, so the file format and the API can still change. The documentation site in
 `apps/docs` explains how to use it and compares it with SQLite.
 
-| Folder                | What it is                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/core`       | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself.                             |
-| `packages/ts`         | `@starlingdb/core`, the npm package: the crate built for browsers, Node, Bun and Cloudflare                                          |
-| `packages/cloudflare` | `@starlingdb/cloudflare`: a database file kept in a Durable Object's storage, and `SyncedObject`, the sync server                    |
-| `apps/docs`           | The documentation site, for TypeScript. Its pages show code from `apps/docs/snippets`, which `bun run --filter docs check` compiles. |
+| Folder          | What it is                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `packages/core` | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself. |
+| `packages/ts`   | `@starlingdb/core`, the npm package: the crate built for browsers, Node and Bun                          |
+| `apps/docs`     | The documentation site. Its pages show code from `apps/docs/snippets`, which `bun lint` type checks.     |
+
+For a web app, [Sync](https://github.com/byearlybird/sync) builds on StarlingDB: a server with user
+accounts, and a client with a ready-made worker, React hooks and encryption.
 
 ```bash
 cargo test --release --workspace
@@ -58,8 +60,8 @@ below. The tabs pass the file between them. They must, because only one synchron
 be open on a file at a time, and browsers give one out only in a dedicated worker.
 
 The class that reads and writes a file is `Db`, and its calls are synchronous.
-`@starlingdb/core/node` and `@starlingdb/cloudflare` export it ready to use. `@starlingdb/core/wasm`
-exports it for those entries, and is not meant for apps. Its TypeScript types are in
+`@starlingdb/core/node` exports it ready to use. `@starlingdb/core/wasm` exports it for a runtime that
+no entry covers, and is not meant for apps. Its TypeScript types are in
 `packages/core/src/wasm.d.ts`, and `packages/ts/tests/types.ts` shows what they accept and refuse.
 
 `packages/core/tests/web.rs` tests that class on real OPFS files, in a headless browser:
@@ -87,7 +89,8 @@ Chromium, with their files in OPFS. Build the package, then run
 or a `Db`. It runs `db.startSync` and `db.syncStep`, and waits for each answer between them. Neither
 copy remembers the other between syncs, and the answering copy keeps nothing between requests.
 
-Each request goes through `exchange`, which resolves to the other copy's `db.answerSync(request)`.
+Each request goes through `exchange`, which returns the other copy's `db.answerSync(request)`, or
+a promise of it.
 A request says which version of the protocol it speaks, as `v`. A copy refuses another version than
 its own, with the error code `"version"`.
 Requests and answers are plain JSON.
@@ -132,36 +135,6 @@ Some cases need no repair: a lost answer, or a copy the server has never seen. J
 After you restore a copy from a backup, sync it before you write to it. Otherwise a new write can get
 the same stamp as one made after the backup, and a merge may keep the older of the two.
 
-### On Cloudflare
-
-[`@starlingdb/cloudflare`](packages/cloudflare) runs the server's copy in a Cloudflare Durable
-Object, one for each user. A Durable Object is a Cloudflare Worker instance with its own storage.
-`SyncedObject` is that object. It keeps the database's file in the object's SQLite storage, in pages
-of 16 KiB, one row each, so a commit writes only the pages it touched. It answers each sync, tells
-each device on a WebSocket when another device changed the copy, and can destroy a database for
-good. Extend it, and send it each device's requests:
-
-```js
-import { SyncedObject } from "@starlingdb/cloudflare";
-
-export class UserDb extends SyncedObject {}
-
-// in the Worker, once it knows whose object the request is for:
-return userDb.fetch(request); // a POST is one request of a sync; a WebSocket upgrade listens for changes
-```
-
-|                   |                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `db`              | The copy, for your own methods to read and write.                                       |
-| `fetch(request)`  | Answers a device's sync (410 once destroyed), or accepts its socket.                    |
-| `changed()`       | Tells every open socket to sync. Call it after one of your methods writes to `db`.      |
-| `accept(...tags)` | Accepts a socket with tags. Use it in your own `fetch` that first checks who is asking. |
-| `destroy()`       | Deletes what's held. Every sync is then answered 410, and sockets are closed with 4410. |
-| `destroyed`       | Whether `destroy` was called.                                                           |
-
-`SyncedObject` speaks the protocol that the `sync` option of
-[@starlingdb/worker](packages/worker) expects of a server. The two apps in [`apps/`](apps) use it.
-
 ### On your own server
 
 On your own server, `@starlingdb/core/node` keeps the server's copy in a file on disk, under Node or
@@ -175,40 +148,19 @@ const db = new Db(diskFile(`/data/${user}.db`), "server"); // once for each user
 const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 
-### Over HTTP
-
-`@starlingdb/core/http` runs the exchange over HTTP. It is the protocol that `SyncedObject` and
-`@starlingdb/worker` speak:
-
-- `handleSync(request, db)` answers a device's POST with a `Response`. It works in any runtime with
-  `Request` and `Response`. It answers 400, with the reason, for a request that is not a sync
-  request or that speaks another version of the protocol.
-- `httpExchange(url, headers, send)` is the device's side, for `sync`. `headers` is an object,
-  or a function that gives one before each request, for a token that is renewed. `send` sends each
-  request. It is `fetch` unless you pass another, such as one that keeps its own cookies.
-
-When the server does not answer with a success, `httpExchange` throws an error with the code
-`"http"` and the server's `status`. A 410 status means the server no longer has the database, and
-throws an error with the code `"gone"`. A request that gets no answer fails with the code
-`"network"`. A server with a live WebSocket sends
-`CHANGED` on it, and closes it with `GONE_CLOSE_CODE`.
-
 ### Files and tests
 
 A database's file can be any `SyncFile`: an object with five synchronous methods. `memoryFile` and
 `diskFile` both have them. To check a file of your own, use `checkFile` from
 `@starlingdb/core/testing`. It tests the file against a model before you put a database in it.
 
-Where the tests and examples are:
+Where the tests are:
 
-- `apps/tasks/server` is a whole Worker, with a `SyncedObject` for each account.
 - `packages/ts/tests/sync.test.ts` tests the sync.
 - `packages/ts/tests/open.test.ts` tests databases in memory, and several that share one file.
 - `packages/ts/tests/files.test.ts` tests the file on disk.
 - `packages/ts/tests/node.js` runs a server's copy under Node, with processes that race to open one
   file.
-- `packages/cloudflare/tests/cloudflare.js` runs one in a Durable Object, on the Workers runtime
-  that Miniflare runs locally.
 
 ## Where things live
 
@@ -233,26 +185,6 @@ described at the top of `records.rs`.
 `tests/support/rust.rs` holds the calls that only a Rust program needs, such as opening a file on disk.
 The engine's tests and benchmarks use them. They are the start of a Rust API, for when there is one.
 
-## Example apps
-
-There are two web apps, the second one step beyond the first. Each is a React page with its database
-in a worker, and a Cloudflare Worker as its server. Each folder's README says how to run the app on
-your laptop and phone.
-
-| App                 | Shows                                                                  |
-| ------------------- | ---------------------------------------------------------------------- |
-| `apps/tasks`        | One person's tasks, synced between their devices                       |
-| `apps/tasks-shared` | Projects shared between people, with the server deciding who's in each |
-| `scripts`           | Bun scripts that build `@starlingdb/core` and publish the packages.    |
-
-The apps are built from these packages:
-
-- `packages/worker` (`@starlingdb/worker`) starts each app's database worker and calls it for the
-  app.
-- Their servers extend `SyncedObject` from `packages/cloudflare` (`@starlingdb/cloudflare`).
-- They reach the database from React with the hooks in `packages/react` (`@starlingdb/react`).
-- They are styled with `packages/mono`, the Starling Mono design system as CSS and React components.
-
 ## Not here yet
 
 - Collecting deletions. A deleted record's ID stays retired, and its marker stays in the file.
@@ -267,23 +199,12 @@ The apps are built from these packages:
 
 ## Releasing
 
-Merging a version bump to `main` publishes the npm packages. They share one version. In a pull
-request:
+Merging a version bump to `main` publishes `@starlingdb/core`. In a pull request:
 
-```bash
-for package in cloudflare react ts worker; do
-  (cd packages/$package && bun pm version minor --no-git-tag-version) # or patch, major
-done
-```
-
-1. Set the same version in `packages/core/Cargo.toml`, then run `cargo update -p starlingdb --offline`
-   to update `Cargo.lock`.
+1. Set the new version in `packages/ts/package.json` and `packages/core/Cargo.toml`, then run
+   `cargo update -p starlingdb --offline` to update `Cargo.lock`.
 2. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, such as `0.3.0 — 2027-01-15`.
 
-Once it merges, `.github/workflows/publish.yml` publishes each package whose version npm doesn't have
-yet. Then it creates the `v` tag and a GitHub release, with that section of the changelog as its notes.
-Don't push tags by hand. If a release fails partway, rerun the failed job, and it publishes the rest.
-
-The workflow signs in with npm trusted publishing, so there is no token. On npm, each package needs a
-trusted publisher that names `byearlybird/starlingdb`, `publish.yml` and the `npm` environment, and
-allows `npm publish`. A new package has to be published once by hand first.
+Once it merges, `.github/workflows/publish.yml` publishes it, then creates the `v` tag and a GitHub
+release, with that section of the changelog as its notes. Don't push tags by hand. If a release fails
+partway, rerun the failed job. The top of that file says how it signs in to npm.

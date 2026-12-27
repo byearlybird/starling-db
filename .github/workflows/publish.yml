@@ -1,17 +1,15 @@
-# Publishes the npm packages. Merging a version bump to main is the release: if npm doesn't have a
-# package's version yet, this publishes it, then creates the tag and the GitHub release. Any other
-# push does nothing.
+# Publishes @starlingdb/core to npm. Merging a version bump to main is the release: if npm doesn't have
+# the version yet, this publishes it, then creates the tag and the GitHub release. Any other push does
+# nothing. The release's notes are that version's section of CHANGELOG.md.
 #
-# The packages share one version, and the release's notes are that version's section of CHANGELOG.md.
-#
-# Signs in with npm trusted publishing, so there is no token. On npm, each package's trusted publisher
+# Signs in with npm trusted publishing, so there is no token. On npm, the package's trusted publisher
 # must name this repository, `publish.yml` and the `npm` environment, and allow `npm publish`.
 name: Publish
 
 on:
   push:
     branches: [main]
-    paths: [packages/*/package.json]
+    paths: [packages/ts/package.json]
 
 # Queue rather than cancel, so a release never stops halfway.
 concurrency:
@@ -32,18 +30,9 @@ jobs:
       - name: Check whether this version is new
         id: version
         run: |
-          packages=$(jq -r 'select(.private | not) | "\(.name)@\(.version)"' packages/*/package.json)
-          version=$(sed 's/.*@//' <<< "$packages" | sort -u)
-          if [ "$(wc -l <<< "$version")" != 1 ]; then
-            echo "::error::The packages must share one version, but they have:" $packages
-            exit 1
-          fi
-
-          # Asks about every package, so a run after a half-finished release publishes the rest.
+          version=$(jq -r .version packages/ts/package.json)
           new=false
-          for package in $packages; do
-            npm view "$package" version > /dev/null 2>&1 || new=true
-          done
+          npm view "@starlingdb/core@$version" version > /dev/null 2>&1 || new=true
           if [ "$new" = true ] && ! grep -q "^## $version " CHANGELOG.md; then
             echo "::error file=CHANGELOG.md::CHANGELOG.md has no section for $version."
             exit 1
@@ -90,10 +79,13 @@ jobs:
       - run: bun run --filter '*' build
       - run: bun fmt --check
       - run: bun lint
-      - run: bun run --filter '*' check
       - run: bun run --filter '*' test
 
-      - run: bun scripts/publish.ts
+      # Skipped if npm has it, so that rerunning a job that failed after this step can finish.
+      - run: npm view "@starlingdb/core@$VERSION" version > /dev/null 2>&1 || npm publish
+        working-directory: packages/ts
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
 
       # Made here rather than pushed by hand, so a tag always means a published version.
       - run: |

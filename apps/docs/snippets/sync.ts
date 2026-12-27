@@ -1,8 +1,9 @@
-// The Merging and Files pages show the regions of this file. `bun run --filter docs check` checks their types.
+// The Merging and Files pages show the regions of this file. `bun lint` checks their types.
 import { memory, open, sync } from "@starlingdb/core";
-import type { SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
+import type { Exchange, SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
 
 type Todo = { title: string; done: boolean };
+declare const sendToOther: Exchange; // your own: sends the request, returns the reply
 declare function refresh(collection: string, id: string): void;
 
 // #region opens
@@ -15,18 +16,10 @@ const scratch = await open<{ todos: Todo }>("scratch", { adapter: memory() });
 // #endregion
 
 // #region sync
-// On the copy that asks. The function sends each request and resolves to its answer.
-async function exchange(request: SyncRequest): Promise<SyncReply> {
-  const response = await fetch("https://example.com/sync", {
-    method: "POST",
-    body: JSON.stringify(request),
-  });
-  if (!response.ok) throw new Error(`sync failed: ${response.status}`);
-  return response.json();
-}
+// On the copy that asks.
 // `onChange` hears which records each answer changed on this copy. Show those again.
 // `same` is false if either copy was written to during the sync. Sync again to send the rest.
-const { same } = await sync(shared, exchange, {
+const { same } = await sync(shared, sendToOther, {
   onChange(changed) {
     for (const { collection, id } of changed) refresh(collection, id);
   },

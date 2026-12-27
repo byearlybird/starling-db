@@ -47,8 +47,6 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - run: bun run --filter @starlingdb/core build
-      - run: bun run --filter @starlingdb/worker build
-      - run: bun run --filter docs check
       - run: bun run --filter docs build
 
       - run: bunx wrangler@4 deploy

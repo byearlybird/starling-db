@@ -4,6 +4,25 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
+## Unreleased
+
+### Removed
+
+- **`@starlingdb/worker` and `@starlingdb/react` moved to [Sync](https://github.com/byearlybird/sync).** Its client,
+  `@byearlybird/starling-client`, has them as `/worker` and `/react`, with the same calls. Install it,
+  and change the imports.
+- **`@starlingdb/cloudflare` has no new versions.** 0.4.1 is the last, and works with
+  `@starlingdb/core` 0.4. To run a server's copy, use `@starlingdb/core/node` under Node or Bun.
+- **`@starlingdb/core/http` is gone, with the error codes `"network"`, `"http"` and `"gone"` and an
+  error's `status`.** StarlingDB no longer knows how a sync travels. Give `sync` a function that sends
+  each request to the other copy and returns its reply, and answer with `db.answerSync`. The
+  [server guide](https://starlingdb.dev/guides/server/) has both halves over HTTP.
+
+### Added
+
+- **The type `Exchange`**, for the function that `sync` takes. It may now return the reply itself, and
+  not only a promise of it.
+
 ## 0.4.1 — 2026-12-26
 
 ### Fixed

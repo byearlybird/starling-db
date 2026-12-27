@@ -111,7 +111,7 @@ StarlingDB aims to stay simple, so it has no indexes. For app data, it doesn't n
 scans the whole collection. `get` reads one record directly, so it stays fast at any size.
 
 Query time grows with the collection. If a collection could grow to a million records, split it, for
-example with [one database per project](/guides/web/multiple-databases/).
+example with one database for each project.
 
 StarlingDB is document-oriented: each record is simply a JSON object. There are no joins, and no
 foreign-key constraints. Two copies could each make a valid change that breaks such a rule once
@@ -119,6 +119,4 @@ they merge.
 
 ## Next steps
 
-- [JavaScript](/guides/web/javascript/) and [React](/guides/web/react/) build a web app on these
-  calls.
 - [Merging](/merging/) explains what happens when two copies change the same record.

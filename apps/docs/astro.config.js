@@ -3,8 +3,16 @@ import starlight from "@astrojs/starlight";
 
 export default defineConfig({
   site: "https://starlingdb.dev",
-  // The web apps guide was one page before it was split into JavaScript and React.
-  redirects: { "/guides/web": "/guides/web/javascript/" },
+  // The guides to building a web app moved to Sync with the packages they use.
+  redirects: {
+    "/guides/web": "https://github.com/byearlybird/sync/blob/main/libs/client/README.md",
+    "/guides/web/javascript":
+      "https://github.com/byearlybird/sync/blob/main/libs/client/src/worker/README.md",
+    "/guides/web/multiple-databases":
+      "https://github.com/byearlybird/sync/blob/main/libs/client/src/worker/README.md",
+    "/guides/web/react":
+      "https://github.com/byearlybird/sync/blob/main/libs/client/src/react/README.md",
+  },
   integrations: [
     starlight({
       title: "StarlingDB",
@@ -20,16 +28,7 @@ export default defineConfig({
       },
       sidebar: [
         { label: "Start", items: ["typescript/quickstart", "typescript/records"] },
-        {
-          label: "Guides",
-          items: [
-            "guides/web/javascript",
-            "guides/web/react",
-            "guides/web/multiple-databases",
-            "agents",
-            "guides/server",
-          ],
-        },
+        { label: "Guides", items: ["guides/server", "agents"] },
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
       ],
       social: [

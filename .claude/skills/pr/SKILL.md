@@ -12,7 +12,7 @@ PRs here are squash-merged. The PR title becomes the commit subject on `main` an
 `type(scope)!: summary`
 
 - **type:** `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `style`, `chore` or `revert`.
-- **scope:** optional. Use the package or area the change is confined to, such as `core`, `cloudflare` or `react`. Leave it out when the change spans several.
+- **scope:** optional. Use the package or area the change is confined to, such as `core` or `docs`. Leave it out when the change spans several.
 - **`!`:** add it when the change breaks the public API. Explain the break in the description.
 - **summary:** imperative mood, lowercase first word, no trailing period. Say what the change does for the reader, not which files it touches: `fix(core): keep deleted fields deleted after a merge`, not `fix: update merge.ts`.
 

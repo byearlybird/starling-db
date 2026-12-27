@@ -5,7 +5,7 @@ edition = "2024"
 license = "MPL-2.0"
 description = "The embedded database for apps and agents, whose copies merge"
 repository = "https://github.com/byearlybird/starlingdb"
-# The engine behind @starlingdb/core. Its only public API is the npm packages, so it is not published.
+# The engine behind @starlingdb/core. Its only public API is the npm package, so it is not published.
 publish = false
 
 [lib]

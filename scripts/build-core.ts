@@ -13,7 +13,7 @@ await $`cargo build -p starlingdb --lib --release --target ${target}`;
 await $`target/tools/bin/wasm-bindgen --target web --out-dir ${dist} target/${target}/release/starlingdb.wasm`;
 
 const { logs } = await Bun.build({
-  entrypoints: ["index", "node", "http", "testing"].map((entry) => `${src}/${entry}.ts`),
+  entrypoints: ["index", "node", "testing"].map((entry) => `${src}/${entry}.ts`),
   outdir: dist,
   target: "browser",
   packages: "external",

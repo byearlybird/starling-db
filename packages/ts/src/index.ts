@@ -13,7 +13,7 @@ export { memory } from "./memory";
 export { memoryFile } from "./memory-file";
 export { opfs } from "./opfs";
 export { sync } from "./sync";
-export type { SyncCallOptions, Synced } from "./sync";
+export type { Exchange, SyncCallOptions, Synced } from "./sync";
 export type {
   Change,
   Changed,

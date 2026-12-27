@@ -1,4 +1,4 @@
-// The TypeScript quickstart shows the regions of this file. `bun run --filter docs check` checks their types.
+// The TypeScript quickstart shows the regions of this file. `bun lint` checks their types.
 // #region open
 import { open } from "@starlingdb/core";
 
