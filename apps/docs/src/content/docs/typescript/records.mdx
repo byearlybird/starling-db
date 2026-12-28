@@ -64,7 +64,7 @@ You can't reuse the ID of a deleted record, on this copy or any other.
 
 ## Handle an error
 
-Every error that StarlingDB throws is a `DbError`, a type from `@starlingdb/core`, with a `code`.
+Every error that StarlingDB throws is a `DbError`, a type from `@byearlybird/starling-db`, with a `code`.
 Check the code, not the message. For example,
 `insert` fails with `"exists"` if a record already has the ID:
 

@@ -1,7 +1,7 @@
 // The "Sync through a server" guide shows the regions of this file. `bun lint` checks their types.
-import { Db, diskFile } from "@starlingdb/core/node";
-import { open, sync } from "@starlingdb/core";
-import type { Changed, Exchange } from "@starlingdb/core";
+import { Db, diskFile } from "@byearlybird/starling-db/node";
+import { open, sync } from "@byearlybird/starling-db";
+import type { Changed, Exchange } from "@byearlybird/starling-db";
 
 declare function userIdOf(request: Request): Promise<string | undefined>;
 declare const token: string;

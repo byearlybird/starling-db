@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { memory, open } from "@starlingdb/core";
-import type { FileAdapter, HeldDb } from "@starlingdb/core";
+import { memory, open } from "@byearlybird/starling-db";
+import type { FileAdapter, HeldDb } from "@byearlybird/starling-db";
 
 type Schema = { counters: { count: number } };
 

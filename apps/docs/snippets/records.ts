@@ -1,6 +1,6 @@
 // The Records and queries page shows the regions of this file. `bun lint` checks their types.
-import { open } from "@starlingdb/core";
-import type { DbError } from "@starlingdb/core";
+import { open } from "@byearlybird/starling-db";
+import type { DbError } from "@byearlybird/starling-db";
 
 // #region schema
 type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };

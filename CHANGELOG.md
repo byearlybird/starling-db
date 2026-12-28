@@ -4,7 +4,13 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
-## Unreleased
+## 0.5.0 — 2026-12-28
+
+### Changed
+
+- **`@starlingdb/core` is now `@byearlybird/starling-db`.** Install it in place of the old package, and
+  change the imports. The paths after the name, such as `/node`, are the same.
+- **The license is now Apache 2.0.** Versions up to 0.4.1 stay under MPL 2.0.
 
 ### Removed
 
@@ -12,7 +18,8 @@ write instead.
   `@byearlybird/starling-client`, has them as `/worker` and `/react`, with the same calls. Install it,
   and change the imports.
 - **`@starlingdb/cloudflare` has no new versions.** 0.4.1 is the last, and works with
-  `@starlingdb/core` 0.4. To run a server's copy, use `@starlingdb/core/node` under Node or Bun.
+  `@starlingdb/core` 0.4. To run a server's copy, use `@byearlybird/starling-db/node` under Node or
+  Bun.
 - **`@starlingdb/core/http` is gone, with the error codes `"network"`, `"http"` and `"gone"` and an
   error's `status`.** StarlingDB no longer knows how a sync travels. Give `sync` a function that sends
   each request to the other copy and returns its reply, and answer with `db.answerSync`. The

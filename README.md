@@ -10,11 +10,11 @@ same root hash. When you compare two copies, StarlingDB reads only the parts tha
 StarlingDB is in alpha, so the file format and the API can still change. The documentation site in
 `apps/docs` explains how to use it and compares it with SQLite.
 
-| Folder          | What it is                                                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------------- |
-| `packages/core` | The engine, a Rust crate. It is built to WebAssembly for `@starlingdb/core` and is not published itself. |
-| `packages/ts`   | `@starlingdb/core`, the npm package: the crate built for browsers, Node and Bun                          |
-| `apps/docs`     | The documentation site. Its pages show code from `apps/docs/snippets`, which `bun lint` type checks.     |
+| Folder          | What it is                                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `packages/core` | The engine, a Rust crate. It is built to WebAssembly for `@byearlybird/starling-db` and is not published itself. |
+| `packages/ts`   | `@byearlybird/starling-db`, the npm package: the crate built for browsers, Node and Bun                          |
+| `apps/docs`     | The documentation site. Its pages show code from `apps/docs/snippets`, which `bun lint` type checks.             |
 
 For a web app, [Sync](https://github.com/byearlybird/sync) builds on StarlingDB: a server with user
 accounts, and a client with a ready-made worker, React hooks and encryption.
@@ -48,8 +48,8 @@ file system (OPFS). `packages/ts` is the npm package of that build:
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked   # the version in Cargo.lock
 bun install
-bun run --filter @starlingdb/core build      # compiles the crate into packages/ts/dist
-bun run --filter @starlingdb/core test       # what the TypeScript types accept and refuse, then the sync and server tests
+bun run --filter @byearlybird/starling-db build      # compiles the crate into packages/ts/dist
+bun run --filter @byearlybird/starling-db test       # what the TypeScript types accept and refuse, then the sync and server tests
 bun run --filter docs dev                    # the documentation site, which needs the package built
 bun fmt --check && bun lint                  # formatting, lint and types, across the repository
 ```
@@ -60,7 +60,7 @@ below. The tabs pass the file between them. They must, because only one synchron
 be open on a file at a time, and browsers give one out only in a dedicated worker.
 
 The class that reads and writes a file is `Db`, and its calls are synchronous.
-`@starlingdb/core/node` exports it ready to use. `@starlingdb/core/wasm` exports it for a runtime that
+`@byearlybird/starling-db/node` exports it ready to use. `@byearlybird/starling-db/wasm` exports it for a runtime that
 no entry covers, and is not meant for apps. Its TypeScript types are in
 `packages/core/src/wasm.d.ts`, and `packages/ts/tests/types.ts` shows what they accept and refuse.
 
@@ -73,7 +73,7 @@ wasm-pack test --headless --chrome packages/core --test web
 
 `packages/ts/tests/tabs.html` tests how tabs share one file, using several workers. CI runs it in
 headless Chromium. To run it yourself, build the package, then run
-`bun run --filter @starlingdb/core test:browser`. The first time, run `npx playwright install chromium`
+`bun run --filter @byearlybird/starling-db test:browser`. The first time, run `npx playwright install chromium`
 in `packages/ts`.
 
 To watch the tabs in a browser instead, run `python3 -m http.server 8765` in the repository's root, and
@@ -81,7 +81,7 @@ open `http://localhost:8765/packages/ts/tests/tabs.html`. Its last line should r
 
 `packages/ts/bench` times StarlingDB and SQLite on the same records. Both are WebAssembly in headless
 Chromium, with their files in OPFS. Build the package, then run
-`bun run --filter @starlingdb/core bench`. It takes about a minute, and prints a table.
+`bun run --filter @byearlybird/starling-db bench`. It takes about a minute, and prints a table.
 
 ## Syncing through a server
 
@@ -137,12 +137,12 @@ the same stamp as one made after the backup, and a merge may keep the older of t
 
 ### On your own server
 
-On your own server, `@starlingdb/core/node` keeps the server's copy in a file on disk, under Node or
+On your own server, `@byearlybird/starling-db/node` keeps the server's copy in a file on disk, under Node or
 Bun. `diskFile(path)` is the file. While it is open, a `<path>.lock` file sits beside it, so no
 second process on the machine can open it. `Db` is ready on import.
 
 ```js
-import { Db, diskFile } from "@starlingdb/core/node";
+import { Db, diskFile } from "@byearlybird/starling-db/node";
 
 const db = new Db(diskFile(`/data/${user}.db`), "server"); // once for each user, then kept
 const reply = db.answerSync(request); // for each request a device's `sync` sends
@@ -152,7 +152,7 @@ const reply = db.answerSync(request); // for each request a device's `sync` send
 
 A database's file can be any `SyncFile`: an object with five synchronous methods. `memoryFile` and
 `diskFile` both have them. To check a file of your own, use `checkFile` from
-`@starlingdb/core/testing`. It tests the file against a model before you put a database in it.
+`@byearlybird/starling-db/testing`. It tests the file against a model before you put a database in it.
 
 Where the tests are:
 
@@ -199,7 +199,7 @@ The engine's tests and benchmarks use them. They are the start of a Rust API, fo
 
 ## Releasing
 
-Merging a version bump to `main` publishes `@starlingdb/core`. In a pull request:
+Merging a version bump to `main` publishes `@byearlybird/starling-db`. In a pull request:
 
 1. Set the new version in `packages/ts/package.json` and `packages/core/Cargo.toml`, then run
    `cargo update -p starlingdb --offline` to update `Cargo.lock`.

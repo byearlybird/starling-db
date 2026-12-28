@@ -1,5 +1,5 @@
 // The databases are in memory.
-import { type HeldDb, memory, open, type SharedDb, sync } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb, sync } from "@byearlybird/starling-db";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-home-script";
 
 export type DemoRequest =

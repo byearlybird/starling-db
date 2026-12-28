@@ -120,7 +120,7 @@ export type Stamp = { counter: number; device: string };
 export type Change = { collection: string; id: string; record: string };
 
 /**
- * What a copy sends to the copy that it syncs with. `sync` from `@starlingdb/core` gives each
+ * What a copy sends to the copy that it syncs with. `sync` from `@byearlybird/starling-db` gives each
  * request to its `exchange`, and `Db.answerSync` answers it. Every part is optional. Each request
  * and answer takes at most 512 KB. The exception is a record larger than that, which travels alone.
  * A request is plain JSON.
@@ -185,7 +185,7 @@ export type Changed = { collection: string; id: string };
 /**
  * What `Db` needs from the file that it lives in. These are the five methods that it calls on an
  * OPFS file's `FileSystemSyncAccessHandle`. That handle is a `SyncFile`. Anything else with these
- * methods also works, such as `memoryFile` from `@starlingdb/core`. `read` and `write` return how many
+ * methods also works, such as `memoryFile` from `@byearlybird/starling-db`. `read` and `write` return how many
  * bytes they moved. `read` returns fewer bytes than the buffer holds only at the end of the file.
  */
 export type SyncFile = {
@@ -336,7 +336,7 @@ interface Operations<Schema> {
 
 /**
  * One open database, in one file. Every call is synchronous. This is the class that a server or a
- * worker uses directly. In a browser tab, `open` from `@starlingdb/core` gives a `SharedDb`, which
+ * worker uses directly. In a browser tab, `open` from `@byearlybird/starling-db` gives a `SharedDb`, which
  * shares the file between tabs and lends this class to its `use` function.
  *
  * @example
@@ -397,7 +397,7 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
   answerSync(request: SyncRequest): SyncReply;
   /**
    * Starts a sync with another copy, for a program that runs each step itself. Most should call
-   * `sync` from `@starlingdb/core`, which does so. Send `syncer.request()` to the other copy, and
+   * `sync` from `@byearlybird/starling-db`, which does so. Send `syncer.request()` to the other copy, and
    * give its answer to `syncStep`.
    */
   startSync(): Syncer;

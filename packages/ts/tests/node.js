@@ -6,8 +6,8 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { sync } from "@starlingdb/core";
-import { Db, diskFile } from "@starlingdb/core/node";
+import { sync } from "@byearlybird/starling-db";
+import { Db, diskFile } from "@byearlybird/starling-db/node";
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), "starling-")), "user.starling");
 const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));

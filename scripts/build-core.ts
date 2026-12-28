@@ -1,4 +1,4 @@
-// Builds `@starlingdb/core` into packages/ts/dist: the crate as WebAssembly, then the TypeScript around it.
+// Builds `@byearlybird/starling-db` into packages/ts/dist: the crate as WebAssembly, then the TypeScript around it.
 import { $ } from "bun";
 
 const root = `${import.meta.dir}/..`;

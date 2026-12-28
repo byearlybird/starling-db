@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Db, diskFile, memoryFile } from "@starlingdb/core/node";
+import { Db, diskFile, memoryFile } from "@byearlybird/starling-db/node";
 import {
   existsSync,
   mkdtempSync,
@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkFile } from "@starlingdb/core/testing";
+import { checkFile } from "@byearlybird/starling-db/testing";
 
 type Schema = { todos: { title: string; done: boolean } };
 

@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
-import { memory, memoryFile, open, sync } from "@starlingdb/core";
-import type { Changed, Exchange, SharedDb, SyncReply, SyncRequest, Tx } from "@starlingdb/core";
-import init, { Db } from "@starlingdb/core/wasm";
+import { memory, memoryFile, open, sync } from "@byearlybird/starling-db";
+import type {
+  Changed,
+  Exchange,
+  SharedDb,
+  SyncReply,
+  SyncRequest,
+  Tx,
+} from "@byearlybird/starling-db";
+import init, { Db } from "@byearlybird/starling-db/wasm";
 
 await init();
 

@@ -1,3 +1,3 @@
 [test]
 # Loads the WebAssembly from disk, before any test asks for it.
-preload = ["@starlingdb/core/node"]
+preload = ["@byearlybird/starling-db/node"]

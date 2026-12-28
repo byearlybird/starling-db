@@ -1,6 +1,6 @@
 // The Parallel agents page shows the regions of this file. `bun lint` checks their types.
-import { memory, open, sync } from "@starlingdb/core";
-import type { SharedDb } from "@starlingdb/core";
+import { memory, open, sync } from "@byearlybird/starling-db";
+import type { SharedDb } from "@byearlybird/starling-db";
 
 type Contact = { name: string; phone: string; title: string | null };
 type Note = { contact: string; text: string };

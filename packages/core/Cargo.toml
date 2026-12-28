@@ -1,11 +1,11 @@
 [package]
 name = "starlingdb"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
-license = "MPL-2.0"
+license = "Apache-2.0"
 description = "The embedded database for apps and agents, whose copies merge"
 repository = "https://github.com/byearlybird/starlingdb"
-# The engine behind @starlingdb/core. Its only public API is the npm package, so it is not published.
+# The engine behind @byearlybird/starling-db. Its only public API is the npm package, so it is not published.
 publish = false
 
 [lib]

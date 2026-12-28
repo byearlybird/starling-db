@@ -1,6 +1,6 @@
 // The databases are in memory, not in OPFS files. So if the file format changes during the alpha,
 // a visitor is not left with files that no longer open.
-import { type HeldDb, memory, open, type SharedDb, sync } from "@starlingdb/core";
+import { type HeldDb, memory, open, type SharedDb, sync } from "@byearlybird/starling-db";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
 export type DeviceName = "laptop" | "phone";

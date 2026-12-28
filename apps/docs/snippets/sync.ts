@@ -1,6 +1,6 @@
 // The Merging and Files pages show the regions of this file. `bun lint` checks their types.
-import { memory, open, sync } from "@starlingdb/core";
-import type { Exchange, SharedDb, SyncReply, SyncRequest } from "@starlingdb/core";
+import { memory, open, sync } from "@byearlybird/starling-db";
+import type { Exchange, SharedDb, SyncReply, SyncRequest } from "@byearlybird/starling-db";
 
 type Todo = { title: string; done: boolean };
 declare const sendToOther: Exchange; // your own: sends the request, returns the reply

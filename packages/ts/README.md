@@ -1,4 +1,4 @@
-# @starlingdb/core
+# @byearlybird/starling-db
 
 StarlingDB is an embedded database for apps and agents. You keep a copy for every user, device and
 agent. You write to each copy on its own, then merge the copies in any order.
@@ -10,7 +10,7 @@ StarlingDB is in alpha. Its file format and its API can still change, and there 
 convert files between versions.
 
 ```bash
-npm install @starlingdb/core
+npm install @byearlybird/starling-db
 ```
 
 ## In a browser
@@ -23,7 +23,7 @@ A record holds JSON. A `Date`, `Map`, `Set`, `NaN` or function in a record is re
 and at run time, because it would read back as something else.
 
 ```ts
-import { memory, open, sync } from "@starlingdb/core";
+import { memory, open, sync } from "@byearlybird/starling-db";
 
 type Todo = { title: string; done: boolean };
 
@@ -47,17 +47,17 @@ console.log(same); // true: both hold the same records
 
 ## On a server
 
-`@starlingdb/core/node` keeps a copy in a file on disk, under Node or Bun. Its `Db` is what `use`
+`@byearlybird/starling-db/node` keeps a copy in a file on disk, under Node or Bun. Its `Db` is what `use`
 gives you in a browser. A server has its file to itself, so it needs no `use`.
 
 ```ts
-import { Db, diskFile } from "@starlingdb/core/node";
+import { Db, diskFile } from "@byearlybird/starling-db/node";
 
 const db = new Db(diskFile("/data/user.starling"));
 const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 
-This `Db` can start a sync too: pass it to `sync` from `@starlingdb/core`.
+This `Db` can start a sync too: pass it to `sync` from `@byearlybird/starling-db`.
 
 With `adapter: memory()`, `open` from the main entry also works under Node 20.16 or later, and under
 Bun.
@@ -68,7 +68,7 @@ Every error that StarlingDB throws has a `code`. Check the code, not the message
 your own code throws, such as in a transaction, reaches you as you threw it.
 
 ```ts
-import type { DbError } from "@starlingdb/core";
+import type { DbError } from "@byearlybird/starling-db";
 
 try {
   await shared.use((db) => db.insert("todos", id, todo));
@@ -82,13 +82,13 @@ The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, 
 
 ## What is in the package
 
-| Import                     | What it holds                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------- |
-| `@starlingdb/core`         | `open`, `sync`, `memoryFile`, and where `open` keeps files: `opfs` and `memory` |
-| `@starlingdb/core/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                             |
-| `@starlingdb/core/testing` | `checkFile`, which tests a file type of your own against a model                |
+| Import                             | What it holds                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| `@byearlybird/starling-db`         | `open`, `sync`, `memoryFile`, and where `open` keeps files: `opfs` and `memory` |
+| `@byearlybird/starling-db/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                             |
+| `@byearlybird/starling-db/testing` | `checkFile`, which tests a file type of your own against a model                |
 
-Two more exports are internal: `@starlingdb/core/wasm` and `@starlingdb/core/starlingdb_bg.wasm`.
+Two more exports are internal: `@byearlybird/starling-db/wasm` and `@byearlybird/starling-db/starlingdb_bg.wasm`.
 The entries above set them up for you. Import them yourself only for a runtime that no entry covers, and expect them to change.
 
 ## Read more
@@ -104,4 +104,4 @@ a worker, React hooks, sign-in and encryption.
 
 ## License
 
-MPL-2.0
+Apache-2.0

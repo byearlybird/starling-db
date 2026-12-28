@@ -1,6 +1,6 @@
 // The TypeScript quickstart shows the regions of this file. `bun lint` checks their types.
 // #region open
-import { open } from "@starlingdb/core";
+import { open } from "@byearlybird/starling-db";
 
 type Todo = { title: string; done: boolean; due?: string };
 
@@ -25,7 +25,7 @@ for (const { id, values } of notDone) console.log(id, values.title);
 // #endregion
 
 // #region merge
-import { memory, sync } from "@starlingdb/core";
+import { memory, sync } from "@byearlybird/starling-db";
 
 const phone = await open<{ todos: Todo }>("phone", { adapter: memory() });
 // The phone asks, and this copy answers each request.
