@@ -99,8 +99,8 @@ The entries above set them up for you. Import them yourself only for a runtime t
 - [Syncing through a server](https://starlingdb.dev/guides/server/)
 - [The source, and what is not here yet](https://github.com/byearlybird/starlingdb#readme)
 
-For a web app, [Sync](https://github.com/byearlybird/sync) is a ready-made server, and its client adds
-a worker, React hooks, sign-in and encryption.
+For a web app, [Starling](https://github.com/byearlybird/starling) is a ready-made server, and its client
+adds a worker, React hooks, sign-in and encryption.
 
 ## License
 

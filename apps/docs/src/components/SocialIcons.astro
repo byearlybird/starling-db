@@ -1,0 +1,13 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import { ButtonLink } from "@byearlybird/ui";
+import config from "virtual:starlight/user-config";
+---
+
+{
+  (config.social ?? []).map(({ label, href, icon }) => (
+    <ButtonLink href={href} aria-label={label} intent="ghost" size="icon">
+      <Icon name={icon} />
+    </ButtonLink>
+  ))
+}

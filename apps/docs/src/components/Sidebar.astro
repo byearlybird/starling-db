@@ -1,0 +1,19 @@
+---
+import { DocsNav, type NavGroup } from "./DocsNav";
+import MobileMenuFooter from "@astrojs/starlight/components/MobileMenuFooter.astro";
+
+// astro.config.js lists groups of pages, one level deep.
+const groups: NavGroup[] = Astro.locals.starlightRoute.sidebar.map((group) => {
+  if (group.type !== "group") throw new Error(`the sidebar entry "${group.label}" is not in a group`);
+  return {
+    label: group.label,
+    pages: group.entries.map((page) => {
+      if (page.type !== "link") throw new Error(`the sidebar group "${group.label}" has a group in it`);
+      return { label: page.label, href: page.href, isCurrent: page.isCurrent };
+    }),
+  };
+});
+---
+
+<DocsNav groups={groups} />
+<div class="md:hidden"><MobileMenuFooter /></div>

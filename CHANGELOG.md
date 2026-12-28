@@ -14,8 +14,8 @@ write instead.
 
 ### Removed
 
-- **`@starlingdb/worker` and `@starlingdb/react` moved to [Sync](https://github.com/byearlybird/sync).** Its client,
-  `@byearlybird/starling-client`, has them as `/worker` and `/react`, with the same calls. Install it,
+- **`@starlingdb/worker` and `@starlingdb/react` moved to [Starling](https://github.com/byearlybird/starling).**
+  Its client, `@byearlybird/starling-client`, has them as `/worker` and `/react`, with the same calls. Install it,
   and change the imports.
 - **`@starlingdb/cloudflare` has no new versions.** 0.4.1 is the last, and works with
   `@starlingdb/core` 0.4. To run a server's copy, use `@byearlybird/starling-db/node` under Node or

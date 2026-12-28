@@ -23,10 +23,10 @@ export type DemoState = {
   /** `undefined` until the agent has a copy. */
   agents: (string | undefined)[];
 };
-export type DemoReply = { id: number } & (
-  | { kind: "state"; state: DemoState }
-  | { kind: "failed"; message: string }
-);
+export type DemoReply =
+  /** `after` is the request that this answers. */
+  | { kind: "state"; after: DemoRequest["kind"]; state: DemoState }
+  | { kind: "failed"; message: string };
 
 let main: SharedDb<Crm> | undefined;
 let copies: SharedDb<Crm>[] = [];
@@ -103,14 +103,12 @@ async function handle(request: DemoRequest): Promise<DemoState> {
 // The worker handles one request at a time, so each reply shows the databases as that request
 // left them.
 let last: Promise<void> = Promise.resolve();
-onmessage = (event: MessageEvent<{ id: number; request: DemoRequest }>) => {
-  const { id, request } = event.data;
+onmessage = ({ data: request }: MessageEvent<DemoRequest>) => {
   last = last
     .then(() => handle(request))
     .then(
-      (state): DemoReply => ({ id, kind: "state", state }),
+      (state): DemoReply => ({ kind: "state", after: request.kind, state }),
       (error: unknown): DemoReply => ({
-        id,
         kind: "failed",
         message: error instanceof Error ? error.message : String(error),
       }),

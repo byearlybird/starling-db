@@ -1,5 +1,5 @@
 // The landing page has no sidebar beside it, but on a phone it still needs the menu that the
-// sidebar becomes. So it gets the sidebar, and starling-mono.css hides it on wide screens.
+// sidebar becomes. So it gets the sidebar, and theme.css hides it on wide screens.
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 
 export const onRequest = defineRouteMiddleware((context) => {

@@ -13,7 +13,6 @@ export type Write =
 
 export type Agent = {
   device: string;
-  key: string;
   label: string;
   summary: string;
   writes: Write[];
@@ -30,7 +29,6 @@ export const SEED: { id: string; values: Contact }[] = [
 export const AGENTS: Agent[] = [
   {
     device: "formatter",
-    key: "F",
     label: "Formatter",
     summary: "Fixed 2 names.",
     writes: [
@@ -40,7 +38,6 @@ export const AGENTS: Agent[] = [
   },
   {
     device: "enricher",
-    key: "E",
     label: "Enricher",
     summary: "Added 2 job titles.",
     writes: [
@@ -50,7 +47,6 @@ export const AGENTS: Agent[] = [
   },
   {
     device: "deduper",
-    key: "D",
     label: "Deduper",
     summary: "Deleted 1 duplicate.",
     writes: [{ kind: "delete", id: "7be210" }],

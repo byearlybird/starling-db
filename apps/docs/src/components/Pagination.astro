@@ -1,0 +1,9 @@
+---
+import { PageLink } from "./PageLink";
+const { prev, next } = Astro.locals.starlightRoute.pagination;
+---
+
+<div class="grid gap-4 sm:grid-cols-2 print:hidden">
+  {prev && <PageLink direction="prev" href={prev.href} label={prev.label} />}
+  {next && <PageLink direction="next" href={next.href} label={next.label} />}
+</div>

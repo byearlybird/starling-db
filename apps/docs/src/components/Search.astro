@@ -1,0 +1,27 @@
+---
+import { Button } from "@byearlybird/ui";
+import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr";
+---
+
+<Button id="docs-search" intent="secondary" size="sm" aria-label="Search" className="md:w-72 md:justify-start">
+  <MagnifyingGlassIcon />
+  <span class="text-text-muted max-md:hidden">Search</span>
+  <kbd class="ms-auto font-sans text-caption text-text-muted max-md:hidden">⌘K</kbd>
+</Button>
+
+<script>
+  // React and the palette are most of the site's JavaScript, so they load once a reader reaches for
+  // search.
+  const load = () => import("./mount-search");
+  const toggle = async () => (await load()).toggleSearch();
+
+  const button = document.querySelector("#docs-search");
+  button?.addEventListener("pointerenter", load, { once: true });
+  button?.addEventListener("focus", load, { once: true });
+  button?.addEventListener("click", toggle);
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "k" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    void toggle();
+  });
+</script>

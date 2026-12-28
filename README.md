@@ -16,8 +16,8 @@ StarlingDB is in alpha, so the file format and the API can still change. The doc
 | `packages/ts`   | `@byearlybird/starling-db`, the npm package: the crate built for browsers, Node and Bun                          |
 | `apps/docs`     | The documentation site. Its pages show code from `apps/docs/snippets`, which `bun lint` type checks.             |
 
-For a web app, [Sync](https://github.com/byearlybird/sync) builds on StarlingDB: a server with user
-accounts, and a client with a ready-made worker, React hooks and encryption.
+For a web app, [Starling](https://github.com/byearlybird/starling) builds on StarlingDB: a server with
+user accounts, and a client with a ready-made worker, React hooks and encryption.
 
 ```bash
 cargo test --release --workspace

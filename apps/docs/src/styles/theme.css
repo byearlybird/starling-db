@@ -1,0 +1,138 @@
+/*
+ * The site is Starlight, drawn with Early Bird's component library. `@byearlybird/ui` holds the
+ * tokens. This file adds StarlingDB's hue and points Starlight's own variables at the tokens. The
+ * library's `app.css` is left out: it stops the page scrolling.
+ *
+ * Starlight sits above the library's resets and below its utilities, so a component keeps its look
+ * inside a page.
+ */
+@layer theme, base, starlight, components, utilities;
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/karla";
+@import "@fontsource-variable/schibsted-grotesk";
+@import "@byearlybird/ui/theme.css";
+
+@theme {
+  /* The same teal as Starling, which is built on StarlingDB. */
+  --color-accent: light-dark(#0f766e, #5eead4);
+  --color-accent-hover: light-dark(#115e59, #99f6e4);
+  --color-accent-border: light-dark(#b5e3dc, #1f4a45);
+  --color-accent-fill: light-dark(#0d9488, var(--color-accent));
+  /* The library has no warning color. This is its default accent, which the teal replaces. */
+  --color-caution: light-dark(#a85412, #f6c16b);
+  --color-caution-border: light-dark(#fcd9c5, #543e1a);
+  /* Page and section titles. Everything else is Karla. */
+  --font-title: "Schibsted Grotesk Variable", var(--font-sans);
+}
+
+:root {
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+
+  --sl-color-white: var(--color-text);
+  --sl-color-gray-1: var(--color-text);
+  --sl-color-gray-2: var(--color-text);
+  --sl-color-gray-3: var(--color-text-muted);
+  --sl-color-gray-4: var(--color-border-strong);
+  --sl-color-gray-5: var(--color-border);
+  --sl-color-gray-6: var(--color-surface);
+  --sl-color-gray-7: var(--color-surface);
+  --sl-color-black: var(--color-bg);
+  --sl-color-accent-low: var(--color-surface-hover);
+  --sl-color-accent: var(--color-accent-fill);
+  --sl-color-accent-high: var(--color-accent);
+
+  --sl-color-text: var(--color-text);
+  --sl-color-text-accent: var(--color-accent);
+  --sl-color-text-invert: var(--color-on-fill);
+  --sl-color-bg: var(--color-bg);
+  --sl-color-bg-nav: transparent;
+  --sl-color-bg-sidebar: var(--color-bg);
+  --sl-color-bg-inline-code: var(--color-surface-hover);
+  --sl-color-hairline-light: var(--color-border);
+  --sl-color-hairline: transparent;
+  --sl-color-hairline-shade: transparent;
+  --sl-shadow-sm: none;
+  --sl-shadow-md: none;
+  --sl-shadow-lg: var(--shadow-float);
+
+  --sl-text-h1: 2.5rem;
+  --sl-text-h2: 1.625rem;
+  --sl-text-h3: 1.25rem;
+}
+
+.page > header.header {
+  @apply vellum-flush edge-on-scroll;
+}
+h1,
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  font-family: var(--font-title);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.sl-markdown-content :not(pre) > code {
+  border-radius: var(--radius-detail);
+}
+.sl-markdown-content p a,
+.sl-markdown-content li a {
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--color-accent-border);
+}
+.sl-markdown-content table {
+  font-size: var(--text-control);
+}
+
+/* The library's reset removes these, and Starlight expects the browser's own. */
+.sl-markdown-content :is(ul, ol):not(:where(.not-content *)) {
+  padding-inline-start: 1.25rem;
+}
+.sl-markdown-content ul:not(:where(.not-content *)) {
+  list-style: disc;
+}
+.sl-markdown-content ol:not(:where(.not-content *)) {
+  list-style: decimal;
+}
+.sl-markdown-content li::marker {
+  color: var(--color-text-muted);
+}
+
+/* On this page: a bar under the header, or a column on a wide screen. */
+mobile-starlight-toc nav {
+  @apply vellum-flush;
+}
+.right-sidebar-panel a[aria-current="true"] {
+  color: var(--color-accent);
+}
+
+.starlight-aside {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-content);
+  background: var(--color-surface);
+}
+.starlight-aside--caution {
+  --sl-color-asides-text-accent: var(--color-caution);
+  border-color: var(--color-caution-border);
+}
+
+.sl-markdown-content details:not(:where(.not-content *)) {
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 1rem 0;
+}
+.sl-markdown-content details + details:not(:where(.not-content *)) {
+  margin-top: 0;
+}
+
+/* The landing page has a sidebar only so that it has a menu on a phone (see routeData.js). */
+:root[data-has-hero][data-has-sidebar] {
+  --sl-content-width: 67.5rem;
+}
+@media (min-width: 50rem) {
+  :root[data-has-hero][data-has-sidebar] {
+    --sl-content-inline-start: 0rem;
+  }
+  :root[data-has-hero] .sidebar-pane {
+    display: none;
+  }
+}
