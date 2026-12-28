@@ -30,7 +30,7 @@ import {
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { dbError } from "./error";
-import type { SyncFile } from "./starlingdb.js";
+import type { SyncFile } from "./starling-db.js";
 
 type Lock = {
   pid: number;
@@ -203,7 +203,7 @@ function openDiskFile(path: string): SyncFile {
         closeSync(descriptor);
         if (textOf(lockPath)?.includes(token)) rmSync(lockPath, { force: true });
       } catch (error) {
-        console.error(`starlingdb: closing ${path} failed`, error);
+        console.error(`starling-db: closing ${path} failed`, error);
       }
     },
   };

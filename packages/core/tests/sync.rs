@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use starlingdb::hash::hex;
-use starlingdb::{Change, Changed, Db, Error, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
+use starling_db::hash::hex;
+use starling_db::{Change, Changed, Db, Error, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
 
 #[allow(dead_code)]
 mod disk;

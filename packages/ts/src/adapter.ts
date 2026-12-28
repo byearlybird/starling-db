@@ -1,4 +1,4 @@
-import type { SyncFile } from "./starlingdb.js";
+import type { SyncFile } from "./starling-db.js";
 
 /**
  * Where databases' files are kept. `opfs` keeps them in the browser, and `memory` in memory.

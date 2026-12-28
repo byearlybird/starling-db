@@ -1,16 +1,16 @@
-// The same records and the same queries on starlingdb and on SQLite, timed:
+// The same records and the same queries on StarlingDB and on SQLite, timed:
 //   cargo run --release --example bench_queries [records]
 //
-// SQLite holds the records as an app without starlingdb might: one table of JSON text, keyed by
+// SQLite holds the records as an app without StarlingDB might: one table of JSON text, keyed by
 // collection and ID. Queries go through SQLite's JSON functions. SQLite runs in its default
-// rollback-journal mode with synchronous=FULL. It uses no write-ahead log, because starlingdb has
+// rollback-journal mode with synchronous=FULL. It uses no write-ahead log, because StarlingDB has
 // none. Both sides return parsed JSON objects. The bench compares every query's results before
 // timing it.
 use std::time::Instant;
 
 use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value as Json, json};
-use starlingdb::{Db, Query, Result, Values};
+use starling_db::{Db, Query, Result, Values};
 
 #[allow(dead_code)]
 #[path = "../tests/support/mod.rs"]
@@ -21,7 +21,7 @@ const RUNS: usize = 30;
 const LIST_COUNT: u64 = 20;
 const WRITE_COUNT: u64 = 1000;
 
-/// A field's type in starlingdb's sort order, or NULL when the field holds no single value.
+/// A field's type in StarlingDB's sort order, or NULL when the field holds no single value.
 fn rank(field: &str) -> String {
     format!(
         "CASE json_type(value, '$.\"{field}\"') WHEN 'null' THEN 0 WHEN 'false' THEN 1 WHEN 'true' THEN 2 \
@@ -78,7 +78,7 @@ fn main() -> Result<()> {
     let record_count: u64 = std::env::args()
         .nth(1)
         .map_or(10_000, |count| count.parse().expect("records is a number"));
-    let dir = std::env::temp_dir().join(format!("starlingdb-bench-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("starling-db-bench-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
 
     let mut seed: u64 = 1;
@@ -108,7 +108,7 @@ fn main() -> Result<()> {
         tx.insert("todos", id, todo.clone())?;
     }
     tx.commit()?;
-    let starlingdb_load_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let starling_db_load_ms = start.elapsed().as_secs_f64() * 1000.0;
 
     let mut sqlite = Connection::open(dir.join("bench.sqlite")).expect("SQLite opens");
     sqlite
@@ -137,7 +137,7 @@ fn main() -> Result<()> {
     let created_desc = format!("{r} DESC, {v} DESC, id DESC", r = rank("createdAt"), v = value("createdAt"));
     let has_created = format!("{} IS NOT NULL", rank("createdAt"));
 
-    // Each query as starlingdb reads it, and as the SQL and parameters that ask SQLite the same.
+    // Each query as StarlingDB reads it, and as the SQL and parameters that ask SQLite the same.
     let queries: Vec<(&str, Json, String, Vec<SqlValue>)> = vec![
         ("every record", json!({}), select(None, "id", false), vec![]),
         (
@@ -192,9 +192,9 @@ fn main() -> Result<()> {
         ),
     ];
 
-    println!("| {record_count} records | starlingdb | SQLite (rollback journal, synchronous=FULL) | rows |");
+    println!("| {record_count} records | StarlingDB | SQLite (rollback journal, synchronous=FULL) | rows |");
     println!("| --- | ---: | ---: | ---: |");
-    println!("| load in one commit | {starlingdb_load_ms:.2} ms | {sqlite_load_ms:.2} ms | {record_count} |");
+    println!("| load in one commit | {starling_db_load_ms:.2} ms | {sqlite_load_ms:.2} ms | {record_count} |");
 
     for (name, query, sql, params) in &queries {
         let query = Query::parse(query)?;
@@ -205,15 +205,15 @@ fn main() -> Result<()> {
             .map(|found| (found.id, found.values))
             .collect();
         assert_eq!(ours, sql_rows(&sqlite, sql, params), "{name}: the two disagree");
-        let starlingdb_ms = time(|| drop(db.begin().query("todos", &query).expect("the query runs")));
+        let starling_db_ms = time(|| drop(db.begin().query("todos", &query).expect("the query runs")));
         let sqlite_ms = time(|| drop(sql_rows(&sqlite, sql, params)));
-        println!("| {name} | {starlingdb_ms:.3} ms | {sqlite_ms:.3} ms | {} |", ours.len());
+        println!("| {name} | {starling_db_ms:.3} ms | {sqlite_ms:.3} ms | {} |", ours.len());
     }
 
     // Reads by ID.
     const GET_COUNT: u64 = 10_000;
     let ids: Vec<String> = (0..GET_COUNT).map(|_| id_of(random(record_count))).collect();
-    let starlingdb_ms = time(|| {
+    let starling_db_ms = time(|| {
         let mut tx = db.begin();
         for id in &ids {
             tx.get("todos", id).expect("the get runs").expect("the record exists");
@@ -228,7 +228,7 @@ fn main() -> Result<()> {
             let _: Values = serde_json::from_str(&value).expect("records are JSON objects");
         }
     });
-    println!("| {GET_COUNT} gets by ID | {starlingdb_ms:.2} ms | {sqlite_ms:.2} ms | {GET_COUNT} |");
+    println!("| {GET_COUNT} gets by ID | {starling_db_ms:.2} ms | {sqlite_ms:.2} ms | {GET_COUNT} |");
 
     // Writes one record per commit, as an app makes them, so each write waits for the disk. Timed
     // once, because running them again would write different records.
@@ -239,7 +239,7 @@ fn main() -> Result<()> {
         run();
         start.elapsed().as_secs_f64() * 1000.0
     };
-    let starlingdb_ms = once(&mut || {
+    let starling_db_ms = once(&mut || {
         for id in &new_ids {
             let mut tx = db.begin();
             tx.insert("todos", id, todo.clone()).expect("the insert runs");
@@ -255,10 +255,10 @@ fn main() -> Result<()> {
                 .expect("the insert runs");
         }
     });
-    println!("| {WRITE_COUNT} inserts, a commit each | {starlingdb_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
+    println!("| {WRITE_COUNT} inserts, a commit each | {starling_db_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
 
     let updated_ids: Vec<String> = (0..WRITE_COUNT).map(|_| id_of(random(record_count))).collect();
-    let starlingdb_ms = once(&mut || {
+    let starling_db_ms = once(&mut || {
         for (version, id) in updated_ids.iter().enumerate() {
             let mut tx = db.begin();
             tx.update("todos", id, json!({ "title": format!("renamed {version}"), "done": true }))
@@ -278,9 +278,9 @@ fn main() -> Result<()> {
                 .expect("the update runs");
         }
     });
-    println!("| {WRITE_COUNT} updates of two fields, a commit each | {starlingdb_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
+    println!("| {WRITE_COUNT} updates of two fields, a commit each | {starling_db_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
 
-    let starlingdb_ms = once(&mut || {
+    let starling_db_ms = once(&mut || {
         for id in &new_ids {
             let mut tx = db.begin();
             tx.delete("todos", id).expect("the delete runs");
@@ -296,7 +296,7 @@ fn main() -> Result<()> {
                 .expect("the delete runs");
         }
     });
-    println!("| {WRITE_COUNT} deletes, a commit each | {starlingdb_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
+    println!("| {WRITE_COUNT} deletes, a commit each | {starling_db_ms:.2} ms | {sqlite_ms:.2} ms | {WRITE_COUNT} |");
 
     drop(db);
     drop(sqlite);

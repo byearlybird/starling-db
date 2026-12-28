@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use serde_json::json;
-use starlingdb::{Db, Query, Result, SyncRequest};
+use starling_db::{Db, Query, Result, SyncRequest};
 
 #[allow(dead_code)]
 #[path = "../tests/support/mod.rs"]

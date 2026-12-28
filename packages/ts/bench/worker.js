@@ -23,7 +23,7 @@ const recordOf = (number) => ({
 });
 
 /** Opens a database, and gives what the benchmark does with one. */
-async function starlingdb(name) {
+async function starlingDb(name) {
   const shared = await open(name);
   // An app must not keep `db` after `use`, because another tab may take the file. No other tab is here.
   const db = await shared.use((db) => db);
@@ -118,7 +118,7 @@ async function bench({ count, sqliteUrl }) {
   const load = (records) => (db) =>
     once(() => db.transaction((insert) => records.forEach(([id, todo]) => insert(id, todo))));
 
-  const sides = [await starlingdb("main"), sqlite(pool, "main")];
+  const sides = [await starlingDb("main"), sqlite(pool, "main")];
   const records = Array.from({ length: count }, (_, i) => [idOf(i), recordOf(i)]);
   print(`| ${number(count)} records | StarlingDB | SQLite |`);
   print("| --- | ---: | ---: |");
@@ -127,7 +127,7 @@ async function bench({ count, sqliteUrl }) {
   const shuffled = Array.from({ length: count }, (_, i) => [crypto.randomUUID(), recordOf(i)]);
   row(
     `Load ${number(count)} in one commit, with random IDs`,
-    [await starlingdb("random"), sqlite(pool, "random")].map(load(shuffled)),
+    [await starlingDb("random"), sqlite(pool, "random")].map(load(shuffled)),
   );
 
   for (const [what, name] of [

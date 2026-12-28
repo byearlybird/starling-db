@@ -4,6 +4,14 @@ This file lists each change that an app using StarlingDB can notice. StarlingDB 
 change may need your code to change. Each of those is under "Changed" or "Removed", with what to
 write instead.
 
+## Unreleased
+
+### Changed
+
+- **`@byearlybird/starling-db/starlingdb_bg.wasm` is now `@byearlybird/starling-db/starling-db_bg.wasm`.**
+  If your server or bundler places this file itself, change the import, and serve it as
+  `starling-db_bg.wasm`.
+
 ## 0.5.0 — 2026-12-28
 
 ### Changed

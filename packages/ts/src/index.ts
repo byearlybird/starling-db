@@ -1,8 +1,8 @@
 // One database for everyone who opens its file, such as every tab of an origin.
 // A database keeps the file open until someone else asks its adapter for it. It then closes the
 // file between two of its own calls, and takes it back the next time it is called.
-import { Db } from "./starlingdb.js";
-import type { Collections, NotAsync, SyncFile, Untyped } from "./starlingdb.js";
+import { Db } from "./starling-db.js";
+import type { Collections, NotAsync, SyncFile, Untyped } from "./starling-db.js";
 import type { FileAdapter } from "./adapter";
 import { dbError } from "./error";
 import { load } from "./load";
@@ -37,7 +37,7 @@ export type {
   Tx,
   Untyped,
   Where,
-} from "./starlingdb.js";
+} from "./starling-db.js";
 
 /** The `Db` that `use` lends. It has every call of `Db` but `close`, which `SharedDb` has. */
 export type HeldDb<Schema extends Collections<Schema> = Untyped> = Omit<Db<Schema>, "close">;
@@ -129,7 +129,7 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
     } catch (error) {
       // Log rather than throw, because no call is waiting for this result.
       // No data is lost: every commit was written when it was made.
-      console.error(`starlingdb: closing ${name} to hand it over failed`, error);
+      console.error(`starling-db: closing ${name} to hand it over failed`, error);
     } finally {
       file.close(); // `db.close` closes it too, unless it failed.
     }

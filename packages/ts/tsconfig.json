@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2022", "webworker"],
-    // src imports ./starlingdb.js, which wasm-bindgen writes into dist, and which the built entries
+    // src imports ./starling-db.js, which wasm-bindgen writes into dist, and which the built entries
     // in dist import as it is.
     "rootDirs": ["src", "dist"],
     "types": ["node", "bun-types/test"]

@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
-use starlingdb::{Change, Changed, Db, Error, Query, Stamp};
+use starling_db::{Change, Changed, Db, Error, Query, Stamp};
 
 #[allow(dead_code)]
 mod support;
 use support::{Field, Read, Record, RustDb, RustTx, State, Whole, decode, encode};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("starlingdb-db-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("starling-db-db-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     let _ = std::fs::remove_file(&path);
@@ -661,7 +661,7 @@ fn a_database_opens_from_another_ones_bytes() {
 
     assert!(matches!(
         Db::from_bytes(b"not a database".to_vec(), "editor"),
-        Err(starlingdb::Error::Damaged(_))
+        Err(starling_db::Error::Damaged(_))
     ));
 }
 
@@ -706,7 +706,7 @@ fn a_record_at_the_last_counter_refuses_updates() {
 }
 
 #[test]
-fn two_copies_written_apart_hold_both_writes_after_a_sync() -> starlingdb::Result<()> {
+fn two_copies_written_apart_hold_both_writes_after_a_sync() -> starling_db::Result<()> {
     let mut laptop = Db::in_memory("laptop")?;
     let mut tx = laptop.begin();
     tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false }))?;

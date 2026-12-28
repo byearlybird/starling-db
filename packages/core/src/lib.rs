@@ -1,4 +1,4 @@
-//! starlingdb is a local-first database stored in one file. Its records merge with those of any
+//! StarlingDB is a local-first database stored in one file. Its records merge with those of any
 //! other copy.
 //!
 //! Each layer uses only the ones above it in this list:
@@ -58,7 +58,7 @@ pub enum Error {
     /// The file could not be read or written.
     Io(std::io::Error),
     /// The file, or a record from another copy, does not hold what it should: damaged, or not
-    /// starlingdb's.
+    /// StarlingDB's.
     Damaged(String),
     /// A write failed earlier, so the store must be reopened.
     Unusable(String),

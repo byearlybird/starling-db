@@ -1,7 +1,7 @@
 // A disk that fails and loses power, for the tests that crash.
 use std::sync::{Arc, Mutex};
 
-use starlingdb::file::Storage;
+use starling_db::file::Storage;
 
 /// SplitMix64: small, and good enough to pick what happens next.
 pub struct Rng(pub u64);
@@ -55,7 +55,7 @@ fn write_at(image: &mut Vec<u8>, offset_bytes: u64, bytes: &[u8]) {
 }
 
 impl Disk {
-    fn fault(&mut self) -> starlingdb::Result<()> {
+    fn fault(&mut self) -> starling_db::Result<()> {
         match self.fails_in {
             _ if self.failed => {}
             Some(0) => self.failed = true,
@@ -103,11 +103,11 @@ impl Disk {
 pub struct Handle(pub Arc<Mutex<Disk>>);
 
 impl Storage for Handle {
-    fn len_bytes(&self) -> starlingdb::Result<u64> {
+    fn len_bytes(&self) -> starling_db::Result<u64> {
         Ok(self.0.lock().unwrap().current.len() as u64)
     }
 
-    fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> starlingdb::Result<usize> {
+    fn read_at(&self, buffer: &mut [u8], offset_bytes: u64) -> starling_db::Result<usize> {
         let disk = self.0.lock().unwrap();
         let from = disk.current.len().min(offset_bytes as usize);
         let count = buffer.len().min(disk.current.len() - from);
@@ -115,7 +115,7 @@ impl Storage for Handle {
         Ok(count)
     }
 
-    fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starlingdb::Result<()> {
+    fn write_all_at(&self, bytes: &[u8], offset_bytes: u64) -> starling_db::Result<()> {
         let mut disk = self.0.lock().unwrap();
         let fault = disk.fault();
         // A write that fails may still have reached the disk in part. `crash` decides.
@@ -128,7 +128,7 @@ impl Storage for Handle {
         Ok(())
     }
 
-    fn sync(&self) -> starlingdb::Result<()> {
+    fn sync(&self) -> starling_db::Result<()> {
         let mut disk = self.0.lock().unwrap();
         disk.fault()?;
         disk.durable = disk.current.clone();

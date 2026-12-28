@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use starlingdb::Error;
-use starlingdb::hash::{Sum, record_hash};
-use starlingdb::keys::END;
-use starlingdb::pages::{Each, LATER_PART, Pages, WHOLE};
+use starling_db::Error;
+use starling_db::hash::{Sum, record_hash};
+use starling_db::keys::END;
+use starling_db::pages::{Each, LATER_PART, Pages, WHOLE};
 
 mod disk;
 use disk::{Disk, Handle, Rng};
@@ -18,11 +18,11 @@ use support::rust::file_of;
 const PAGE_BYTES: usize = 4096;
 type Model = BTreeMap<Vec<u8>, Vec<u8>>;
 
-fn open(disk: &Arc<Mutex<Disk>>) -> starlingdb::Result<Pages> {
+fn open(disk: &Arc<Mutex<Disk>>) -> starling_db::Result<Pages> {
     Pages::open(Box::new(Handle(disk.clone())))
 }
 
-fn read(pages: &Pages, from: &[u8], to: &[u8]) -> starlingdb::Result<Model> {
+fn read(pages: &Pages, from: &[u8], to: &[u8]) -> starling_db::Result<Model> {
     let mut found = Model::new();
     let mut last = Vec::new();
     let each: &mut Each = &mut |key, value| {
@@ -54,7 +54,7 @@ fn value(text: &str) -> Vec<u8> {
 }
 
 /// Writes `count` random entries or removals, to the tree and to the model.
-fn write(pages: &mut Pages, model: &mut Model, rng: &mut Rng, count: usize) -> starlingdb::Result<()> {
+fn write(pages: &mut Pages, model: &mut Model, rng: &mut Rng, count: usize) -> starling_db::Result<()> {
     // Removals come in bulk now and then, so that pages empty and join.
     let removals = if rng.chance(25) { 90 } else { 10 };
     let in_order = rng.chance(30);

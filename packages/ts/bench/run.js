@@ -19,7 +19,7 @@ const { origin, close } = await serve();
 // The build for browsers. Node would resolve the package to its own.
 const sqlite = "packages/ts/node_modules/@sqlite.org/sqlite-wasm/dist/index.mjs";
 // A profile of its own, because a page in a private window keeps its files in memory.
-const profile = await mkdtemp(join(tmpdir(), "starlingdb-bench-"));
+const profile = await mkdtemp(join(tmpdir(), "starling-db-bench-"));
 const context = await chromium.launchPersistentContext(
   profile,
   process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},

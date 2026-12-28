@@ -3,8 +3,8 @@
 // traits' methods onto `Db` and `Tx`, and the files into `file.rs`.
 use std::cell::RefCell;
 
-use starlingdb::file::Storage;
-use starlingdb::{Changed, Db, Query, Result, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, Tx, Values};
+use starling_db::file::Storage;
+use starling_db::{Changed, Db, Query, Result, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, Tx, Values};
 
 /// A file held in memory that starts with `bytes`.
 pub fn file_of(bytes: Vec<u8>) -> Box<dyn Storage> {
@@ -147,8 +147,8 @@ mod on_disk {
     use std::os::unix::fs::FileExt;
     use std::path::Path;
 
-    use starlingdb::file::Storage;
-    use starlingdb::{Error, Result};
+    use starling_db::file::Storage;
+    use starling_db::{Error, Result};
 
     struct OnDisk(std::fs::File);
 

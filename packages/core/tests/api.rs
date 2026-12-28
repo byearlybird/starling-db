@@ -3,8 +3,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use serde_json::{Value as Json, json};
-use starlingdb::api::{Database, Operations};
-use starlingdb::{Db, Error};
+use starling_db::api::{Database, Operations};
+use starling_db::{Db, Error};
 
 #[allow(dead_code)]
 mod support;
@@ -81,7 +81,7 @@ fn every_error_has_a_code() {
     );
     assert_eq!(code(Db::from_bytes(b"not a database".to_vec(), "a").map(Database::new)), "damaged");
 
-    let path = std::env::temp_dir().join(format!("starlingdb-api-{}.starling", std::process::id()));
+    let path = std::env::temp_dir().join(format!("starling-db-api-{}.starling", std::process::id()));
     let first = Database::new(Db::open(&path, "a").unwrap());
     assert_eq!(code(Db::open(&path, "b").map(Database::new)), "busy");
     first.close().unwrap();

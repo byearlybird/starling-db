@@ -1,4 +1,4 @@
-import type { SyncFile } from "./starlingdb.js";
+import type { SyncFile } from "./starling-db.js";
 
 /** Makes a file in memory. It starts empty, or as a copy of `bytes`: the bytes of a database's file, or of its `toBytes`. */
 export function memoryFile(bytes?: Uint8Array): SyncFile {

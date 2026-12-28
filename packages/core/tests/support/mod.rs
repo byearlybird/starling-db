@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
-use starlingdb::records::{self, DELETED, LIVE};
-use starlingdb::{Change, Db, Error, Range, Result, Stamp, SyncRequest, Tx, Values};
+use starling_db::records::{self, DELETED, LIVE};
+use starling_db::{Change, Db, Error, Range, Result, Stamp, SyncRequest, Tx, Values};
 
 pub mod rust;
 #[allow(unused_imports)]

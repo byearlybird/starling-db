@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
-use starlingdb::{Change, Changed, Db, Error, Query, Stamp, SyncReply, SyncRequest, Syncer, Values};
+use starling_db::{Change, Changed, Db, Error, Query, Stamp, SyncReply, SyncRequest, Syncer, Values};
 
 mod disk;
 #[allow(dead_code)]
@@ -155,7 +155,7 @@ fn live_in(model: &Model, collection: &str) -> Vec<Found> {
 }
 
 /// Every record a database holds, stamps and all.
-fn all_records(db: &mut Db) -> starlingdb::Result<Records> {
+fn all_records(db: &mut Db) -> starling_db::Result<Records> {
     let changes = db.changes()?;
     Ok(changes
         .into_iter()
@@ -170,7 +170,7 @@ fn snapshot_of(model: &Model) -> Snapshot {
     (model.records.clone(), COLLECTIONS.map(|name| live_in(model, name)).to_vec())
 }
 
-fn read_snapshot(db: &mut Db) -> starlingdb::Result<Snapshot> {
+fn read_snapshot(db: &mut Db) -> starling_db::Result<Snapshot> {
     let records = all_records(db)?;
     let mut tx = db.begin();
     let mut live = Vec::new();
@@ -311,14 +311,14 @@ struct World {
     trace: bool,
 }
 
-fn open(disk: &Arc<Mutex<Disk>>, device: &str) -> starlingdb::Result<Db> {
+fn open(disk: &Arc<Mutex<Disk>>, device: &str) -> starling_db::Result<Db> {
     let file = Box::new(Handle(disk.clone()));
     Db::open_file(file, device)
 }
 
 /// Takes in how a write to replica `r` ended. `next` is what the replica holds if the write took
 /// hold.
-fn settle(world: &mut World, r: usize, result: starlingdb::Result<()>, next: Model) {
+fn settle(world: &mut World, r: usize, result: starling_db::Result<()>, next: Model) {
     let replica = &mut world.replicas[r];
     let failed = replica.disk.lock().unwrap().failed;
     match result {
@@ -473,7 +473,7 @@ fn transact(world: &mut World, r: usize) {
 
 /// A merge that succeeded must have reported exactly the records that differ between the model
 /// before it and `next`, the model after it.
-fn check_changed(world: &World, r: usize, result: starlingdb::Result<Vec<Changed>>, next: &Model) -> starlingdb::Result<()> {
+fn check_changed(world: &World, r: usize, result: starling_db::Result<Vec<Changed>>, next: &Model) -> starling_db::Result<()> {
     let mut reported: Vec<Key> = result?.into_iter().map(|record| (record.collection, record.id)).collect();
     reported.sort();
     let before = &world.replicas[r].model.records;

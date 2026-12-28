@@ -37,7 +37,7 @@ export default defineConfig({
         { label: "How it works", items: ["merging", "files", "compared-with-sqlite"] },
       ],
       social: [
-        { icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starlingdb" },
+        { icon: "github", label: "GitHub", href: "https://github.com/byearlybird/starling-db" },
       ],
       expressiveCode: {
         themes: ["vitesse-dark", "vitesse-light"],

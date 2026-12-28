@@ -7,8 +7,8 @@
 #![cfg(target_arch = "wasm32")]
 
 use js_sys::{Function, JSON};
-use starlingdb::file::FileSystemSyncAccessHandle;
-use starlingdb::wasm::WasmDb;
+use starling_db::file::FileSystemSyncAccessHandle;
+use starling_db::wasm::WasmDb;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_test::*;
 
@@ -35,7 +35,7 @@ type Test = Result<(), JsValue>;
 /// A database in memory that starts as `bytes`. It uses Rust's own in-memory file. JavaScript makes
 /// one with the npm package's `memoryFile`, which that package's own tests cover.
 fn in_memory(device: &str, bytes: Vec<u8>) -> Result<WasmDb, JsValue> {
-    let db = starlingdb::Db::from_bytes(bytes, device).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let db = starling_db::Db::from_bytes(bytes, device).map_err(|error| JsValue::from_str(&error.to_string()))?;
     Ok(WasmDb::from_db(db))
 }
 

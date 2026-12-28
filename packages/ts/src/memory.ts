@@ -1,6 +1,6 @@
 import type { FileAdapter } from "./adapter";
 import { memoryFile } from "./memory-file";
-import type { SyncFile } from "./starlingdb.js";
+import type { SyncFile } from "./starling-db.js";
 
 /**
  * Keeps files in memory. A file keeps its bytes when it is closed, so it can be opened again with

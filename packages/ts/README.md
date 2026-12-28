@@ -88,7 +88,7 @@ The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, 
 | `@byearlybird/starling-db/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                             |
 | `@byearlybird/starling-db/testing` | `checkFile`, which tests a file type of your own against a model                |
 
-Two more exports are internal: `@byearlybird/starling-db/wasm` and `@byearlybird/starling-db/starlingdb_bg.wasm`.
+Two more exports are internal: `@byearlybird/starling-db/wasm` and `@byearlybird/starling-db/starling-db_bg.wasm`.
 The entries above set them up for you. Import them yourself only for a runtime that no entry covers, and expect them to change.
 
 ## Read more
@@ -97,7 +97,7 @@ The entries above set them up for you. Import them yourself only for a runtime t
 - [Read and write records](https://starlingdb.dev/typescript/records/)
 - [How merging works](https://starlingdb.dev/merging/)
 - [Syncing through a server](https://starlingdb.dev/guides/server/)
-- [The source, and what is not here yet](https://github.com/byearlybird/starlingdb#readme)
+- [The source, and what is not here yet](https://github.com/byearlybird/starling-db#readme)
 
 For a web app, [Starling](https://github.com/byearlybird/starling) is a ready-made server, and its client
 adds a worker, React hooks, sign-in and encryption.

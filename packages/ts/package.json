@@ -10,11 +10,11 @@
     "wasm"
   ],
   "homepage": "https://starlingdb.dev",
-  "bugs": "https://github.com/byearlybird/starlingdb/issues",
+  "bugs": "https://github.com/byearlybird/starling-db/issues",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/byearlybird/starlingdb.git",
+    "url": "git+https://github.com/byearlybird/starling-db.git",
     "directory": "packages/ts"
   },
   "files": [
@@ -28,10 +28,10 @@
       "default": "./dist/index.js"
     },
     "./wasm": {
-      "types": "./dist/starlingdb.d.ts",
-      "default": "./dist/starlingdb.js"
+      "types": "./dist/starling-db.d.ts",
+      "default": "./dist/starling-db.js"
     },
-    "./starlingdb_bg.wasm": "./dist/starlingdb_bg.wasm",
+    "./starling-db_bg.wasm": "./dist/starling-db_bg.wasm",
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"

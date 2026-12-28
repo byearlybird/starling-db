@@ -1,7 +1,7 @@
 // Runs a sync, with a wait for each answer between its steps. The rules of the sync live in the
 // crate, in `sync.rs`: this file only waits.
 import type { SharedDb } from "./index";
-import type { Changed, Db, SyncReply, SyncRequest } from "./starlingdb.js";
+import type { Changed, Db, SyncReply, SyncRequest } from "./starling-db.js";
 
 export type SyncCallOptions = {
   /**

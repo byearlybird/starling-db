@@ -273,7 +273,7 @@ impl Pages {
         let newest = headers.iter().flatten().filter(whole).max_by_key(|header| u64_at(&header.0, 16));
         let Some(newest) = newest else {
             return Err(Error::Damaged(
-                "the file has no intact header: it is damaged, or not a database of this version of starlingdb".into(),
+                "the file has no intact header: it is damaged, or not a database of this version of StarlingDB".into(),
             ));
         };
         (self.commit, self.root) = (u64_at(&newest.0, 16), u32_at(&newest.0, 24));

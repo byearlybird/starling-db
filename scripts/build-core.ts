@@ -9,17 +9,17 @@ const target = "wasm32-unknown-unknown";
 $.cwd(root);
 
 await $`rm -rf ${dist}`;
-await $`cargo build -p starlingdb --lib --release --target ${target}`;
-await $`target/tools/bin/wasm-bindgen --target web --out-dir ${dist} target/${target}/release/starlingdb.wasm`;
+await $`cargo build -p starling-db --lib --release --target ${target}`;
+await $`target/tools/bin/wasm-bindgen --target web --out-name starling-db --out-dir ${dist} target/${target}/release/starling_db.wasm`;
 
 const { logs } = await Bun.build({
   entrypoints: ["index", "node", "testing"].map((entry) => `${src}/${entry}.ts`),
   outdir: dist,
   target: "browser",
   packages: "external",
-  // wasm-bindgen wrote starlingdb.js and its .wasm into dist. They stay as they are: one copy that
+  // wasm-bindgen wrote starling-db.js and its .wasm into dist. They stay as they are: one copy that
   // every entry and the `./wasm` export share. So the module is set up once.
-  external: ["*/starlingdb.js", "node:*"],
+  external: ["*/starling-db.js", "node:*"],
   splitting: true,
   dts: true,
 });

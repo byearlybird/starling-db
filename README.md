@@ -202,7 +202,7 @@ The engine's tests and benchmarks use them. They are the start of a Rust API, fo
 Merging a version bump to `main` publishes `@byearlybird/starling-db`. In a pull request:
 
 1. Set the new version in `packages/ts/package.json` and `packages/core/Cargo.toml`, then run
-   `cargo update -p starlingdb --offline` to update `Cargo.lock`.
+   `cargo update -p starling-db --offline` to update `Cargo.lock`.
 2. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, such as `0.3.0 — 2027-01-15`.
 
 Once it merges, `.github/workflows/publish.yml` publishes it, then creates the `v` tag and a GitHub
