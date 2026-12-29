@@ -116,5 +116,13 @@ export function opfs(): FileAdapter {
       const directory = await root();
       await directory.removeEntry(name).catch(() => {}); // Ignore failure: another tab may still have it open.
     },
+
+    async list() {
+      const names: string[] = [];
+      for await (const [name, { kind }] of (await root()).entries()) {
+        if (kind === "file") names.push(name);
+      }
+      return names;
+    },
   };
 }

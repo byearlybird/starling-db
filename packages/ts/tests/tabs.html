@@ -41,6 +41,9 @@
     log(`ok: ${what}`);
   }
 
+  const listed = async (tab) =>
+    (await tab.ask("list")).filter((name) => name.startsWith("tabs-test"));
+
   try {
     const directory = await navigator.storage.getDirectory();
     await directory.removeEntry(fileName).catch(() => {});
@@ -95,6 +98,13 @@
     check("and leaves the file to the others", await third.ask("get", { id: "c" }), {
       count: 2 * rounds + 2,
     });
+
+    // A directory beside the files is not one of them.
+    await directory.getDirectoryHandle("tabs-test-directory", { create: true });
+    check("an open file is listed", await listed(second), [fileName]);
+    await third.ask("close");
+    await second.ask("remove", { name: fileName });
+    check("a removed file is not listed", await listed(second), []);
 
     log("passed");
   } catch (error) {

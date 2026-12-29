@@ -46,5 +46,7 @@ export function memory(initial: Record<string, Uint8Array> = {}): FileAdapter {
     async remove(name) {
       if (!holders.has(name)) files.delete(name);
     },
+
+    list: async () => [...files.keys()],
   };
 }

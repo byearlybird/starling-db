@@ -1,5 +1,5 @@
 // One "tab" of tests/tabs.html. It opens the shared database and does what the page asks.
-import { open } from "../dist/index.js";
+import { open, opfs } from "../dist/index.js";
 
 let shared;
 
@@ -15,6 +15,8 @@ const actions = {
       ),
     ),
   close: () => shared.close(),
+  list: () => opfs().list(),
+  remove: ({ name }) => opfs().remove(name),
 };
 
 onmessage = async ({ data: { callId, action, ...args } }) => {

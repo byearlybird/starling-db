@@ -20,6 +20,15 @@ test("a file in memory keeps its records when closed, until it is removed", asyn
   expect(await (await openIn(adapter)).use((db) => db.count("counters"))).toBe(0);
 });
 
+test("files in memory are listed, open or not, until they are removed", async () => {
+  const adapter = memory({ given: await (await openIn(memory())).use((db) => db.toBytes()) });
+  const shared = await openIn(adapter);
+  expect((await adapter.list()).sort()).toEqual(["counters", "given"]);
+  await shared.close();
+  await adapter.remove("given");
+  expect(await adapter.list()).toEqual(["counters"]);
+});
+
 test("a database starts from the bytes it is given, and leaves them alone", async () => {
   const shared = await openIn(memory());
   await shared.use((db) => db.insert("counters", "c", { count: 1 }));

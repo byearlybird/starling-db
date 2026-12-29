@@ -18,4 +18,6 @@ export type FileAdapter = {
   open(name: string, onWanted: () => void): Promise<SyncFile>;
   /** Deletes the file `name`. Does nothing if there is none, or if it is open. */
   remove(name: string): Promise<void>;
+  /** The names of all the files here, in no order, whether they are open or not. */
+  list(): Promise<string[]>;
 };
