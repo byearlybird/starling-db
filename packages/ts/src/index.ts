@@ -79,8 +79,7 @@ type Hold<Schema extends Collections<Schema>> =
   | { kind: "released" }
   /** `wanted` is set when someone else asks for the file during acquiring. They get it after the calls waiting here. */
   | { kind: "acquiring"; db: Promise<Db<Schema>>; wanted: boolean }
-  | { kind: "held"; db: Db<Schema>; file: SyncFile }
-  | { kind: "closed" };
+  | { kind: "held"; db: Db<Schema>; file: SyncFile };
 
 /** What `open` takes. */
 export type OpenOptions = {
@@ -117,6 +116,8 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
 ): Promise<SharedDb<Schema>> {
   await load();
   let hold: Hold<Schema> = { kind: "released" };
+  // Apart from `hold`, because calls made before `close` may still be waiting for the file.
+  let isClosed = false;
 
   // Always runs as a task of its own, or in `close`, so never between a call's start and its end:
   // `use` has no await between getting the database and using it.
@@ -147,7 +148,8 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
   async function acquire(): Promise<Db<Schema>> {
     let file: SyncFile | undefined;
     try {
-      file = await adapter.open(name, onWanted);
+      // In an async function, so that an adapter that throws at once fails after `use` has set `hold`.
+      file = await (async () => adapter.open(name, onWanted))();
       const db = new Db<Schema>(file, device);
       // Hand over after the calls that were waiting for the file. They run before any new task.
       if (hold.kind === "acquiring" && hold.wanted) setTimeout(handOver);
@@ -161,7 +163,7 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
   }
 
   async function use<R>(run: (db: HeldDb<Schema>) => NotAsync<R>): Promise<R> {
-    if (hold.kind === "closed") throw dbError("closed", `${name} is closed`);
+    if (isClosed) throw dbError("closed", `${name} is closed`);
     if (hold.kind === "released") hold = { kind: "acquiring", db: acquire(), wanted: false };
     try {
       return notAsync(run(hold.kind === "held" ? hold.db : await hold.db) as R);
@@ -176,10 +178,10 @@ export async function open<Schema extends Collections<Schema> = Untyped>(
   return {
     use,
     async close() {
+      isClosed = true;
       // Close after the calls already made, which are waiting for the file.
-      while (hold.kind === "acquiring") await hold.db.catch(() => {});
+      if (hold.kind === "acquiring") await hold.db.catch(() => {});
       handOver();
-      hold = { kind: "closed" };
     },
   };
 }

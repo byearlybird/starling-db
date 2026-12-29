@@ -75,6 +75,38 @@ test("a database that fails to open leaves its file to others", async () => {
   expect(await shared.use((db) => db.count("counters"))).toBe(1);
 });
 
+test("calls made before `close` finish, and later ones are refused, while the file is awaited", async () => {
+  const adapter = memory();
+  const shared = await openIn(adapter);
+  const other = await openIn(adapter); // Takes the file from `shared`.
+  const before = shared.use((db) => db.count("counters"));
+  const closing = shared.close();
+  const after = shared.use((db) => db.count("counters"));
+  await expect(after).rejects.toMatchObject({ code: "closed" });
+  expect(await before).toBe(0);
+  await closing;
+  expect(await other.use((db) => db.count("counters"))).toBe(0);
+});
+
+test("an adapter that throws at once fails that call only", async () => {
+  const files = memory();
+  let isBroken = false;
+  const adapter: FileAdapter = {
+    ...files,
+    open(name, onWanted) {
+      if (isBroken) throw new Error("broken");
+      return files.open(name, onWanted);
+    },
+  };
+  const shared = await openIn(adapter);
+  await openIn(files); // Takes the file from `shared`.
+  isBroken = true;
+  await expect(shared.use((db) => db.root())).rejects.toThrow("broken");
+  isBroken = false;
+  expect(await shared.use((db) => db.count("counters"))).toBe(0);
+  await shared.close();
+});
+
 test("a `use` function's own error comes back, and the function must not be async", async () => {
   const shared = await openIn(memory());
   const mine = new Error("mine");
