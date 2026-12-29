@@ -199,12 +199,11 @@ The engine's tests and benchmarks use them. They are the start of a Rust API, fo
 
 ## Releasing
 
-Merging a version bump to `main` publishes `@byearlybird/starling-db`. In a pull request:
-
-1. Set the new version in `packages/ts/package.json` and `packages/core/Cargo.toml`, then run
-   `cargo update -p starling-db --offline` to update `Cargo.lock`.
-2. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, such as `0.3.0 — 2027-01-15`.
+Merging a version bump to `main` publishes `@byearlybird/starling-db`. In a pull request, set the new
+version in `packages/ts/package.json` and `packages/core/Cargo.toml`, then run
+`cargo update -p starling-db --offline` to update `Cargo.lock`.
 
 Once it merges, `.github/workflows/publish.yml` publishes it, then creates the `v` tag and a GitHub
-release, with that section of the changelog as its notes. Don't push tags by hand. If a release fails
-partway, rerun the failed job. The top of that file says how it signs in to npm.
+release. Its notes list the pull requests merged since the last one, so say in a breaking change's
+description what an app must change. Don't push tags by hand. If a release fails partway, rerun the
+failed job. The top of that file says how it signs in to npm.

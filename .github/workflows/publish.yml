@@ -1,6 +1,6 @@
 # Publishes @byearlybird/starling-db to npm. Merging a version bump to main is the release: if npm doesn't have
 # the version yet, this publishes it, then creates the tag and the GitHub release. Any other push does
-# nothing. The release's notes are that version's section of CHANGELOG.md.
+# nothing.
 #
 # Signs in with npm trusted publishing, so there is no token. On npm, the package's trusted publisher
 # must name this repository, `publish.yml` and the `npm` environment, and allow `npm publish`.
@@ -33,10 +33,6 @@ jobs:
           version=$(jq -r .version packages/ts/package.json)
           new=false
           npm view "@byearlybird/starling-db@$version" version > /dev/null 2>&1 || new=true
-          if [ "$new" = true ] && ! grep -q "^## $version " CHANGELOG.md; then
-            echo "::error file=CHANGELOG.md::CHANGELOG.md has no section for $version."
-            exit 1
-          fi
           echo "$version is new: $new"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "new=$new" >> "$GITHUB_OUTPUT"
@@ -88,9 +84,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
 
       # Made here rather than pushed by hand, so a tag always means a published version.
-      - run: |
-          awk -v version="$VERSION" '/^## /{ on = $2 == version; next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
