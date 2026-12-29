@@ -1,6 +1,6 @@
 {
   "name": "@byearlybird/starling-db",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "The embedded database for apps and agents, whose copies merge: in browsers, Node and Bun",
   "keywords": [
     "database",
