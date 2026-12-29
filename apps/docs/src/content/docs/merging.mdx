@@ -45,7 +45,7 @@ merged record can hold a mix that no single copy wrote. Put values that must agr
 Each write is stamped with the name of the copy that made it. By default that's a random name, so
 you don't need to choose one.
 
-To see which copy wrote a field, pass a `device` to `open`, and read the name back with `stamps`.
+To see which copy wrote a field, pass a `device` when you open the database, and read the name back with `stamps`.
 Two copies must never use the same name.
 
 ## Sync with another copy
@@ -78,5 +78,5 @@ copies with the same records have the same root.
 
 - **StarlingDB doesn't send data.** Your app carries each request and answer between devices.
 - **Deleted records are never fully removed.** The ID of a deleted record stays in the file.
-- **Tabs aren't told about each other's writes.** A tab must read again to see what another tab
-  wrote.
+- **Tabs don't share a database.** One tab at a time can have it open. The client of
+  [Starling](https://github.com/byearlybird/starling) shares one between tabs.

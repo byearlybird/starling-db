@@ -12,16 +12,29 @@ server in between.
 
 ## Open a database
 
-You can keep a database in a file or in memory.
+Import `open` for the place where your app runs:
+
+| Import                          | Opens                                                              | Where it works               |
+| ------------------------------- | ------------------------------------------------------------------ | ---------------------------- |
+| `@byearlybird/starling-db/web`  | `await open(name)`: a file in the browser's own storage            | A browser's dedicated worker |
+| `@byearlybird/starling-db/node` | `open(path)`: a file on disk, in a directory that exists           | Node and Bun                 |
+| `@byearlybird/starling-db`      | `await openMemory()`: no file, so it is lost when the program ends | Anywhere                     |
+
+All three give you the same `Db`, whose calls return their results directly.
 
 <Code code={region(ts, "opens")} lang="ts" />
 
-**`open`** on its own keeps the database in a file that the browser stores for your site. Use it
-for data that must last. It works only in a dedicated worker, and all tabs of your app share the
-file, taking turns to use it.
+## One at a time
 
-**`adapter: memory()`** keeps the file in memory instead, and works without a worker. The data is lost
-when the page closes, so use it for tests.
+A file is open in one place at a time. Until you call `close`, anyone else who opens it gets a
+`"busy"` error: another tab, another process, or another part of your own program. So open each file
+once, and use that `db` everywhere.
+
+In a web app, this means that only one tab can use the database. The client of
+[Starling](https://github.com/byearlybird/starling) shares one database between tabs.
+
+To delete a database in a browser, close it and call `remove(name)`, from `@byearlybird/starling-db/web`. While it is open anywhere, `remove` fails with `"busy"`.
+`list()` gives the names of the files there.
 
 ## When a write is safe
 

@@ -15,52 +15,55 @@ npm install @byearlybird/starling-db
 
 ## In a browser
 
-`open` keeps the database in a file in the origin private file system, shared by every tab of your
-app. Call it in a dedicated worker. With Vite, set `worker: { format: "es" }` in `vite.config.ts`,
-so that the worker can use `await` at the top of its file.
+`open` from `@byearlybird/starling-db/web` keeps the database in a file in the origin private file system. Call
+it in a dedicated worker. With Vite, set `worker: { format: "es" }` in `vite.config.ts`, so that the worker
+can use `await` at the top of its file.
 
 A record holds JSON. A `Date`, `Map`, `Set`, `NaN` or function in a record is refused, by the types
 and at run time, because it would read back as something else.
 
 ```ts
-import { memory, open, sync } from "@byearlybird/starling-db";
+import { openMemory, sync } from "@byearlybird/starling-db";
+import { open } from "@byearlybird/starling-db/web";
 
 type Todo = { title: string; done: boolean };
 
-const shared = await open<{ todos: Todo }>("app.starling"); // the file name
+const db = await open<{ todos: Todo }>("app.starling");
 
-// `use` waits until this tab has the file, then gives you `db`. Its calls return results directly,
-// so the function must not be async.
 const id = crypto.randomUUID();
-const notDone = await shared.use((db) => {
-  db.insert("todos", id, { title: "Buy milk", done: false });
-  db.update("todos", id, { done: true }); // changes only `done`
-  return db.query("todos", { where: { done: false } });
-});
+db.insert("todos", id, { title: "Buy milk", done: false });
+db.update("todos", id, { done: true }); // changes only `done`
+const notDone = db.query("todos", { where: { done: false } });
 
 // Any two copies sync. Here the second copy is in memory. In your app, it is on another device or
 // a server, and each request and answer travels between them as JSON.
-const phone = await open<{ todos: Todo }>("phone", { adapter: memory() });
-const { same } = await sync(phone, (request) => shared.use((db) => db.answerSync(request)));
+const phone = await openMemory<{ todos: Todo }>();
+const { same } = await sync(phone, (request) => db.answerSync(request));
 console.log(same); // true: both hold the same records
 ```
 
+One tab at a time can have the file. In a second tab, `open` rejects with `"busy"` after a second. The client
+of [Starling](https://github.com/byearlybird/starling) shares one database between tabs.
+
 ## On a server
 
-`@byearlybird/starling-db/node` keeps a copy in a file on disk, under Node or Bun. Its `Db` is what `use`
-gives you in a browser. A server has its file to itself, so it needs no `use`.
+`open` from `@byearlybird/starling-db/node` keeps the database in a file on disk, under Node or Bun. It needs no
+`await`. The `db` it gives has the same calls.
 
 ```ts
-import { Db, diskFile } from "@byearlybird/starling-db/node";
+import { open } from "@byearlybird/starling-db/node";
 
-const db = new Db(diskFile("/data/user.starling"));
+const db = open("/data/user.starling");
 const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 
-This `Db` can start a sync too: pass it to `sync` from `@byearlybird/starling-db`.
+This `db` can start a sync too: pass it to `sync`.
 
-With `adapter: memory()`, `open` from the main entry also works under Node 20.16 or later, and under
-Bun.
+A file is open in one place at a time, and a second `open` throws `"busy"`. So open each file once, and keep its
+`db`. The path is used as it is. If part of it comes from outside, such as a user's ID, make sure that it cannot
+lead to another directory.
+
+Outside a browser, the package needs Node 20.16 or later, or Bun.
 
 ## Errors
 
@@ -71,7 +74,7 @@ your own code throws, such as in a transaction, reaches you as you threw it.
 import type { DbError } from "@byearlybird/starling-db";
 
 try {
-  await shared.use((db) => db.insert("todos", id, todo));
+  db.insert("todos", id, todo);
 } catch (error) {
   if ((error as DbError).code !== "exists") throw error;
 }
@@ -82,11 +85,12 @@ The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, 
 
 ## What is in the package
 
-| Import                             | What it holds                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------- |
-| `@byearlybird/starling-db`         | `open`, `sync`, `memoryFile`, and where `open` keeps files: `opfs` and `memory` |
-| `@byearlybird/starling-db/node`    | `Db`, `diskFile` and `memoryFile`, for Node and Bun                             |
-| `@byearlybird/starling-db/testing` | `checkFile`, which tests a file type of your own against a model                |
+| Import                             | What it holds                                                    |
+| ---------------------------------- | ---------------------------------------------------------------- |
+| `@byearlybird/starling-db/web`     | `open`, for a file in a browser, with `list` and `remove`        |
+| `@byearlybird/starling-db/node`    | `open`, for a file on disk, under Node and Bun                   |
+| `@byearlybird/starling-db`         | `openMemory`, for a database in memory, `sync`, and `memoryFile` |
+| `@byearlybird/starling-db/testing` | `checkFile`, which tests a file type of your own against a model |
 
 Two more exports are internal: `@byearlybird/starling-db/wasm` and `@byearlybird/starling-db/starling-db_bg.wasm`.
 The entries above set them up for you. Import them yourself only for a runtime that no entry covers, and expect them to change.

@@ -43,6 +43,8 @@ Put the rest of the code on this page in the worker.
 
 <Code code={region(source, "open")} lang="ts" title="db-worker.ts" />
 
+This keeps the database in the browser's storage for your site.
+
 The type in angle brackets is your schema. TypeScript uses it to check your collection names,
 records and queries.
 
@@ -53,8 +55,7 @@ don't need to create first. Use a random ID for most records.
 
 <Code code={region(source, "write")} lang="ts" />
 
-Your app's tabs share the file. `use` waits until this tab has it, then gives your function `db`.
-Calls on `db` return results directly, so the function must not be `async`.
+Calls on `db` return their results directly, not promises. Once a call returns, its change is saved.
 
 ## 5. Read records
 
@@ -66,12 +67,18 @@ The loop prints the ID and title of the one to-do that isn't done, `Ship the rel
 
 ## 6. Sync two copies
 
-A sync leaves two copies with the same records. Here the second copy is in memory. In your app, it
-would be on another device or a server.
+A sync leaves two copies with the same records. Here `openMemory` gives a second copy, which is not kept in a file. In your
+app, it would be on another device or a server.
 
 <Code code={region(source, "merge")} lang="ts" />
 
 The last line prints `true`. It would be `false` if either copy was written to during the sync.
+
+## Before you ship: more than one tab
+
+One tab at a time can have the database open. In a second tab of your app, `open` fails with a
+`"busy"` error after a second. Either tell the user that the app is open in another tab, or use the
+client of [Starling](https://github.com/byearlybird/starling), which shares one database between tabs.
 
 ## Next steps
 

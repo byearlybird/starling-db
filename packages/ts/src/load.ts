@@ -4,8 +4,18 @@
 // an import, which a bundler for the browser would try to follow.
 import init, { initSync } from "./starling-db.js";
 
-/** Resolves once the module is ready. Safe to call more than once, and after `@byearlybird/starling-db/node` has set it up. */
-export async function load(): Promise<void> {
+let ready: Promise<void> | undefined;
+
+/** Resolves once the module is ready. Safe to call more than once. */
+export function load(): Promise<void> {
+  ready ??= setUp().catch((error) => {
+    ready = undefined; // So that the next call tries again.
+    throw error;
+  });
+  return ready;
+}
+
+async function setUp(): Promise<void> {
   const url = new URL("./starling-db_bg.wasm", import.meta.url);
   const fs =
     url.protocol === "file:"

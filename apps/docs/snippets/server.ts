@@ -1,7 +1,8 @@
 // The "Sync through a server" guide shows the regions of this file. `bun lint` checks their types.
-import { Db, diskFile } from "@byearlybird/starling-db/node";
-import { open, sync } from "@byearlybird/starling-db";
-import type { Changed, Exchange } from "@byearlybird/starling-db";
+import { sync } from "@byearlybird/starling-db";
+import { open } from "@byearlybird/starling-db/node";
+import { open as openInBrowser } from "@byearlybird/starling-db/web";
+import type { Changed, Db, Exchange } from "@byearlybird/starling-db";
 
 declare function userIdOf(request: Request): Promise<string | undefined>;
 declare const token: string;
@@ -15,7 +16,8 @@ const copies = new Map<string, Db>();
 function copyFor(userId: string): Db {
   let db = copies.get(userId);
   if (!db) {
-    db = new Db(diskFile(`/data/${userId}.starling`));
+    // Encoded, so that no ID can lead to another directory.
+    db = open(`/data/${encodeURIComponent(userId)}.starling`);
     copies.set(userId, db);
   }
   return db;
@@ -40,8 +42,8 @@ process.on("SIGTERM", () => {
 });
 // #endregion
 
+const db = await openInBrowser("app.starling");
 // #region device
-const shared = await open("app.starling");
 const exchange: Exchange = async (request) => {
   const response = await fetch("https://example.com/sync", {
     method: "POST",
@@ -51,5 +53,5 @@ const exchange: Exchange = async (request) => {
   if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
   return response.json();
 };
-await sync(shared, exchange, { onChange: (changed) => refresh(changed) });
+await sync(db, exchange, { onChange: (changed) => refresh(changed) });
 // #endregion

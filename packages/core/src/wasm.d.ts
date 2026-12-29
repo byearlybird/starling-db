@@ -4,7 +4,7 @@
 // first, field by field.
 //
 //   type Todo = { title: string; done: boolean; due?: string };
-//   const db = new Db<{ todos: Todo }>(handle, "laptop");
+//   const db = await open<{ todos: Todo }>("app.starling");
 //   db.query("todos", { where: { done: false, due: { lt: "2026-12-01" } }, orderBy: { title: "asc" } });
 //
 // The types say what the app writes. Nothing checks that stored records match them. A record
@@ -335,13 +335,13 @@ interface Operations<Schema> {
 }
 
 /**
- * One open database, in one file. Every call is synchronous. This is the class that a server or a
- * worker uses directly. In a browser tab, `open` from `@byearlybird/starling-db` gives a `SharedDb`, which
- * shares the file between tabs and lends this class to its `use` function.
+ * One open database, in one file. Every call is synchronous. `open` gives one: from
+ * `@byearlybird/starling-db/web` in a browser, and from `@byearlybird/starling-db/node` under Node and Bun.
+ * `openMemory`, from `@byearlybird/starling-db`, gives one in memory.
  *
  * @example
  * type Todo = { title: string; done: boolean };
- * const db = new Db<{ todos: Todo }>(memoryFile(), "laptop");
+ * const db = await openMemory<{ todos: Todo }>();
  * db.insert("todos", "t1", { title: "Buy milk", done: false });
  * db.query("todos", { where: { done: false } });
  */
@@ -376,8 +376,8 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   transaction<R>(run: (tx: Tx<Schema>) => NotAsync<R>): R;
   /**
-   * Returns the database's whole file. You can save it elsewhere, or open it with
-   * `new Db(memoryFile(bytes))`.
+   * Returns the database's whole file. You can save it elsewhere, or open a copy
+   * of it with `openMemory({ bytes })`.
    */
   toBytes(): Uint8Array<ArrayBuffer>;
   /**

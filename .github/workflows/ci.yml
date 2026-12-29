@@ -47,8 +47,8 @@ jobs:
       - run: bun lint
       - run: bun run --filter '*' test
 
-      # `open`, the browser's entry point, in a real browser: tabs that share one OPFS file pass it
-      # between them through Web Locks. The browser's version is the one the playwright package pins.
+      # `open` in a real browser, where one tab at a time has an OPFS file.
+      # The browser's version is the one the playwright package pins.
       - run: npx playwright install --with-deps chromium
         working-directory: packages/ts
       - run: node tests/tabs.js

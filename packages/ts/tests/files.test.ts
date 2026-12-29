@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { Db, diskFile, memoryFile } from "@byearlybird/starling-db/node";
+import { memoryFile, openMemory } from "@byearlybird/starling-db";
+import { open } from "@byearlybird/starling-db/node";
 import {
   existsSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkFile } from "@byearlybird/starling-db/testing";
+import { diskFile } from "../dist/disk-file.js";
 
 type Schema = { todos: { title: string; done: boolean } };
 
@@ -20,8 +22,8 @@ test("a file in memory reads back what a file would", () => {
   checkFile(memoryFile(), { steps: 5000, span: 300 });
 });
 
-test("a database lives in a file in memory, and another starts from a copy of its bytes", () => {
-  const db = new Db<Schema>(memoryFile(), "laptop");
+test("a database lives in a file in memory, and another starts from a copy of its bytes", async () => {
+  const db = await openMemory<Schema>({ device: "laptop" });
   db.transaction((tx) => {
     for (let n = 0; n < 500; n++)
       tx.insert("todos", `t${n}`, { title: `Todo ${n} ${"x".repeat(n)}`, done: false });
@@ -32,7 +34,7 @@ test("a database lives in a file in memory, and another starts from a copy of it
   // Try plain bytes and a Node `Buffer`, whose `slice` shares its memory. Neither may be written to.
   for (const bytes of [db.toBytes(), Buffer.from(db.toBytes())]) {
     const before = Uint8Array.from(bytes);
-    const copy = new Db<Schema>(memoryFile(bytes), "phone");
+    const copy = await openMemory<Schema>({ device: "phone", bytes });
     copy.verify();
     expect(copy.root()).toBe(db.root());
     expect(copy.count("todos")).toBe(333);
@@ -53,19 +55,24 @@ test("a file on disk reads back what a file would", () => {
 
 test("a database lives in a file on disk, which one Db has at a time", () => {
   const path = newPath();
-  const db = new Db<Schema>(diskFile(path), "server");
+  const db = open<Schema>(path, { device: "server" });
   db.transaction((tx) => {
     for (let n = 0; n < 500; n++)
       tx.insert("todos", `t${n}`, { title: `Todo ${n} ${"x".repeat(n)}`, done: false });
   });
   for (let n = 0; n < 500; n += 3) db.delete("todos", `t${n}`);
   const root = db.root();
-  expect(() => diskFile(path)).toThrow(`is open in process ${process.pid}`);
+  expect(() => open(path)).toThrow(
+    expect.objectContaining({
+      code: "busy",
+      message: expect.stringContaining(`is open in process ${process.pid}`),
+    }),
+  );
   db.close();
   // Nothing is left beside the file: no lock, and no draft or break file used to make one.
   expect(readdirSync(dirname(path))).toEqual(["user.starling"]);
 
-  const again = new Db<Schema>(diskFile(path), "server");
+  const again = open<Schema>(path, { device: "server" });
   again.verify();
   expect(again.root()).toBe(root);
   expect(again.count("todos")).toBe(333);
@@ -113,17 +120,26 @@ test("a lock is kept while its process runs, and taken over once it is gone", ()
     () => writeFileSync(`${path}.lock`, "{"),
   ]) {
     leftOver();
-    const db = new Db<Schema>(diskFile(path), "server");
+    const db = open<Schema>(path, { device: "server" });
     db.insert("todos", crypto.randomUUID(), { title: "Buy milk", done: false });
     db.close();
   }
-  const db = new Db<Schema>(diskFile(path), "server");
+  const db = open<Schema>(path, { device: "server" });
   expect(db.count("todos")).toBe(5);
   db.close();
 });
 
+test("a database that fails to open leaves its file to others", () => {
+  const path = newPath();
+  expect(() => open(path, { device: "" })).toThrow(expect.objectContaining({ code: "invalid" }));
+  open(path).close();
+  writeFileSync(path, "not a database");
+  expect(() => open(path)).toThrow(expect.objectContaining({ code: "damaged" }));
+  expect(readdirSync(dirname(path))).toEqual(["user.starling"]);
+});
+
 test("a file that cannot be opened leaves no lock", () => {
   const missing = join(tmpdir(), `starling-missing-${crypto.randomUUID()}`, "user.starling");
-  expect(() => diskFile(missing)).toThrow();
+  expect(() => open(missing)).toThrow(expect.objectContaining({ code: "not-found" }));
   expect(existsSync(`${missing}.lock`)).toBe(false);
 });

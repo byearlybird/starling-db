@@ -1,6 +1,6 @@
 // The databases are in memory, not in OPFS files. So if the file format changes during the alpha,
 // a visitor is not left with files that no longer open.
-import { type HeldDb, memory, open, type SharedDb, sync } from "@byearlybird/starling-db";
+import { type Db, openMemory, sync } from "@byearlybird/starling-db";
 
 export type Todo = { title: string; done: boolean; createdAtMs: number };
 export type DeviceName = "laptop" | "phone";
@@ -17,16 +17,15 @@ export type DemoReply =
   | { kind: "failed"; message: string };
 
 type Schema = { todos: Todo };
-type Shared = SharedDb<Schema>;
 
-const opened: Promise<Record<DeviceName, Shared>> = Promise.all([
-  open<Schema>("laptop", { device: "laptop", adapter: memory() }),
-  open<Schema>("phone", { device: "phone", adapter: memory() }),
+const opened: Promise<Record<DeviceName, Db<Schema>>> = Promise.all([
+  openMemory<Schema>({ device: "laptop" }),
+  openMemory<Schema>({ device: "phone" }),
 ]).then(([laptop, phone]) => ({ laptop, phone }));
 
 let online = true;
 
-function seed(db: HeldDb<Schema>): void {
+function seed(db: Db<Schema>): void {
   const titles = ["Buy milk", "Ship the release", "Book flights"];
   const nowMs = Date.now();
   db.transaction((tx) => {
@@ -36,7 +35,7 @@ function seed(db: HeldDb<Schema>): void {
   });
 }
 
-function deviceState(db: HeldDb<Schema>): DeviceState {
+function deviceState(db: Db<Schema>): DeviceState {
   return { todos: db.query("todos", { orderBy: { createdAtMs: "asc" } }), root: db.root() };
 }
 
@@ -44,39 +43,34 @@ async function handle(request: DemoRequest): Promise<DemoReply> {
   const dbs = await opened;
   switch (request.kind) {
     case "load": {
-      const roots = await Promise.all([dbs.laptop, dbs.phone].map((d) => d.use((db) => db.root())));
-      if (roots.every((root) => root === undefined)) await dbs.laptop.use(seed);
+      if (!dbs.laptop.root() && !dbs.phone.root()) seed(dbs.laptop);
       break;
     }
     case "add":
-      await dbs[request.device].use((db) =>
-        db.insert("todos", crypto.randomUUID(), {
-          title: request.title,
-          done: false,
-          createdAtMs: Date.now(),
-        }),
-      );
+      dbs[request.device].insert("todos", crypto.randomUUID(), {
+        title: request.title,
+        done: false,
+        createdAtMs: Date.now(),
+      });
       break;
     case "rename":
-      await dbs[request.device].use((db) =>
-        db.update("todos", request.id, { title: request.title }),
-      );
+      dbs[request.device].update("todos", request.id, { title: request.title });
       break;
     case "setDone":
-      await dbs[request.device].use((db) => db.update("todos", request.id, { done: request.done }));
+      dbs[request.device].update("todos", request.id, { done: request.done });
       break;
     case "delete":
-      await dbs[request.device].use((db) => db.delete("todos", request.id));
+      dbs[request.device].delete("todos", request.id);
       break;
     case "setOnline":
       online = request.online;
       break;
   }
-  if (online) await sync(dbs.laptop, (request) => dbs.phone.use((db) => db.answerSync(request)));
+  if (online) await sync(dbs.laptop, (request) => dbs.phone.answerSync(request));
   return {
     kind: "state",
     online,
-    devices: { laptop: await dbs.laptop.use(deviceState), phone: await dbs.phone.use(deviceState) },
+    devices: { laptop: deviceState(dbs.laptop), phone: deviceState(dbs.phone) },
   };
 }
 

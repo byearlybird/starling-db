@@ -26,17 +26,9 @@ an older version of your app can lack a field or hold a different type.
 
 ## Use the database
 
-Your app's tabs share one file, and only one tab can have it at a time. `use` waits for the file,
-then gives your function `db`:
+Calls on `db` return their results directly, so you don't need `await`:
 
 <Code code={region(source, "use")} lang="ts" />
-
-- Inside the function, each call on `db` returns its result directly, not a promise.
-- `use` returns a promise of whatever your function returns.
-- The function must not be `async`, because another tab may take the file as soon as it returns.
-
-The rest of this page shows calls on `db`. On a server, `db` is a `Db` that you open yourself, with
-the same calls and no `use`.
 
 ## Choose an ID
 

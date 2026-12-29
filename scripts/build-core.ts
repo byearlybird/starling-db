@@ -12,8 +12,10 @@ await $`rm -rf ${dist}`;
 await $`cargo build -p starling-db --lib --release --target ${target}`;
 await $`target/tools/bin/wasm-bindgen --target web --out-name starling-db --out-dir ${dist} target/${target}/release/starling_db.wasm`;
 
+// `disk-file` is for tests/. package.json does not export it.
+const entries = ["index", "node", "testing", "web", "disk-file"];
 const { logs } = await Bun.build({
-  entrypoints: ["index", "node", "testing"].map((entry) => `${src}/${entry}.ts`),
+  entrypoints: entries.map((entry) => `${src}/${entry}.ts`),
   outdir: dist,
   target: "browser",
   packages: "external",

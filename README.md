@@ -54,22 +54,27 @@ bun run --filter docs dev                    # the documentation site, which nee
 bun fmt --check && bun lint                  # formatting, lint and types, across the repository
 ```
 
-The entry point is `open(name)` in `packages/ts/src/index.ts`. It returns a `SharedDb`,
-which every tab of an app shares. Its `use(run)` waits for the file, then calls `run` with the `Db`
-below. The tabs pass the file between them. They must, because only one synchronous file handle can
-be open on a file at a time, and browsers give one out only in a dedicated worker.
+The package has an entry for each platform, in `packages/ts/src`. Each gives a `Db`:
+
+- `web.ts` has `open(name)`, for a file in a browser. Call it in a dedicated worker, because browsers
+  give out synchronous file handles only there.
+- `node.ts` has `open(path)`, for a file on disk.
+- `index.ts` works anywhere. It has `openMemory()`, for a database in memory, and `sync`.
+
+A file is open in one place at a time, and a second `open` gets the error code `"busy"`. So one tab at a
+time has the database. Sharing it between tabs is up to the app. The client of
+[Starling](https://github.com/byearlybird/starling) does it.
 
 The class that reads and writes a file is `Db`, and its calls are synchronous.
-`@byearlybird/starling-db/node` exports it ready to use. `@byearlybird/starling-db/wasm` exports it for a runtime that
-no entry covers, and is not meant for apps. Its TypeScript types are in
+`@byearlybird/starling-db/wasm` exports the class itself, for a runtime that no entry covers, and is not meant for apps. Its TypeScript types are in
 `packages/core/src/wasm.d.ts`, and `packages/ts/tests/types.ts` shows what they accept and refuse.
 
-`packages/ts/tests/tabs.html` tests how tabs share one file, using several workers. CI runs it in
+`packages/ts/tests/tabs.html` tests the database in a browser, and that one tab at a time has its file. CI runs it in
 headless Chromium. To run it yourself, build the package, then run
 `bun run --filter @byearlybird/starling-db test:browser`. The first time, run `npx playwright install chromium`
 in `packages/ts`.
 
-To watch the tabs in a browser instead, run `python3 -m http.server 8765` in the repository's root, and
+To run it in a browser of your own instead, run `python3 -m http.server 8765` in the repository's root, and
 open `http://localhost:8765/packages/ts/tests/tabs.html`. Its last line should read "passed".
 
 `packages/ts/bench` times StarlingDB and SQLite on the same records. Both are WebAssembly in headless
@@ -78,8 +83,7 @@ Chromium, with their files in OPFS. Build the package, then run
 
 ## Syncing through a server
 
-`sync(db, exchange)` syncs a device with another copy, such as a server's copy. `db` is a `SharedDb`
-or a `Db`. It runs `db.startSync` and `db.syncStep`, and waits for each answer between them. Neither
+`sync(db, exchange)` syncs a device with another copy, such as a server's copy. It runs `db.startSync` and `db.syncStep`, and waits for each answer between them. Neither
 copy remembers the other between syncs, and the answering copy keeps nothing between requests.
 
 Each request goes through `exchange`, which returns the other copy's `db.answerSync(request)`, or
@@ -130,28 +134,27 @@ the same stamp as one made after the backup, and a merge may keep the older of t
 
 ### On your own server
 
-On your own server, `@byearlybird/starling-db/node` keeps the server's copy in a file on disk, under Node or
-Bun. `diskFile(path)` is the file. While it is open, a `<path>.lock` file sits beside it, so no
-second process on the machine can open it. `Db` is ready on import.
+On your own server, `open(path)` from `@byearlybird/starling-db/node` keeps the server's copy in a file on
+disk, under Node or Bun. While it is open, a `<path>.lock` file sits beside it, so no second process on
+the machine can open it.
 
 ```js
-import { Db, diskFile } from "@byearlybird/starling-db/node";
+import { open } from "@byearlybird/starling-db/node";
 
-const db = new Db(diskFile(`/data/${user}.db`), "server"); // once for each user, then kept
+const db = open(`/data/${encodeURIComponent(user)}.db`, { device: "server" }); // once for each user, then kept
 const reply = db.answerSync(request); // for each request a device's `sync` sends
 ```
 
 ### Files and tests
 
-A database's file can be any `SyncFile`: an object with five synchronous methods. `memoryFile` and
-`diskFile` both have them. To check a file of your own, use `checkFile` from
+A database's file can be any `SyncFile`: an object with five synchronous methods. `memoryFile` makes
+one. To check a file of your own, use `checkFile` from
 `@byearlybird/starling-db/testing`. It tests the file against a model before you put a database in it.
 
 Where the tests are:
 
 - `packages/ts/tests/sync.test.ts` tests the sync.
-- `packages/ts/tests/open.test.ts` tests databases in memory, and several that share one file.
-- `packages/ts/tests/files.test.ts` tests the file on disk.
+- `packages/ts/tests/files.test.ts` tests files in memory and on disk.
 - `packages/ts/tests/node.js` runs a server's copy under Node, with processes that race to open one
   file.
 
@@ -181,8 +184,6 @@ The engine's tests and benchmarks use them. They are the start of a Rust API, fo
 ## Not here yet
 
 - Collecting deletions. A deleted record's ID stays retired, and its marker stays in the file.
-- Telling the other tabs what a write changed. The tabs share the database, and must read it again
-  to see changes.
 - Writing to a damaged file. The simulation damages a file and reads it, but does not keep writing
   to it.
 - Schemas, reactive reads and indexes.

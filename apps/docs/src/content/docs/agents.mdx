@@ -16,7 +16,7 @@ copy.
 
 ## 1. Give each agent a copy
 
-Get the main database as bytes, then open one copy for each agent from those bytes. Pass
+Open the main database and get it as bytes, then open one copy for each agent from those bytes. Pass
 each agent's name as `device`, and `stamps` tells you later which agent wrote a field.
 
 <Code code={region(ts, "fork")} lang="ts" />

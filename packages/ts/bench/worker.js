@@ -4,7 +4,7 @@
 // collection and ID, which queries read with SQLite's JSON functions. It runs with its defaults: a
 // rollback journal, synchronous=FULL and its own size of cache. Both sides return parsed objects.
 // Each query's results are compared before it is timed.
-import { open } from "../dist/index.js";
+import { open } from "../dist/web.js";
 
 const RUNS = 15;
 const GETS = 10_000;
@@ -23,9 +23,7 @@ const recordOf = (number) => ({
 });
 
 async function starlingDb(name) {
-  const shared = await open(name);
-  // An app must not keep `db` after `use`, because another tab may take the file. No other tab is here.
-  const db = await shared.use((db) => db);
+  const db = await open(name);
   const query = (options) => () => db.query("todos", options);
   return {
     transaction: (run) => db.transaction((tx) => run((id, todo) => tx.insert("todos", id, todo))),

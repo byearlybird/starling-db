@@ -2,8 +2,8 @@
 <meta charset="utf-8" />
 <title>StarlingDB between tabs</title>
 <!--
-  Tests that workers sharing one database (src/index.ts) pass its file between them. Two workers of
-  one page stand in for two tabs, because Web Locks, BroadcastChannel and OPFS treat them the same.
+  Tests the browser's database (src/web.ts), and that one tab at a time has its file. Two workers of
+  one page stand in for two tabs, because OPFS treats them the same.
 
     bun run --filter @byearlybird/starling-db build
     python3 -m http.server 8765        (in the repository root)
@@ -49,62 +49,45 @@
     await directory.removeEntry(fileName).catch(() => {});
     const first = tab();
     const second = tab();
-    await Promise.all([
-      first.ask("open", { name: fileName }),
-      second.ask("open", { name: fileName }),
-    ]);
+    const open = (tab) => tab.ask("open", { name: fileName });
+    const outcome = (asked) =>
+      asked.then(
+        () => "it worked",
+        (error) => error.message,
+      );
 
-    await first.ask("insert", { id: "c", values: { count: 0 } });
-    check("one tab reads what the other wrote", await second.ask("get", { id: "c" }), { count: 0 });
+    await open(first);
+    await first.ask("insert", { id: "a", values: { count: 1 } });
+    check("a file that is open elsewhere is busy", await outcome(open(second)), "busy");
+    check("and cannot be deleted", await outcome(second.ask("remove", { name: fileName })), "busy");
+    check("and keeps its data", await first.ask("get", { id: "a" }), { count: 1 });
 
-    // Run both at once, so each asks for the file while the other has it.
-    const rounds = 100;
-    const adds = [];
-    for (let i = 0; i < rounds; i++)
-      adds.push(first.ask("addOne", { id: "c" }), second.ask("addOne", { id: "c" }));
-    await Promise.all(adds);
-    check("no write is lost when both write at once", await first.ask("get", { id: "c" }), {
-      count: 2 * rounds,
-    });
-
-    const passes = 50;
-    const start = performance.now();
-    for (let i = 0; i < passes; i++) {
-      await first.ask("get", { id: "c" });
-      await second.ask("get", { id: "c" });
-    }
-    log(
-      `passing the file to the other tab and reading: ${((performance.now() - start) / (2 * passes)).toFixed(2)} ms`,
+    await first.ask("close");
+    check(
+      "a closed database refuses calls",
+      await outcome(first.ask("get", { id: "a" })),
+      "closed",
     );
+    await open(second);
+    check("and leaves its file to others", await second.ask("get", { id: "a" }), { count: 1 });
 
-    const third = tab();
-    await third.ask("open", { name: fileName });
-    await third.ask("addOne", { id: "c" });
-    check("a third tab joins", await second.ask("get", { id: "c" }), { count: 2 * rounds + 1 });
-
-    // `first` has the file open when it is terminated, just as a tab that is closed would.
-    await first.ask("addOne", { id: "c" });
-    first.worker.terminate();
-    check("a tab that goes away frees the file", await second.ask("get", { id: "c" }), {
-      count: 2 * rounds + 2,
-    });
-
-    await second.ask("close");
-    const refused = await second.ask("get", { id: "c" }).then(
-      () => "it answered",
-      (error) => error.message,
-    );
-    check("a closed database refuses calls", refused, `${fileName} is closed`);
-    check("and leaves the file to the others", await third.ask("get", { id: "c" }), {
-      count: 2 * rounds + 2,
-    });
+    // A tab that is closed, or loaded again, goes away with the file open.
+    const next = tab();
+    second.worker.terminate();
+    await open(next);
+    check("a tab that goes away frees the file", await next.ask("get", { id: "a" }), { count: 1 });
 
     // A directory beside the files is not one of them.
     await directory.getDirectoryHandle("tabs-test-directory", { create: true });
-    check("an open file is listed", await listed(second), [fileName]);
-    await third.ask("close");
-    await second.ask("remove", { name: fileName });
-    check("a removed file is not listed", await listed(second), []);
+    check("an open file is listed", await listed(first), [fileName]);
+    await next.ask("close");
+    await first.ask("remove", { name: fileName });
+    check("a removed file is not listed", await listed(first), []);
+    check(
+      "removing a file that is not there does nothing",
+      await outcome(first.ask("remove", { name: fileName })),
+      "it worked",
+    );
 
     log("passed");
   } catch (error) {

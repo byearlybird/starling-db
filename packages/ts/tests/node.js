@@ -7,15 +7,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { sync } from "@byearlybird/starling-db";
-import { Db, diskFile } from "@byearlybird/starling-db/node";
+import { open } from "@byearlybird/starling-db/node";
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), "starling-")), "user.starling");
 const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));
 
 // Two copies on disk sync, and they are still there when opened again.
 const path = newPath();
-const server = new Db(diskFile(path), "server");
-const laptop = new Db(diskFile(newPath()), "laptop");
+const server = open(path, { device: "server" });
+const laptop = open(newPath(), { device: "laptop" });
 laptop.insert("todos", "a", { title: "Buy milk", done: false });
 server.insert("todos", "b", { title: "Call home", done: true });
 await sync(laptop, async (request) => server.answerSync(request));
@@ -30,7 +30,7 @@ const fromThread = await new Promise((told, failed) => {
 assert.equal(fromThread, "refused");
 server.close();
 
-const again = new Db(diskFile(path), "server");
+const again = open(path, { device: "server" });
 again.verify();
 assert.equal(again.root(), laptop.root());
 again.close();
@@ -63,7 +63,7 @@ for (const leftOver of [false, true]) {
       ["opened", "refused", "refused", "refused", "refused", "refused"],
       `left over: ${leftOver}`,
     );
-    diskFile(raced).close(); // The process that got the file also let go of it.
+    open(raced).close(); // The process that got the file also let go of it.
   }
 }
 console.log(`node ${process.version}: passed`);

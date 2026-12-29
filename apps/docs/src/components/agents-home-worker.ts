@@ -1,4 +1,4 @@
-import { type HeldDb, memory, open, type SharedDb, sync } from "@byearlybird/starling-db";
+import { type Db, openMemory, sync } from "@byearlybird/starling-db";
 import { AGENTS, SEED, type Contact, type Crm } from "./agents-home-script";
 
 export type DemoRequest =
@@ -27,16 +27,16 @@ export type DemoReply =
   | { kind: "state"; after: DemoRequest["kind"]; state: DemoState }
   | { kind: "failed"; message: string };
 
-let main: SharedDb<Crm> | undefined;
-let copies: SharedDb<Crm>[] = [];
+let main: Db<Crm> | undefined;
+let copies: Db<Crm>[] = [];
 
-async function closeAll(): Promise<void> {
-  for (const shared of [main, ...copies]) await shared?.close();
+function closeAll(): void {
+  for (const db of [main, ...copies]) db?.close();
   main = undefined;
   copies = [];
 }
 
-function mainState(db: HeldDb<Crm>): DemoState["main"] {
+function mainState(db: Db<Crm>): DemoState["main"] {
   const contacts: ContactRow[] = [];
   for (const { id, values } of db.query("contacts")) {
     const stamps = db.stamps("contacts", id) ?? {};
@@ -52,47 +52,39 @@ function mainState(db: HeldDb<Crm>): DemoState["main"] {
   return { contacts, root: db.root() };
 }
 
-async function state(): Promise<DemoState> {
+function state(): DemoState {
   if (!main) throw new Error("the demo has not started");
   return {
-    main: await main.use(mainState),
-    agents: await Promise.all(AGENTS.map((_, index) => copies[index]?.use((db) => db.root()))),
+    main: mainState(main),
+    agents: AGENTS.map((_, index) => copies[index]?.root()),
   };
 }
 
 async function handle(request: DemoRequest): Promise<DemoState> {
   switch (request.kind) {
     case "start":
-      await closeAll();
-      main = await open<Crm>("main", { device: "main", adapter: memory() });
-      await main.use((db) =>
-        db.transaction((tx) => {
-          for (const { id, values } of SEED) tx.insert("contacts", id, values);
-        }),
-      );
+      closeAll();
+      main = await openMemory<Crm>({ device: "main" });
+      main.transaction((tx) => {
+        for (const { id, values } of SEED) tx.insert("contacts", id, values);
+      });
       break;
     case "run": {
       if (!main) throw new Error("the demo has not started");
-      const bytes = await main.use((db) => db.toBytes());
-      copies = await Promise.all(
-        AGENTS.map(({ device }) =>
-          open<Crm>(device, { device, adapter: memory({ [device]: bytes }) }),
-        ),
-      );
+      const bytes = main.toBytes();
+      copies = await Promise.all(AGENTS.map(({ device }) => openMemory<Crm>({ device, bytes })));
       for (const [index, agent] of AGENTS.entries()) {
-        await copies[index].use((db) => {
-          for (const write of agent.writes) {
-            if (write.kind === "update") db.update("contacts", write.id, write.values);
-            else db.delete("contacts", write.id);
-          }
-        });
+        const copy = copies[index];
+        for (const write of agent.writes) {
+          if (write.kind === "update") copy.update("contacts", write.id, write.values);
+          else copy.delete("contacts", write.id);
+        }
       }
       break;
     }
     case "merge": {
       if (!main) throw new Error("the demo has not started");
-      for (const copy of [...copies, ...copies])
-        await sync(main, (sent) => copy.use((db) => db.answerSync(sent)));
+      for (const copy of [...copies, ...copies]) await sync(main, (sent) => copy.answerSync(sent));
       break;
     }
   }
