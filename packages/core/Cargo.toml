@@ -1,6 +1,6 @@
 [package]
 name = "starling-db"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "The embedded database for apps and agents, whose copies merge"
