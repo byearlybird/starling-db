@@ -182,11 +182,11 @@ fn records_to_js(text: &str) -> Thrown<JsValue> {
 }
 
 fn insert(on: &impl Operations, collection: &str, id: &str, values: &JsValue) -> Thrown<()> {
-    thrown(from_js(values, "a record's values").and_then(|values| on.insert(collection, id, &values)))
+    thrown(from_js(values, "a record's values").and_then(|values| on.insert(collection, id, values)))
 }
 
 fn update(on: &impl Operations, collection: &str, id: &str, values: &JsValue) -> Thrown<()> {
-    thrown(from_js(values, "a record's values").and_then(|values| on.update(collection, id, &values)))
+    thrown(from_js(values, "a record's values").and_then(|values| on.update(collection, id, values)))
 }
 
 fn get(on: &impl Operations, collection: &str, id: &str) -> Thrown<JsValue> {

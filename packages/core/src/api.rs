@@ -77,14 +77,14 @@ pub trait Operations {
 
     /// Creates a record from a JSON object. Fails with the code "exists" if a live record has the
     /// ID, and "deleted" if a deleted one has it.
-    fn insert(&self, collection: &str, id: &str, values: &Json) -> Result<()> {
-        self.writing(|tx| tx.insert(collection, id, values.clone()))
+    fn insert(&self, collection: &str, id: &str, values: Json) -> Result<()> {
+        self.writing(|tx| tx.insert(collection, id, values))
     }
 
     /// Sets some fields of a live record, and leaves the others alone. Fails with the code
     /// "not-found" if no record has ever had the ID, and "deleted" if the record is deleted.
-    fn update(&self, collection: &str, id: &str, values: &Json) -> Result<()> {
-        self.writing(|tx| tx.update(collection, id, values.clone()))
+    fn update(&self, collection: &str, id: &str, values: Json) -> Result<()> {
+        self.writing(|tx| tx.update(collection, id, values))
     }
 
     /// Deletes a record and retires its ID. Deleting a deleted record does nothing. Fails with the

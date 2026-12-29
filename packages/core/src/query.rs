@@ -168,7 +168,96 @@ impl Filter {
     ///
     /// Fails with [`Error::Invalid`] when the JSON is not a filter.
     pub fn parse(json: &Json) -> Result<Filter> {
-        parse_conditions(json)
+        let Json::Object(fields) = json else {
+            return invalid("query where must be an object".into());
+        };
+        let mut conditions = Vec::new();
+        for (field, condition) in fields {
+            // `any` or `all` with an array value joins one `where` per element. No field's condition is
+            // an array. So a field named `any` or `all` can still be tested with a scalar or operators.
+            if let Json::Array(wheres) = condition
+                && (field == "any" || field == "all")
+            {
+                if wheres.is_empty() {
+                    return invalid(format!("query {field} must not be an empty array"));
+                }
+                let filters = wheres.iter().map(Filter::parse).collect::<Result<Vec<_>>>()?;
+                conditions.push(if field == "any" {
+                    Filter::Any(filters)
+                } else {
+                    Filter::All(filters)
+                });
+                continue;
+            }
+            if let Some(value) = Scalar::of(condition) {
+                conditions.push(Filter::Compare {
+                    field: field.clone(),
+                    op: Op::Eq,
+                    value,
+                });
+                continue;
+            }
+            let Json::Object(operators) = condition else {
+                return invalid(format!("query condition on {field:?} must be a scalar or an object of operators"));
+            };
+            if operators.is_empty() {
+                return invalid(format!("query condition on {field:?} must name an operator"));
+            }
+            for (operator, bound) in operators {
+                let compare = |op, value| Filter::Compare {
+                    field: field.clone(),
+                    op,
+                    value,
+                };
+                let op = match operator.as_str() {
+                    "lt" => Op::Lt,
+                    "lte" => Op::Lte,
+                    "gt" => Op::Gt,
+                    "gte" => Op::Gte,
+                    "not" => Op::Ne,
+                    "startsWith" => Op::StartsWith,
+                    "endsWith" => Op::EndsWith,
+                    "includes" => Op::Includes,
+                    "contains" => {
+                        let Some(value) = Scalar::of(bound) else {
+                            return invalid(format!("query contains on {field:?} requires a scalar"));
+                        };
+                        let field = field.clone();
+                        conditions.push(Filter::Contains { field, value });
+                        continue;
+                    }
+                    "in" => {
+                        let values = bound
+                            .as_array()
+                            .and_then(|values| values.iter().map(Scalar::of).collect::<Option<Vec<_>>>());
+                        let Some(values) = values else {
+                            return invalid(format!("query in on {field:?} requires an array of scalars"));
+                        };
+                        // An empty list is allowed, because a list built at run time may be empty. It
+                        // matches nothing.
+                        conditions.push(Filter::Any(values.into_iter().map(|value| compare(Op::Eq, value)).collect()));
+                        continue;
+                    }
+                    _ => return invalid(format!("unknown query operator {operator:?} on {field:?}")),
+                };
+                let value = match (op, Scalar::of(bound)) {
+                    (Op::Ne, Some(value)) => value,
+                    (Op::Ne, None) => return invalid(format!("query not on {field:?} requires a scalar")),
+                    (Op::StartsWith | Op::EndsWith | Op::Includes, Some(value @ Scalar::Text(_))) => value,
+                    (Op::StartsWith | Op::EndsWith | Op::Includes, _) => {
+                        return invalid(format!("query {operator} on {field:?} requires a string"));
+                    }
+                    (_, Some(value @ (Scalar::Number(_) | Scalar::Text(_)))) => value,
+                    _ => return invalid(format!("query range on {field:?} requires a string or a number")),
+                };
+                conditions.push(compare(op, value));
+            }
+        }
+        match conditions.len() {
+            0 => invalid("query where must hold a condition".into()),
+            1 => Ok(conditions.remove(0)),
+            _ => Ok(Filter::All(conditions)),
+        }
     }
 
     /// Whether a record matches. `json` returns the JSON text of one of the record's fields, or
@@ -210,99 +299,6 @@ impl Filter {
                 }
             }
         }
-    }
-}
-
-fn parse_conditions(json: &Json) -> Result<Filter> {
-    let Json::Object(fields) = json else {
-        return invalid("query where must be an object".into());
-    };
-    let mut conditions = Vec::new();
-    for (field, condition) in fields {
-        // `any` or `all` with an array value joins one `where` per element. No field's condition is
-        // an array. So a field named `any` or `all` can still be tested with a scalar or operators.
-        if let Json::Array(wheres) = condition
-            && (field == "any" || field == "all")
-        {
-            if wheres.is_empty() {
-                return invalid(format!("query {field} must not be an empty array"));
-            }
-            let filters = wheres.iter().map(Filter::parse).collect::<Result<Vec<_>>>()?;
-            conditions.push(if field == "any" {
-                Filter::Any(filters)
-            } else {
-                Filter::All(filters)
-            });
-            continue;
-        }
-        if let Some(value) = Scalar::of(condition) {
-            conditions.push(Filter::Compare {
-                field: field.clone(),
-                op: Op::Eq,
-                value,
-            });
-            continue;
-        }
-        let Json::Object(operators) = condition else {
-            return invalid(format!("query condition on {field:?} must be a scalar or an object of operators"));
-        };
-        if operators.is_empty() {
-            return invalid(format!("query condition on {field:?} must name an operator"));
-        }
-        for (operator, bound) in operators {
-            let compare = |op, value| Filter::Compare {
-                field: field.clone(),
-                op,
-                value,
-            };
-            let op = match operator.as_str() {
-                "lt" => Op::Lt,
-                "lte" => Op::Lte,
-                "gt" => Op::Gt,
-                "gte" => Op::Gte,
-                "not" => Op::Ne,
-                "startsWith" => Op::StartsWith,
-                "endsWith" => Op::EndsWith,
-                "includes" => Op::Includes,
-                "contains" => {
-                    let Some(value) = Scalar::of(bound) else {
-                        return invalid(format!("query contains on {field:?} requires a scalar"));
-                    };
-                    let field = field.clone();
-                    conditions.push(Filter::Contains { field, value });
-                    continue;
-                }
-                "in" => {
-                    let values = bound
-                        .as_array()
-                        .and_then(|values| values.iter().map(Scalar::of).collect::<Option<Vec<_>>>());
-                    let Some(values) = values else {
-                        return invalid(format!("query in on {field:?} requires an array of scalars"));
-                    };
-                    // An empty list is allowed, because a list built at run time may be empty. It
-                    // matches nothing.
-                    conditions.push(Filter::Any(values.into_iter().map(|value| compare(Op::Eq, value)).collect()));
-                    continue;
-                }
-                _ => return invalid(format!("unknown query operator {operator:?} on {field:?}")),
-            };
-            let value = match (op, Scalar::of(bound)) {
-                (Op::Ne, Some(value)) => value,
-                (Op::Ne, None) => return invalid(format!("query not on {field:?} requires a scalar")),
-                (Op::StartsWith | Op::EndsWith | Op::Includes, Some(value @ Scalar::Text(_))) => value,
-                (Op::StartsWith | Op::EndsWith | Op::Includes, _) => {
-                    return invalid(format!("query {operator} on {field:?} requires a string"));
-                }
-                (_, Some(value @ (Scalar::Number(_) | Scalar::Text(_)))) => value,
-                _ => return invalid(format!("query range on {field:?} requires a string or a number")),
-            };
-            conditions.push(compare(op, value));
-        }
-    }
-    match conditions.len() {
-        0 => invalid("query where must hold a condition".into()),
-        1 => Ok(conditions.remove(0)),
-        _ => Ok(Filter::All(conditions)),
     }
 }
 

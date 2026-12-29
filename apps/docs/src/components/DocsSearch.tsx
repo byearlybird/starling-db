@@ -60,39 +60,37 @@ export function DocsSearch({ open, onOpenChange }: DocsSearchProps) {
   }
 
   return (
-    <>
-      <SearchPalette
-        open={open}
-        onOpenChange={onOpenChange}
-        label="Search the docs"
-        search={search}
-        onSearchChange={(query) => void onSearchChange(query)}
-        items={hits}
-        itemKey={(hit) => hit.url}
-        onChoose={(hit) => {
-          onOpenChange(false);
-          location.assign(hit.url);
-        }}
-        renderItem={(hit) => (
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-control text-text">
-              {hit.title}
-              {hit.page !== hit.title && <span className="text-text-muted"> · {hit.page}</span>}
-            </span>
-            {/* Pagefind escapes the text of the page and adds only <mark>. */}
-            <span
-              className="line-clamp-2 text-label text-text-muted [&_mark]:bg-transparent [&_mark]:font-bold [&_mark]:text-accent"
-              dangerouslySetInnerHTML={{ __html: hit.excerptHtml }}
-            />
+    <SearchPalette
+      open={open}
+      onOpenChange={onOpenChange}
+      label="Search the docs"
+      search={search}
+      onSearchChange={(query) => void onSearchChange(query)}
+      items={hits}
+      itemKey={(hit) => hit.url}
+      onChoose={(hit) => {
+        onOpenChange(false);
+        location.assign(hit.url);
+      }}
+      renderItem={(hit) => (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-control text-text">
+            {hit.title}
+            {hit.page !== hit.title && <span className="text-text-muted"> · {hit.page}</span>}
           </span>
-        )}
-      >
-        {message && (
-          <Message tone="muted" className="px-4 py-4">
-            {message}
-          </Message>
-        )}
-      </SearchPalette>
-    </>
+          {/* Pagefind escapes the text of the page and adds only <mark>. */}
+          <span
+            className="line-clamp-2 text-label text-text-muted [&_mark]:bg-transparent [&_mark]:font-bold [&_mark]:text-accent"
+            dangerouslySetInnerHTML={{ __html: hit.excerptHtml }}
+          />
+        </span>
+      )}
+    >
+      {message && (
+        <Message tone="muted" className="px-4 py-4">
+          {message}
+        </Message>
+      )}
+    </SearchPalette>
   );
 }
