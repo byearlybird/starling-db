@@ -18,7 +18,6 @@ type Thrown<T> = std::result::Result<T, JsValue>;
 #[wasm_bindgen(typescript_custom_section)]
 const DECLARATIONS: &str = include_str!("wasm.d.ts");
 
-/// An `Error` whose `code` is the error's `Error::code`, for JavaScript to tell errors apart by.
 impl From<Error> for JsValue {
     fn from(error: Error) -> JsValue {
         let thrown = js_sys::Error::new(&error.to_string());
@@ -32,7 +31,6 @@ thread_local! {
     static IGNORE: Closure<dyn FnMut(JsValue)> = Closure::new(|_: JsValue| {});
 }
 
-/// Marks a promise's rejection as handled.
 fn ignore_rejection(thenable: &JsValue) {
     IGNORE.with(|ignore| {
         let _ = js_sys::Promise::resolve(thenable).catch(ignore);
@@ -69,7 +67,7 @@ fn json_from_js(value: &JsValue, what: &str, is_query: bool) -> Result<Json> {
 }
 
 // The check runs in JavaScript, because a walk from Rust would cross into JavaScript for every
-// field, which made a bulk write of 100,000 records a quarter slower.
+// field, which makes a bulk write of 100,000 records a quarter slower.
 #[wasm_bindgen(inline_js = r#"
 const BINARY = "binary data: store it as a base64 string";
 const LOSSY = [
@@ -145,7 +143,6 @@ export function json_problem(value, isQuery) {
 }
 "#)]
 extern "C" {
-    /// Says what in `value` JSON cannot hold, and where. `undefined` if JSON can hold all of it.
     fn json_problem(value: &JsValue, is_query: bool) -> Option<String>;
 }
 
@@ -163,7 +160,6 @@ fn random_device() -> String {
     hex(&bytes)
 }
 
-/// Like `from_js`, for the options of a query, which JavaScript may leave out.
 fn query_from_js(value: &JsValue) -> Result<Option<Json>> {
     match value.is_undefined() {
         true => Ok(None),
@@ -175,7 +171,6 @@ fn to_js(value: &Json) -> JsValue {
     js_sys::JSON::parse(&value.to_string()).expect("serde_json writes JSON that JSON.parse reads")
 }
 
-/// `undefined` for nothing.
 fn optional_to_js(value: Option<Json>) -> JsValue {
     value.map_or(JsValue::UNDEFINED, |value| to_js(&value))
 }
@@ -185,8 +180,6 @@ fn optional_to_js(value: Option<Json>) -> JsValue {
 fn records_to_js(text: &str) -> Thrown<JsValue> {
     js_sys::JSON::parse(text).map_err(|_| Error::Damaged("a stored record does not hold JSON".into()).into())
 }
-
-// The operations, on a `Database` or a `Transaction`. `Db` and `Tx` each call these.
 
 fn insert(on: &impl Operations, collection: &str, id: &str, values: &JsValue) -> Thrown<()> {
     thrown(from_js(values, "a record's values").and_then(|values| on.insert(collection, id, &values)))
@@ -214,8 +207,6 @@ pub struct WasmDb {
     db: Database,
 }
 
-/// One sync on the asking copy, from `startSync` to the `syncStep` that ends it. It holds
-/// what this copy has learned of the other copy, and nothing of its own file.
 #[wasm_bindgen(js_name = Syncer, skip_typescript)]
 pub struct WasmSyncer {
     syncer: Syncer,
@@ -223,13 +214,11 @@ pub struct WasmSyncer {
 
 #[wasm_bindgen(js_class = Syncer)]
 impl WasmSyncer {
-    /// The request to send next.
     pub fn request(&self) -> JsValue {
         to_js(&self.syncer.request().to_json())
     }
 }
 
-/// What a `transaction` function is given. It works only until that function returns.
 #[wasm_bindgen(js_name = Tx, skip_typescript)]
 pub struct WasmTx {
     tx: Transaction,
@@ -245,26 +234,19 @@ impl WasmDb {
 
 #[wasm_bindgen(js_class = Db)]
 impl WasmDb {
-    /// Opens the database in a file, and takes ownership of the file's handle. The handle is an OPFS
-    /// file's handle, or any object with the methods that `file.rs` calls on one. An empty file
-    /// becomes an empty database. `device` names this copy in its writes, and must be unique to it.
-    /// Left out, it is a random name, new on every open.
+    /// `handle` may be any object with the methods that `file.rs` calls on one, not only an OPFS
+    /// file's handle.
     #[wasm_bindgen(constructor)]
     pub fn new(handle: FileSystemSyncAccessHandle, device: Option<String>) -> Thrown<WasmDb> {
         let device = device.unwrap_or_else(random_device);
         thrown(Db::open_file(Box::new(Opfs(handle)), &device)).map(WasmDb::from_db)
     }
 
-    /// The root hash, as 32 hex characters. Two databases have equal roots exactly when they hold
-    /// the same records. `undefined` when empty.
     pub fn root(&self) -> Thrown<Option<String>> {
         thrown(self.db.root())
     }
 
-    /// Calls `run` with a `tx` to read and write through. Then it commits everything `run` wrote as
-    /// one commit, and returns what `run` returned. Reads on `tx` see its earlier writes. If `run`
-    /// throws, nothing is written and the error is thrown on. `run` must not be async, because a
-    /// transaction cannot stay open while other calls run.
+    /// `run` must not be async, because a transaction cannot stay open while other calls run.
     pub fn transaction(&self, run: &js_sys::Function) -> Thrown<JsValue> {
         self.db.transaction(|tx| {
             let returned = run.call1(&JsValue::NULL, &WasmTx { tx: tx.clone() }.into())?;
@@ -281,43 +263,34 @@ impl WasmDb {
         })
     }
 
-    /// Creates a record from an object. It throws if the ID is already in use or deleted.
     pub fn insert(&self, collection: &str, id: &str, values: JsValue) -> Thrown<()> {
         insert(&self.db, collection, id, &values)
     }
 
-    /// Sets some fields of a live record, leaving the others alone.
     pub fn update(&self, collection: &str, id: &str, values: JsValue) -> Thrown<()> {
         update(&self.db, collection, id, &values)
     }
 
-    /// Deletes a record and retires its ID.
     pub fn delete(&self, collection: &str, id: &str) -> Thrown<()> {
         thrown(self.db.delete(collection, id))
     }
 
-    /// The record's values, or `undefined` if it is missing or deleted.
     pub fn get(&self, collection: &str, id: &str) -> Thrown<JsValue> {
         get(&self.db, collection, id)
     }
 
-    /// The matching live records as `{ id, values }`. `options` is `{ where, orderBy, offset, limit }`,
-    /// each optional. Without `options`, returns every record in ID order.
     pub fn query(&self, collection: &str, options: JsValue) -> Thrown<JsValue> {
         query(&self.db, collection, &options)
     }
 
-    /// How many records `query` would give for the same `options` without their offset and limit.
     pub fn count(&self, collection: &str, options: JsValue) -> Thrown<usize> {
         count(&self.db, collection, &options)
     }
 
-    /// The names of the collections that anything was ever written to, in order.
     pub fn collections(&self) -> Thrown<Vec<String>> {
         thrown(self.db.collections())
     }
 
-    /// `{ [field]: { counter, device } }`: the stamp each field was last written at.
     pub fn stamps(&self, collection: &str, id: &str) -> Thrown<JsValue> {
         thrown(self.db.stamps(collection, id)).map(optional_to_js)
     }
@@ -327,36 +300,26 @@ impl WasmDb {
         thrown(self.db.deleted_ids(collection, limit))
     }
 
-    /// The database's whole file, to save elsewhere or to open with `memoryFile`.
     #[wasm_bindgen(js_name = toBytes)]
     pub fn to_bytes(&self) -> Thrown<Vec<u8>> {
         thrown(self.db.to_bytes())
     }
 
-    /// Reads everything in the file and checks it. Throws where the file is damaged.
     pub fn verify(&self) -> Thrown<()> {
         thrown(self.db.verify())
     }
 
-    /// Answers a sync request from another copy. It merges in the records the request brings, then
-    /// answers with what the request asks for. The answer is
-    /// `{ root, ranges, changes }`. Each part except the root is left out when empty.
     #[wasm_bindgen(js_name = answerSync)]
     pub fn answer_sync(&self, request: JsValue) -> Thrown<JsValue> {
         let reply = from_js(&request, "a sync request").and_then(|request| self.db.answer_sync(&request));
         Ok(to_js(&thrown(reply)?))
     }
 
-    /// Starts a sync with another copy. Send `syncer.request()` there, and give its answer to
-    /// `syncStep`.
     #[wasm_bindgen(js_name = startSync)]
     pub fn start_sync(&self) -> Thrown<WasmSyncer> {
         thrown(self.db.start_sync()).map(|syncer| WasmSyncer { syncer })
     }
 
-    /// Merges in `reply`, the answer to `syncer.request()`. Returns `{ changed, same }`: the
-    /// records this answer changed here and, once the sync is over, whether the two copies ended
-    /// with the same records. While there is no `same`, send `syncer.request()` again.
     #[wasm_bindgen(js_name = syncStep)]
     pub fn sync_step(&self, syncer: &mut WasmSyncer, reply: JsValue) -> Thrown<JsValue> {
         let step = thrown(from_js(&reply, "a sync reply").and_then(|reply| self.db.sync_step(&mut syncer.syncer, &reply)))?;
@@ -371,7 +334,6 @@ impl WasmDb {
         Ok(to_js(&json))
     }
 
-    /// Releases the file, so it can be opened again. Every later call throws "closed".
     pub fn close(&self) -> Thrown<()> {
         thrown(self.db.close())
     }

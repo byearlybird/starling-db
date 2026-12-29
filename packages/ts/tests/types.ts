@@ -1,6 +1,6 @@
 // Checks what the TypeScript declarations accept and refuse. Nothing here runs.
-// The file passes when `tsc` finds no error. Each `@ts-expect-error` line marks code the compiler
-// must refuse.
+// The file passes when the type checker finds no error. Each `@ts-expect-error` line marks code the
+// compiler must refuse.
 import type { Db, Found, SyncFile } from "../../core/src/wasm";
 
 type Todo = {
@@ -17,8 +17,6 @@ interface List {
 
 declare const db: Db<{ todos: Todo; lists: List }>;
 declare const untyped: Db;
-
-// ---- accepted ----
 
 // A database's file is an OPFS handle, or any other object with the methods that `Db` calls on one.
 declare const DbClass: typeof Db;
@@ -90,8 +88,6 @@ const title: string | undefined = db.transaction((tx) => {
   return tx.get("todos", "t1")?.title;
 });
 
-// ---- refused ----
-
 // @ts-expect-error a transaction's function must not be async
 db.transaction(async (tx) => tx.get("todos", "t1"));
 
@@ -160,14 +156,11 @@ db.transaction((tx) => {
   tx.insert("lists", "l1", { title: "x" });
 });
 
-// ---- without a schema, anything JSON can hold ----
-
+// Without a schema, a record holds anything JSON can.
 untyped.insert("anything", "a1", { any: ["field"], at: { all: 1 } });
 untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { at: "asc" } });
 
 export { open, title };
-
-// ---- the steps of a sync ----
 
 const syncer = db.startSync();
 const step: { same?: boolean } = db.syncStep(syncer, db.answerSync(syncer.request()));

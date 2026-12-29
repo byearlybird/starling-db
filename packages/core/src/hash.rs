@@ -23,7 +23,6 @@ pub struct Sum {
 impl Sum {
     pub const BYTES: usize = 40;
 
-    /// The sum of one record, from its hash.
     pub fn of(hash: &[u8]) -> Sum {
         Sum {
             count: 1,

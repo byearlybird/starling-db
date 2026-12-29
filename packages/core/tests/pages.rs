@@ -291,7 +291,6 @@ fn records_added_in_order_fill_their_pages() {
     assert!(size < held * 11 / 10 + 10 * PAGE_BYTES, "{size} bytes for {held}");
 }
 
-/// The bytes of a file after these two commits, and one that it reads as if one of them were lost.
 fn two_commits() -> Vec<u8> {
     let mut pages = in_memory();
     for text in ["first", "second"] {

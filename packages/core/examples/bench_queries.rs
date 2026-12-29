@@ -210,7 +210,6 @@ fn main() -> Result<()> {
         println!("| {name} | {starling_db_ms:.3} ms | {sqlite_ms:.3} ms | {} |", ours.len());
     }
 
-    // Reads by ID.
     const GET_COUNT: u64 = 10_000;
     let ids: Vec<String> = (0..GET_COUNT).map(|_| id_of(random(record_count))).collect();
     let starling_db_ms = time(|| {

@@ -16,7 +16,6 @@
   const log = (line) => (document.querySelector("#log").textContent += `${line}\n`);
   const fileName = "tabs-test.starling";
 
-  /** Starts a worker. Returns it with `ask`, which sends the worker one action and resolves with the result. */
   function tab() {
     const worker = new Worker("./tabs-worker.js", { type: "module" });
     const pending = new Map();

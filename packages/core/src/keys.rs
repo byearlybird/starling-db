@@ -42,7 +42,6 @@ fn split_name(key: &[u8]) -> (Vec<u8>, Option<&[u8]>) {
     (name, None)
 }
 
-/// Adds a name and its end to `key`. Fails for a name that no collection or record can have.
 fn push_name(name: &str, what: &str, key: &mut Vec<u8>) -> Result<()> {
     if name.is_empty() || name.contains('/') {
         return Err(Error::Invalid(format!(

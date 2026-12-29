@@ -154,7 +154,6 @@ fn live_in(model: &Model, collection: &str) -> Vec<Found> {
         .collect()
 }
 
-/// Every record a database holds, stamps and all.
 fn all_records(db: &mut Db) -> starling_db::Result<Records> {
     let changes = db.changes()?;
     Ok(changes
@@ -270,7 +269,6 @@ impl Replica {
 /// and its step in that sync, as an app pairs each answer with the request it awaits.
 #[derive(Clone)]
 enum Message {
-    /// A request from replica `asker` for replica `answerer`.
     Request {
         asker: usize,
         answerer: usize,
@@ -278,7 +276,6 @@ enum Message {
         step: u64,
         request: SyncRequest,
     },
-    /// The answer on its way back.
     Reply {
         asker: usize,
         answerer: usize,
@@ -301,7 +298,6 @@ struct Syncing {
 struct World {
     rng: Rng,
     replicas: Vec<Replica>,
-    /// Requests and answers on their way.
     network: Vec<Message>,
     /// The syncs under way. An answer to any other sync, or to an earlier step, is one the asker has
     /// given up waiting for. The asker drops it.
@@ -520,7 +516,6 @@ fn ask(world: &mut World, r: usize, to: usize) {
     });
 }
 
-/// What `changes` make of `records` when merged in.
 fn with_changes(model: &Model, changes: &[Change]) -> Model {
     let mut next = model.clone();
     for change in changes {

@@ -85,7 +85,6 @@ impl Cost {
     }
 }
 
-/// What a whole sync did.
 #[derive(Debug)]
 struct Synced {
     /// Every record that `on_change` was told of, in key order.

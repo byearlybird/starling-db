@@ -2,7 +2,6 @@ import { Button, CardTitle, Chip, type ChipProps } from "@byearlybird/ui";
 
 type CopyTitleProps = { title: string; root: string | undefined; matches: boolean };
 
-/** The name of one copy of the database, beside its root hash. */
 export function CopyTitle({ title, root, matches }: CopyTitleProps) {
   return (
     <div className="flex items-baseline justify-between gap-2">

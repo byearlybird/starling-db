@@ -1,6 +1,6 @@
-// The calls that only a Rust program needs. The engine is for TypeScript today, so they live here,
-// where the tests and benchmarks use them. To support Rust, move them back into the engine: the
-// traits' methods onto `Db` and `Tx`, and the files into `file.rs`.
+// The calls that only a Rust program needs. The engine's only public API is TypeScript's, so they
+// live here, where the tests and benchmarks use them. To support Rust, move them into the engine:
+// the traits' methods onto `Db` and `Tx`, and the files into `file.rs`.
 use std::cell::RefCell;
 
 use starling_db::file::Storage;
@@ -18,10 +18,8 @@ pub trait RustDb: Sized {
     #[cfg(not(target_arch = "wasm32"))]
     fn open(path: impl AsRef<std::path::Path>, device: &str) -> Result<Self>;
 
-    /// Opens an empty database in memory.
     fn in_memory(device: &str) -> Result<Self>;
 
-    /// Opens a database held in memory from the bytes of a database file.
     fn from_bytes(bytes: Vec<u8>, device: &str) -> Result<Self>;
 
     /// Syncs with the copy that `exchange` reaches. `exchange` takes a request to that copy and
@@ -81,7 +79,6 @@ impl RustDb for Db {
     }
 }
 
-/// One record a query found.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Found {
     pub id: String,
@@ -93,7 +90,6 @@ pub trait RustTx {
     /// Returns the record's values, or `None` for a missing or deleted record.
     fn get(&mut self, collection: &str, id: &str) -> Result<Option<Values>>;
 
-    /// Runs a query over the whole collection.
     fn query(&mut self, collection: &str, query: &Query) -> Result<Vec<Found>>;
 }
 
@@ -199,7 +195,7 @@ mod on_disk {
         }
 
         /// Uses fdatasync, as SQLite does on macOS with synchronous=FULL. On macOS, Rust's
-        /// `sync_data` issues F_FULLFSYNC, which took 3 ms against about 45 µs for fdatasync.
+        /// `sync_data` issues F_FULLFSYNC, which takes 3 ms against about 45 µs for fdatasync.
         /// fdatasync survives an OS crash, but not power loss on a drive with a volatile cache.
         fn sync(&self) -> Result<()> {
             unsafe extern "C" {

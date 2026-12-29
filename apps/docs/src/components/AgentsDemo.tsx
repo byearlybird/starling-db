@@ -109,7 +109,6 @@ export function AgentsDemo() {
   );
 }
 
-/** The labels of the agents that changed or deleted a contact. */
 function changedBy(contact: ContactRow): string[] {
   const agents =
     contact.kind === "live"

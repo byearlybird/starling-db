@@ -97,7 +97,6 @@ fn main() -> Result<()> {
     let sorted_ms = time(&mut || db.begin().query("todos", &sorted).map(drop))?;
     let count_ms = time(&mut || db.begin().count("todos", &filter).map(drop))?;
 
-    // A sync that brings a copy 1,000 changed records. Then a sync with nothing new.
     let mut copy = open(dir, "crud-copy", "phone")?;
     copy.sync(|request| db.answer_sync(request), drop)?;
     let mut tx = db.begin();
@@ -105,7 +104,6 @@ fn main() -> Result<()> {
         tx.update("todos", &id_of(random_index()), json!({ "title": format!("changed {version}") }))?;
     }
     tx.commit()?;
-    // How many requests the sync takes, and how many bytes of JSON go each way.
     let (mut requests, mut sent_bytes, mut received_bytes) = (0, 0, 0);
     let sync_ms = time(&mut || {
         let exchange = |request: &SyncRequest| {

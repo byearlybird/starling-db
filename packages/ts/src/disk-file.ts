@@ -182,7 +182,7 @@ function openDiskFile(path: string): SyncFile {
   let descriptor: number;
   try {
     descriptor = openSync(full, constants.O_RDWR | constants.O_CREAT);
-    syncDirectory(full); // makes a new file's name durable
+    syncDirectory(full);
   } catch (error) {
     rmSync(lockPath, { force: true });
     throw error;

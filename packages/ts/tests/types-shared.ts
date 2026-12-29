@@ -1,5 +1,5 @@
-// Checks the types of the main entry. Nothing here runs. `tsc` passes it when it finds no error.
-// Each `@ts-expect-error` line marks code the compiler must refuse.
+// Checks the types of the main entry. Nothing here runs. The file passes when the type checker finds
+// no error. Each `@ts-expect-error` line marks code the compiler must refuse.
 import { memory, open, sync } from "../src/index";
 import type {
   HeldDb,
@@ -15,8 +15,6 @@ import type { Db } from "../../core/src/wasm";
 
 type Todo = { title: string; done: boolean };
 type Schema = { todos: Todo };
-
-// ---- `use` lends a `Db`, and gives a promise of what its function returns ----
 
 declare const shared: SharedDb<Schema>;
 const found: Promise<Todo | undefined> = shared.use((db) => db.get("todos", "t1"));
@@ -39,8 +37,6 @@ declare const server: Db<Schema>;
 const countOf = (db: HeldDb<Schema>) => db.count("todos");
 const counts: [Promise<number>, number] = [shared.use(countOf), countOf(server)];
 
-// ---- syncing ----
-
 const exchange = (request: SyncRequest) => shared.use((db) => db.answerSync(request));
 const same: Promise<boolean> = sync(server, exchange, {
   onChange: (changed) => void changed.map(({ collection, id }) => `${collection}/${id}`),
@@ -52,16 +48,12 @@ void sync(shared, async () => ({}));
 // @ts-expect-error the `Db` that `use` lends is gone before the first answer
 void shared.use((db) => void sync(db, exchange));
 
-// ---- opening ----
-
 const plain: Promise<SharedDb<Schema>> = open<Schema>("app.starling", { device: "laptop" });
 void open<Schema>("test", { device: "test", adapter: memory({ test: new Uint8Array(0) }) });
 void open<Schema>("app.starling");
 void open<Schema>("app.starling", { adapter: memory() });
 // @ts-expect-error the device name goes in the options
 void open<Schema>("app.starling", "laptop");
-
-// ---- a schema's records hold JSON ----
 
 // @ts-expect-error a Date would be stored as a string, and read back as one
 void open<{ events: { at: Date } }>("test", { device: "test" });
@@ -77,7 +69,6 @@ interface Note {
 }
 void open<{ notes: Note }>("test", { device: "test" });
 
-// ---- the types an app needs to name what it passes and gets ----
-
+// The types an app needs to name what it passes and gets.
 export type Named = [Json, Order<Todo>, Scalar, ScalarField<Todo>, Untyped];
 export { found, deleted, done, counts, same, plain };

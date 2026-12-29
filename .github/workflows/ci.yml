@@ -1,6 +1,3 @@
-# Checks every pull request and every push to main. It runs the crate's tests, checks formatting,
-# lint and types, then runs the builds and the TypeScript tests.
-#
 # The npm package is the Rust crate compiled to WebAssembly, so the job needs the Rust toolchain.
 name: CI
 
@@ -9,7 +6,6 @@ on:
   push:
     branches: [main]
 
-# A newer push to a branch replaces a run that is still going.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

@@ -41,14 +41,12 @@ const sent = (request: SyncRequest) => request.changes?.length ?? 0;
 const received = (reply: SyncReply) => reply.changes?.length ?? 0;
 const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
 
-/** Writes `count` todos in one transaction. */
 const todos = (count: number) => (tx: Tx<Schema>) => {
   for (let i = 0; i < count; i++) {
     tx.insert("todos", `t${String(i).padStart(4, "0")}`, { title: `Todo ${i}`, done: false });
   }
 };
 
-/** Syncs `db`, and returns what `onChange` heard along with what the sync resolved to. */
 async function syncAll(db: SharedDb<Schema> | Db<Schema>, exchange: Exchange) {
   const changed: Changed[] = [];
   const synced = await sync(db, exchange, { onChange: (records) => changed.push(...records) });
@@ -302,7 +300,7 @@ test("every error StarlingDB throws has a code", async () => {
   const phone = await inMemory("phone");
   await phone.close();
   await expect(phone.use((db) => db.get("todos", "a"))).rejects.toMatchObject({ code: "closed" });
-  // `open` needs a dedicated worker's file storage, which Node has not.
+  // `open` needs a dedicated worker's file storage, which Bun has not.
   await expect(open("app.starling", { device: "laptop" })).rejects.toMatchObject({
     code: "invalid",
     message: expect.stringContaining("dedicated worker"),

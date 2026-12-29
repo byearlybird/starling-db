@@ -1,6 +1,6 @@
 {
   "rules": {
-    // Off, because every finding in this repository was an idiom that the code uses on purpose.
+    // Off, because the findings in this repository are idioms that the code uses on purpose.
     "typescript/unbound-method": "off",
     "typescript/no-meaningless-void-operator": "off",
     "typescript/restrict-template-expressions": "off",

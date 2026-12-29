@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   site: "https://starlingdb.dev",
-  // The guides to building a web app moved to Starling with the packages they use.
+  // The guides to building a web app are in Starling's repository, with the packages they use.
   redirects: {
     "/guides/web":
       "https://github.com/byearlybird/starling/blob/main/packages/starling-client/README.md",

@@ -22,7 +22,6 @@ fn open(name: &str, device: &str) -> Db {
     Db::open(temp_path(name), device).unwrap()
 }
 
-/// The IDs a query finds among a fixed set of records with mixed and missing values.
 fn ids(db: &mut Db, query: Json) -> Vec<String> {
     let found = db.begin().query("items", &Query::parse(&query).unwrap()).unwrap();
     found.into_iter().map(|record| record.id).collect()
@@ -45,7 +44,6 @@ fn mixed_items(name: &str) -> Db {
     db
 }
 
-/// Merges every record of `from` into `to`.
 fn merge_from(to: &mut Db, from: &mut Db) -> Vec<Changed> {
     to.merge(&from.changes().unwrap()).unwrap()
 }

@@ -95,7 +95,6 @@ fn child_value(at: u32, sum: Sum) -> Vec<u8> {
     [&at.to_le_bytes(), sum.to_bytes().as_slice()].concat()
 }
 
-/// How much of a page some entries take.
 fn size(entries: &[Entry]) -> usize {
     14 + entries.iter().map(|(key, value)| 4 + key.len() + value.len()).sum::<usize>()
 }
@@ -147,7 +146,6 @@ impl Page {
         u32_at(self.entry(i).1, 0)
     }
 
-    /// The sum of the records in the entries from `start` to `end`.
     fn sum(&self, start: usize, end: usize) -> Sum {
         (start..end).fold(Sum::default(), |sum, i| {
             sum.plus(match self.level() {
@@ -343,7 +341,6 @@ impl Pages {
     fn keep(&self, at: u32, page: Page) {
         let (clock, pages) = &mut *self.cache.borrow_mut();
         if pages.len() >= CACHED_MAX {
-            // Drop the quarter used longest ago.
             let mut times: Vec<u64> = pages.values().map(|(used_at, _)| *used_at).collect();
             let (_, oldest_kept, _) = times.select_nth_unstable(CACHED_MAX / 4);
             pages.retain(|_, (used_at, _)| *used_at >= *oldest_kept);
@@ -376,7 +373,6 @@ impl Pages {
         Ok(true)
     }
 
-    /// The sum of the last commit's records.
     pub fn committed_sum(&self) -> Sum {
         self.sum
     }
@@ -725,7 +721,6 @@ impl Pages {
         header
     }
 
-    /// The whole file as it is now.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut bytes = vec![0; self.file.len_bytes()? as usize];
         let read = self.file.read_at(&mut bytes, 0)?;

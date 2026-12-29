@@ -29,7 +29,6 @@ fn open(dir: &str, name: &str, device: &str) -> Result<Db> {
     Db::open(path, device)
 }
 
-/// Syncs `device` with `server`, and prints what it cost as one line of JSON.
 fn measure(case: &str, device: &mut Db, server: &mut Db) -> Result<()> {
     let (mut requests, mut sent_bytes, mut received_bytes, mut largest_bytes) = (0, 0, 0, 0);
     let start = Instant::now();
@@ -126,7 +125,6 @@ fn main() -> Result<()> {
     tx.commit()?;
     measure("100 records of 20 KB changed on the device", &mut device, &mut server)?;
 
-    // The same records changed on both sides while apart, in different fields.
     let mut tx = device.begin();
     for i in 0..1000 {
         tx.update("todos", &id_of(i), json!({ "done": true }))?;

@@ -61,7 +61,6 @@ impl Read for Tx<'_> {
     }
 }
 
-/// One field of a `Record`: its value and the stamp of the write that set it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub stamp: Stamp,

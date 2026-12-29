@@ -33,7 +33,6 @@ pub mod sync;
 #[allow(missing_docs)]
 pub mod wasm;
 
-// Not part of the API. See the top of this file.
 #[doc(hidden)]
 #[allow(missing_docs)]
 pub mod hash;

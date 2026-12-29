@@ -51,7 +51,7 @@ mod opfs {
         Error::Io(std::io::Error::other(format!("{doing} failed: {reason}")))
     }
 
-    /// Builds `{ at: <offset> }`. JavaScript numbers hold offsets exactly only up to 2^53.
+    /// JavaScript numbers hold offsets exactly only up to 2^53.
     fn at(offset_bytes: u64) -> JsValue {
         let options = js_sys::Object::new();
         js_sys::Reflect::set(&options, &"at".into(), &JsValue::from_f64(offset_bytes as f64)).expect("a plain object takes any property");
@@ -100,7 +100,6 @@ mod opfs {
     }
 
     impl Drop for Opfs {
-        /// Releases the browser's lock on the file.
         fn drop(&mut self) {
             self.0.close();
         }

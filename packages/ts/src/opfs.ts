@@ -54,7 +54,7 @@ export function opfs(): FileAdapter {
   return {
     async open(name, onWanted) {
       const directory = await root();
-      // Tabs running different versions share this name, so it keeps its old spelling.
+      // Tabs may run different versions and must share this name, so its spelling must not change.
       const lockName = `starlingdb:${name}`;
       const channel = new BroadcastChannel(lockName);
       channel.onmessage = () => onWanted();

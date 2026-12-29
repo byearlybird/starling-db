@@ -383,8 +383,8 @@ impl Tx<'_> {
         Ok(sortable.drain(start..).map(|(_, id, text)| (id, text)).collect())
     }
 
-    /// Counts the records that match `query`, ignoring its offset and limit. Like `query`, an order
-    /// leaves out records unless they hold a single value in each of its fields.
+    /// Counts the records that match `query`, ignoring its offset and limit. Like `query_json`, an
+    /// order leaves out records unless they hold a single value in each of its fields.
     pub fn count(&mut self, collection: &str, query: &Query) -> Result<usize> {
         let mut count = 0;
         self.each(collection, &mut |_, text| {

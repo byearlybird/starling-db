@@ -22,7 +22,6 @@ const recordOf = (number) => ({
   body: "x".repeat(60),
 });
 
-/** Opens a database, and gives what the benchmark does with one. */
 async function starlingDb(name) {
   const shared = await open(name);
   // An app must not keep `db` after `use`, because another tab may take the file. No other tab is here.

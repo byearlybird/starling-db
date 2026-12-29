@@ -127,8 +127,8 @@ export type Change = { collection: string; id: string; record: string };
  */
 export type SyncRequest = {
   /**
-   * The version of the sync protocol that the asking copy speaks. It is 2 today. A copy refuses a
-   * request of another version than its own, with the error code "version".
+   * The version of the sync protocol that the asking copy speaks. It is 2. A copy refuses a request
+   * of another version than its own, with the error code "version".
    */
   v: number;
   /**
