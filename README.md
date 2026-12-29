@@ -64,13 +64,6 @@ The class that reads and writes a file is `Db`, and its calls are synchronous.
 no entry covers, and is not meant for apps. Its TypeScript types are in
 `packages/core/src/wasm.d.ts`, and `packages/ts/tests/types.ts` shows what they accept and refuse.
 
-`packages/core/tests/web.rs` tests that class on real OPFS files, in a headless browser:
-
-```bash
-cargo install wasm-pack --locked
-wasm-pack test --headless --chrome packages/core --test web
-```
-
 `packages/ts/tests/tabs.html` tests how tabs share one file, using several workers. CI runs it in
 headless Chromium. To run it yourself, build the package, then run
 `bun run --filter @byearlybird/starling-db test:browser`. The first time, run `npx playwright install chromium`

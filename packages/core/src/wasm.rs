@@ -224,14 +224,6 @@ pub struct WasmTx {
     tx: Transaction,
 }
 
-impl WasmDb {
-    /// Wraps a database that Rust opened in the JavaScript class. JavaScript's only way to open one
-    /// is the constructor.
-    pub fn from_db(db: Db) -> WasmDb {
-        WasmDb { db: Database::new(db) }
-    }
-}
-
 #[wasm_bindgen(js_class = Db)]
 impl WasmDb {
     /// `handle` may be any object with the methods that `file.rs` calls on one, not only an OPFS
@@ -239,7 +231,7 @@ impl WasmDb {
     #[wasm_bindgen(constructor)]
     pub fn new(handle: FileSystemSyncAccessHandle, device: Option<String>) -> Thrown<WasmDb> {
         let device = device.unwrap_or_else(random_device);
-        thrown(Db::open_file(Box::new(Opfs(handle)), &device)).map(WasmDb::from_db)
+        thrown(Db::open_file(Box::new(Opfs(handle)), &device)).map(|db| WasmDb { db: Database::new(db) })
     }
 
     pub fn root(&self) -> Thrown<Option<String>> {

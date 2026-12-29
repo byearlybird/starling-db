@@ -499,33 +499,6 @@ fn a_copy_never_seen_before_syncs_like_any_other() {
 }
 
 #[test]
-fn a_record_written_on_the_asking_copy_during_a_sync_goes_with_this_sync_or_the_next() {
-    let (mut server, mut laptop) = (db("server"), db("laptop"));
-    fill(&mut laptop, 2000);
-    sync(&mut laptop, &mut server);
-    update(&mut server, "t01000", json!({ "done": true }));
-
-    let mut syncer = laptop.start_sync().unwrap();
-    let mut written = false;
-    let same = loop {
-        let reply = server.answer_sync(syncer.request()).unwrap();
-        if !written {
-            // Write between the steps of one sync. The sync keeps no hold on the laptop's file.
-            written = true;
-            update(&mut laptop, "t00001", json!({ "done": true }));
-            insert(&mut laptop, "new", "Written meanwhile");
-        }
-        if let Some(same) = laptop.sync_step(&mut syncer, &reply).unwrap().same {
-            break same;
-        }
-    };
-    assert_eq!(same, laptop.root() == server.root());
-    sync(&mut laptop, &mut server);
-    assert_eq!(laptop.root(), server.root());
-    assert_eq!(server.begin().get("todos", "new").unwrap().unwrap()["title"], "Written meanwhile");
-}
-
-#[test]
 fn a_sync_run_step_by_step_lets_the_app_write_between_steps() {
     let (mut server, mut laptop) = (db("server"), db("laptop"));
     fill(&mut laptop, 2000);

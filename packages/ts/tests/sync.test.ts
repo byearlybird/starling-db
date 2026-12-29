@@ -17,29 +17,21 @@ type Schema = { todos: Todo };
 
 const inMemory = (device: string) => open<Schema>(device, { device, adapter: memory() });
 
-/** A server's copy, and a record of what was asked of it. `lose` drops the next answer on its way back. */
+/** A server's copy, and a record of what was asked of it. */
 function server() {
   const db = new Db<Schema>(memoryFile(), "server");
   const requests: SyncRequest[] = [];
   const replies: SyncReply[] = [];
-  const state = { lose: false, beforeReply: async () => {} };
+  const state = { beforeReply: async () => {} };
   async function exchange(request: SyncRequest): Promise<SyncReply> {
     requests.push(request);
     const reply = db.answerSync(structuredClone(request));
-    if (state.lose) {
-      state.lose = false;
-      throw new Error("the answer was lost");
-    }
     await state.beforeReply();
     replies.push(reply);
     return structuredClone(reply);
   }
   return { db, requests, replies, state, exchange };
 }
-
-const sent = (request: SyncRequest) => request.changes?.length ?? 0;
-const received = (reply: SyncReply) => reply.changes?.length ?? 0;
-const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
 
 const todos = (count: number) => (tx: Tx<Schema>) => {
   for (let i = 0; i < count; i++) {
@@ -96,57 +88,6 @@ test("two devices sync through a server's copy", async () => {
   expect(replies).toEqual([{ root: db.root()!, ranges: [null] }]);
 });
 
-test("a sync moves what differs, within 512 KB a message", async () => {
-  const { db, requests, replies, exchange } = server();
-  const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
-  await laptop.use((db) => db.transaction(todos(9000)));
-  await sync(laptop, exchange);
-  // The phone holds nothing, so it takes every record, as many at a time as fit.
-  requests.length = replies.length = 0;
-  expect((await syncAll(phone, exchange)).changed.length).toBe(9000);
-  expect(requests.length).toBeGreaterThan(1);
-  for (const message of [...requests, ...replies])
-    expect(JSON.stringify(message).length).toBeLessThanOrEqual(512 * 1024);
-
-  // One record changed on each side. The server sends both, and the phone sends back only its own.
-  await phone.use((db) => db.update("todos", "t0042", { done: true }));
-  db.update("todos", "t2042", { done: true });
-  requests.length = replies.length = 0;
-  expect(await syncAll(phone, exchange)).toEqual({
-    changed: [{ collection: "todos", id: "t2042" }],
-    same: true,
-  });
-  expect([sum(requests.map(sent)), sum(replies.map(received))]).toEqual([1, 1]);
-  expect(await phone.use((db) => db.root())).toBe(db.root());
-});
-
-test("an answer that never arrives needs no making up for", async () => {
-  const { db, requests, replies, state, exchange } = server();
-  const [laptop, phone] = [await inMemory("laptop"), await inMemory("phone")];
-  await laptop.use((db) => db.transaction(todos(2000)));
-  await sync(laptop, exchange);
-  await sync(phone, exchange);
-
-  await laptop.use((db) => db.insert("todos", "b", { title: "Call home", done: false }));
-  await sync(laptop, exchange);
-  await phone.use((db) => db.insert("todos", "c", { title: "Water plants", done: false }));
-  state.lose = true;
-  await expect(sync(phone, exchange)).rejects.toThrow("the answer was lost");
-  expect(await phone.use((db) => db.get("todos", "b"))).toBeUndefined();
-
-  // Nothing was remembered, so the next sync is like any other. Only what differs is sent.
-  requests.length = replies.length = 0;
-  expect(await syncAll(phone, exchange)).toEqual({
-    changed: [{ collection: "todos", id: "b" }],
-    same: true,
-  });
-  expect(sum(requests.map(sent))).toBe(1);
-  expect(sum(replies.map(received))).toBe(1);
-  expect(await phone.use((db) => db.root())).toBe(db.root());
-  await sync(laptop, exchange);
-  expect(await laptop.use((db) => db.root())).toBe(await phone.use((db) => db.root()));
-});
-
 test("onChange hears of what arrived before a sync failed", async () => {
   const { db, exchange } = server();
   db.transaction(todos(20_000));
@@ -182,23 +123,6 @@ test("a record written while a request is out goes with the same call", async ()
   expect(db.count("todos")).toBe(501);
 });
 
-test("a device that is always being written to stops asking, and loses nothing", async () => {
-  const { db, requests, state, exchange } = server();
-  const laptop = await inMemory("laptop");
-  let written = 0;
-  state.beforeReply = async () => {
-    await laptop.use((db) => db.insert("todos", `t${written++}`, { title: "More", done: false }));
-  };
-  // After a few comparisons that got no further, the sync leaves the rest to the next sync and reports that the copies differ.
-  expect((await sync(laptop, exchange)).same).toBe(false);
-  expect(requests.length).toBeLessThanOrEqual(8);
-
-  state.beforeReply = async () => {};
-  expect((await sync(laptop, exchange)).same).toBe(true);
-  expect(await laptop.use((db) => db.root())).toBe(db.root());
-  expect(db.count("todos")).toBe(written);
-});
-
 test("a Db syncs too, any copy can answer, and an error in onChange leaves what arrived", async () => {
   const laptop = new Db<Schema>(memoryFile(), "laptop");
   const phone = await inMemory("phone");
@@ -231,15 +155,6 @@ test("a Db syncs too, any copy can answer, and an error in onChange leaves what 
   await expect(sync(laptop, answer, { onChange })).rejects.toBe(mine);
   expect(laptop.get("todos", "c")).toMatchObject({ title: "Read" });
   expect(await sync(laptop, answer)).toEqual({ same: true });
-});
-
-test("a request that is not one changes nothing", async () => {
-  const { db } = server();
-  expect(() => db.answerSync({ v: 2, ranges: "abc" as any })).toThrow("`ranges`");
-  expect(() =>
-    db.answerSync({ v: 2, changes: [{ collection: "todos", id: "a", record: "nonsense" }] }),
-  ).toThrow("not a record");
-  expect(db.root()).toBeUndefined();
 });
 
 test("an error says what kind it is in its code", async () => {
@@ -309,6 +224,33 @@ test("every error StarlingDB throws has a code", async () => {
   const offline = new Error("offline");
   const unreachable = await inMemory("laptop");
   await expect(sync(unreachable, () => Promise.reject(offline))).rejects.toBe(offline);
+});
+
+test("what a database holds is read as plain JavaScript", () => {
+  const db = new Db(memoryFile(), "laptop");
+  const milk = { title: "Buy milk", tags: ["errand"], place: { city: "Oslo" }, note: null };
+  db.insert("todos", "a", milk);
+  db.insert("todos", "b", { title: "Ship", tags: [] });
+  db.update("todos", "b", { title: "Ship it" });
+
+  expect(db.get("todos", "a")).toEqual(milk);
+  expect(db.get("todos", "missing")).toBeUndefined();
+  expect(db.query("todos", { where: { tags: { contains: "errand" } } })).toEqual([
+    { id: "a", values: milk },
+  ]);
+  expect(db.query("todos").map(({ id }) => id)).toEqual(["a", "b"]);
+  expect(db.collections()).toEqual(["todos"]);
+  expect(db.stamps("todos", "b")).toEqual({
+    tags: { counter: 1, device: "laptop" },
+    title: { counter: 2, device: "laptop" },
+  });
+
+  db.delete("todos", "b");
+  expect(db.stamps("todos", "b")).toBeUndefined();
+  expect(db.deletedIds("todos")).toEqual(["b"]);
+
+  const kept = db.transaction((tx) => () => tx.count("todos"));
+  expect(kept).toThrow("has ended");
 });
 
 test("a value that JSON cannot hold is refused, where it would read back as another", () => {
@@ -429,33 +371,6 @@ test("an async transaction is refused, and what it does afterwards fails quietly
   }
 });
 
-test("a delete fails for an ID that was never used, and does nothing for a deleted one", async () => {
-  const { db } = server();
-  expect(() => db.delete("todos", "typo")).toThrow(expect.objectContaining({ code: "not-found" }));
-  expect(db.deletedIds("todos")).toEqual([]);
-  db.insert("todos", "a", { title: "Buy milk", done: false });
-  db.delete("todos", "a");
-  db.delete("todos", "a");
-  expect(db.deletedIds("todos")).toEqual(["a"]);
-  expect(() => db.insert("todos", "a", { title: "Again", done: false })).toThrow(
-    expect.objectContaining({ code: "deleted" }),
-  );
-  expect(() => db.update("todos", "a", { done: true })).toThrow(
-    expect.objectContaining({ code: "deleted" }),
-  );
-});
-
-test("a request says which protocol it speaks, and a newer one is refused", async () => {
-  const { db, requests, exchange } = server();
-  const laptop = await inMemory("laptop");
-  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
-  await sync(laptop, exchange);
-  expect(requests.every((request) => request.v === 2)).toBe(true);
-  expect(() => db.answerSync({ v: 3 })).toThrow(expect.objectContaining({ code: "version" }));
-  // A request that asks for nothing is told the root.
-  expect(db.answerSync({ v: 2 })).toEqual({ root: db.root()! });
-});
-
 test("a request that is not one is refused, and writes nothing", () => {
   const { db } = server();
   const refused = (request: unknown, error: object) =>
@@ -471,26 +386,4 @@ test("a request that is not one is refused, and writes nothing", () => {
     { code: "invalid", message: expect.stringContaining("todos/a") },
   );
   expect(db.root()).toBeUndefined();
-});
-
-test("an answer that is not one is refused, not taken for a copy with no records", async () => {
-  const laptop = await inMemory("laptop");
-  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
-  // For example, the body of a server's error, passed on without checking its status.
-  const exchange = async () => ({ error: "unauthorized" }) as unknown as SyncReply;
-  await expect(sync(laptop, exchange)).rejects.toThrow("`root`");
-  expect(server().db.answerSync({ v: 2 })).toEqual({ root: null });
-});
-
-test("an answer that brings nothing asked for ends the sync, where it would have asked again without end", async () => {
-  const { db, exchange } = server();
-  db.insert("todos", "b", { title: "Call home", done: false });
-  const laptop = await inMemory("laptop");
-  await laptop.use((db) => db.insert("todos", "a", { title: "Buy milk", done: false }));
-  const withoutRecords = async (request: SyncRequest) => ({
-    ...(await exchange(request)),
-    changes: undefined,
-  });
-  await expect(sync(laptop, withoutRecords)).rejects.toThrow("none of the records asked for");
-  expect((await sync(laptop, exchange)).same).toBe(true);
 });

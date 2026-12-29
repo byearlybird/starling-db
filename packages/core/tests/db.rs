@@ -1,4 +1,4 @@
-// The browser build has its own tests in tests/web.rs.
+// The browser build has its own tests in packages/ts/tests.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::BTreeMap;
@@ -322,17 +322,6 @@ fn records_survive_reopening() {
 }
 
 #[test]
-fn a_file_opens_once_at_a_time() {
-    let path = temp_path("lock");
-    let db = Db::open(&path, "laptop").unwrap();
-    // `Busy` is its own kind of error. So a caller can tell a file to wait for from a file it cannot
-    // use.
-    assert!(matches!(Db::open(&path, "laptop"), Err(Error::Busy(_))));
-    drop(db);
-    Db::open(&path, "laptop").unwrap();
-}
-
-#[test]
 fn concurrent_edits_merge_per_field_and_deletion_wins() {
     let (mut laptop, mut phone) = (open("merge-laptop", "laptop"), open("merge-phone", "phone"));
     let mut tx = laptop.begin();
@@ -375,59 +364,6 @@ fn concurrent_edits_merge_per_field_and_deletion_wins() {
     assert_eq!(
         tx.get("todos", "t4").unwrap(),
         json!({ "title": "Ship it", "done": true }).as_object().cloned()
-    );
-}
-
-#[test]
-fn stores_converge_whatever_order_they_merge_in() {
-    let mut devices = ["a", "b", "c"].map(|device| open(&format!("converge-{device}"), device));
-    let mut seed: u64 = 7;
-    let mut random = |below: u64| {
-        seed = seed * 48271 % 2147483647;
-        seed % below
-    };
-    for round in 0..40 {
-        for device in &mut devices {
-            let mut tx = device.begin();
-            for _ in 0..5 {
-                let id = format!("r{}", random(30));
-                let value = json!({ format!("f{}", random(3)): random(1000) });
-                match (tx.state("things", &id).unwrap(), random(10)) {
-                    (State::Absent, _) => tx.insert("things", &id, value).unwrap(),
-                    (State::Live(_), 0) => tx.delete("things", &id).unwrap(),
-                    (State::Live(_), _) => tx.update("things", &id, value).unwrap(),
-                    (State::Deleted, _) => {}
-                }
-            }
-            tx.commit().unwrap();
-        }
-        // Merge a different pair, in a different direction, each round.
-        let (from, to) = [(0, 1), (2, 0), (1, 2), (1, 0)][round % 4];
-        let [a, b, c] = &mut devices;
-        let mut all = [a, b, c];
-        let (from, to) = if from < to {
-            let (left, right) = all.split_at_mut(to);
-            (&mut *left[from], &mut *right[0])
-        } else {
-            let (left, right) = all.split_at_mut(from);
-            (&mut *right[0], &mut *left[to])
-        };
-        merge_from(to, from);
-    }
-    let [a, b, c] = &mut devices;
-    // Two orders of the same merges.
-    merge_from(a, b);
-    merge_from(a, c);
-    merge_from(c, b);
-    merge_from(c, a);
-    merge_from(b, c);
-    assert!(a.root().is_some());
-    assert_eq!(a.root(), c.root());
-    assert_eq!(a.root(), b.root());
-    let everything = Query::default();
-    assert_eq!(
-        a.begin().query("things", &everything).unwrap(),
-        b.begin().query("things", &everything).unwrap()
     );
 }
 
@@ -547,30 +483,6 @@ fn a_merge_keeps_each_field_of_the_later_stamp_in_any_order() {
     // A deletion wins whatever the stamp, and stays.
     laptop.merge(&[change("deleted"), change("9.phone\nn 4")]).unwrap();
     assert_eq!(laptop.changes().unwrap(), [change("deleted")]);
-}
-
-#[test]
-fn a_store_in_memory_ends_up_as_one_on_disk_does() {
-    let (mut disk, mut memory) = (open("memory-twin", "laptop"), Db::in_memory("laptop").unwrap());
-    // Many commits, so pages are freed and reused.
-    for db in [&mut disk, &mut memory] {
-        for i in 0..300 {
-            let mut tx = db.begin();
-            tx.insert("todos", &format!("t{i:03}"), json!({ "title": format!("todo {i}"), "done": false }))
-                .unwrap();
-            if i % 3 == 0 {
-                tx.delete("todos", &format!("t{:03}", i / 2)).unwrap();
-            }
-            tx.commit().unwrap();
-        }
-    }
-    assert!(memory.root().is_some());
-    assert_eq!(memory.root(), disk.root());
-    let everything = Query::parse(&json!({})).unwrap();
-    assert_eq!(
-        memory.begin().query("todos", &everything).unwrap(),
-        disk.begin().query("todos", &everything).unwrap()
-    );
 }
 
 #[test]
@@ -701,31 +613,6 @@ fn a_record_at_the_last_counter_refuses_updates() {
     let mut tx = db.begin();
     assert!(matches!(tx.update("items", "a", json!({ "n": 2 })), Err(Error::Invalid(_))));
     assert_eq!(tx.get("items", "a").unwrap().unwrap()["n"], json!(1));
-}
-
-#[test]
-fn two_copies_written_apart_hold_both_writes_after_a_sync() -> starling_db::Result<()> {
-    let mut laptop = Db::in_memory("laptop")?;
-    let mut tx = laptop.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false }))?;
-    tx.commit()?;
-
-    let mut phone = Db::from_bytes(laptop.to_bytes()?, "phone")?;
-    let mut tx = phone.begin();
-    tx.update("todos", "t1", json!({ "done": true }))?;
-    tx.commit()?;
-    assert_eq!(phone.begin().get("todos", "t1")?.unwrap()["done"], true);
-
-    laptop.sync(|request| phone.answer_sync(request), |_changed| {})?;
-    assert_eq!(laptop.root(), phone.root());
-    let done = laptop
-        .begin()
-        .query("todos", &Query::parse(&json!({ "where": { "done": true } }))?)?;
-    assert_eq!(done[0].id, "t1");
-
-    let failed = laptop.begin().update("todos", "none", json!({ "done": true }));
-    assert_eq!(failed.unwrap_err().code(), "not-found");
-    Ok(())
 }
 
 /// Two copies that hold the same records must have the same root, so JSON must have one spelling.

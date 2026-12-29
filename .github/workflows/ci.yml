@@ -38,8 +38,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
 
-      # The crate's own tests, with the simulation over its default 100 seeds. The tests in
-      # tests/web.rs need a browser, so they do not run here.
+      # The crate's own tests, with the simulation over its default 100 seeds.
       - run: cargo test --release --workspace
 
       # The builds come first, because the type checks read the package's built declarations.

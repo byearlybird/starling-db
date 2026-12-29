@@ -1,5 +1,5 @@
-// Deterministic simulation. README.md describes what it checks. Nothing reads a clock, a real file
-// or a thread, so a seed that fails fails the same way every time:
+// Deterministic simulation. README.md describes what it checks. Each seed runs on one thread, and
+// nothing in it reads a clock or a real file, so a seed that fails fails the same way every time:
 //
 //   SIM_SEED=1234 cargo test --release --test simulation -- --nocapture    # replay one seed, with a trace
 //   SIM_SEEDS=5000 cargo test --release --test simulation                  # more seeds than the default
@@ -9,10 +9,11 @@
 // - A crash must take back no write that returned.
 // - Two copies must never hold different values of a field under one stamp.
 //
-// The browser build has its own tests in tests/web.rs.
+// The browser build has its own tests in packages/ts/tests.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
@@ -782,13 +783,22 @@ fn seeds() -> Vec<u64> {
 #[test]
 fn every_seed_keeps_its_data_through_crashes_and_converges() {
     let trace = std::env::var("SIM_SEED").is_ok();
-    for seed in seeds() {
-        let outcome = std::panic::catch_unwind(|| run(seed, trace));
-        if let Err(panic) = outcome {
-            eprintln!("seed {seed} failed; replay it with SIM_SEED={seed}");
-            std::panic::resume_unwind(panic);
+    let (seeds, next) = (seeds(), AtomicUsize::new(0));
+    let run_seeds = || {
+        while let Some(&seed) = seeds.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let outcome = std::panic::catch_unwind(|| run(seed, trace));
+            if let Err(panic) = outcome {
+                eprintln!("seed {seed} failed; replay it with SIM_SEED={seed}");
+                std::panic::resume_unwind(panic);
+            }
         }
-    }
+    };
+    let thread_count = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..thread_count {
+            scope.spawn(run_seeds);
+        }
+    });
 }
 
 #[test]

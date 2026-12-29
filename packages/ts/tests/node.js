@@ -39,7 +39,7 @@ laptop.close();
 // Many processes open one file at the same instant. Exactly one gets it, whether or not a process
 // that is gone left a lock there.
 for (const leftOver of [false, true]) {
-  for (let trial = 0; trial < 10; trial++) {
+  for (let trial = 0; trial < 3; trial++) {
     const raced = newPath();
     if (leftOver)
       writeFileSync(

@@ -1,5 +1,5 @@
 // Tests `api`, the JSON API that the JavaScript binding exposes, as the binding calls it.
-// tests/web.rs runs the binding itself in a browser.
+// packages/ts/tests runs the binding itself.
 #![cfg(not(target_arch = "wasm32"))]
 
 use serde_json::{Value as Json, json};
