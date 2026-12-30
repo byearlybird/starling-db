@@ -3,10 +3,10 @@
 // the browser finds the fonts only once it has read the CSS, so the page draws in a fallback font
 // first.
 import Default from "@astrojs/starlight/components/Head.astro";
-import karla from "@fontsource-variable/karla/files/karla-latin-wght-normal.woff2?url";
+import besley from "@fontsource-variable/besley/files/besley-latin-wght-normal.woff2?url";
 import schibstedGrotesk from "@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2?url";
 ---
 
 <link rel="preload" href={schibstedGrotesk} as="font" type="font/woff2" crossorigin />
-<link rel="preload" href={karla} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={besley} as="font" type="font/woff2" crossorigin />
 <Default />

@@ -7,8 +7,8 @@
  * inside a page.
  */
 @layer theme, base, starlight, components, utilities;
+@import "@fontsource-variable/besley";
 @import "@fontsource-variable/geist-mono";
-@import "@fontsource-variable/karla";
 @import "@fontsource-variable/schibsted-grotesk";
 @import "@byearlybird/ui/theme.css";
 
@@ -21,8 +21,6 @@
   /* The library has no warning color. This is its default accent, which the teal replaces. */
   --color-caution: light-dark(#a85412, #f6c16b);
   --color-caution-border: light-dark(#fcd9c5, #543e1a);
-  /* Page and section titles. Everything else is Karla. */
-  --font-title: "Schibsted Grotesk Variable", var(--font-sans);
 }
 
 :root {
