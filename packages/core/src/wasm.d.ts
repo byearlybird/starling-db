@@ -411,7 +411,8 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    */
   syncStep(syncer: Syncer, reply: SyncReply): { changed: Changed[]; same?: boolean };
   /**
-   * Releases the file, so that it can be opened again. Every later call throws "closed".
+   * Releases the file, so that it can be opened again. Every later call throws "closed",
+   * except `close`, which does nothing.
    */
   close(): void;
 }

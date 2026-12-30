@@ -30,7 +30,7 @@ import {
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { dbError } from "./error";
-import type { SyncFile } from "./starling-db.js";
+import type { ErrorCode, SyncFile } from "./starling-db.js";
 
 type Lock = {
   pid: number;
@@ -41,8 +41,18 @@ type Lock = {
   token: string;
 };
 
-/** How long a `.lock.break` file counts as in use, in milliseconds. A process holds one for only a few file operations. */
+/** How long a `.lock.break` file counts as in use. A process holds one for only a few file operations. */
 const BREAK_MS = 5000;
+
+const CODE_BY_ERRNO: Partial<Record<string, ErrorCode>> = {
+  ENOENT: "not-found",
+  EISDIR: "invalid",
+};
+
+function errnoOf(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  return typeof error.code === "string" ? error.code : undefined;
+}
 
 /** Returns when a process started, in the system's own units. `undefined` if the process is gone or the system is not Linux. */
 function startOf(pid: number | "self"): string | undefined {
@@ -55,8 +65,24 @@ function startOf(pid: number | "self"): string | undefined {
   }
 }
 
+/** `undefined` if the text is not a lock, so nothing has the file. */
+function parseLock(text: string): Lock | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const { pid, host, started, token }: Partial<Record<keyof Lock, unknown>> = value;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
+  if (typeof host !== "string" || typeof token !== "string") return undefined;
+  if (started !== undefined && typeof started !== "string") return undefined;
+  return { pid, host, started, token };
+}
+
 function isHeld(lock: Lock): boolean {
-  if (lock.host !== hostname() || !Number.isInteger(lock.pid) || lock.pid <= 0) return false;
+  if (lock.host !== hostname()) return false;
   // On Linux this check is exact. The lock is held if a process with that pid started when the lock's process did.
   const started = startOf(lock.pid);
   if (started !== undefined && lock.started !== undefined) return started === lock.started;
@@ -67,7 +93,7 @@ function isHeld(lock: Lock): boolean {
     process.kill(lock.pid, 0); // Sends no signal. Throws if there is no such process.
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM"; // The process exists but belongs to another user.
+    return errnoOf(error) === "EPERM"; // The process exists but belongs to another user.
   }
 }
 
@@ -79,7 +105,7 @@ function createWhole(path: string, content: string): boolean {
     linkSync(draft, path);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (errnoOf(error) !== "EEXIST") throw error;
     return false;
   } finally {
     rmSync(draft, { force: true });
@@ -90,9 +116,14 @@ function textOf(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (errnoOf(error) !== "ENOENT") throw error;
     return undefined;
   }
+}
+
+function isBreakFileStale(breakPath: string): boolean {
+  const found = statSync(breakPath, { throwIfNoEntry: false });
+  return found !== undefined && Date.now() - found.mtimeMs > BREAK_MS;
 }
 
 function lock(path: string, lockPath: string): string {
@@ -107,13 +138,7 @@ function lock(path: string, lockPath: string): string {
     if (createWhole(lockPath, JSON.stringify(mine))) return mine.token;
     const found = textOf(lockPath);
     if (found === undefined) continue; // The lock was released in the meantime.
-    let held: Lock | undefined;
-    try {
-      held = JSON.parse(found);
-    } catch {
-      // The lock file holds something this code did not write, so it is not a lock.
-      // Nothing has the file.
-    }
+    const held = parseLock(found);
     if (held && isHeld(held)) {
       throw dbError(
         "busy",
@@ -129,10 +154,7 @@ function lock(path: string, lockPath: string): string {
       } finally {
         rmSync(breakPath, { force: true });
       }
-    } else if (
-      Date.now() - (statSync(breakPath, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) >
-      BREAK_MS
-    ) {
+    } else if (isBreakFileStale(breakPath)) {
       rmSync(breakPath, { force: true }); // Left by a process that stopped while it held the break file.
     }
   }
@@ -165,10 +187,9 @@ export function diskFile(path: string): SyncFile {
   try {
     return openDiskFile(path);
   } catch (error) {
-    if (!(error as NodeJS.ErrnoException).syscall) throw error;
-    const errno = (error as NodeJS.ErrnoException).code;
-    const code = errno === "ENOENT" ? "not-found" : errno === "EISDIR" ? "invalid" : "io";
-    throw dbError(code, `${path} could not be opened: ${(error as Error).message}`, error);
+    if (!(error instanceof Error && "syscall" in error && error.syscall)) throw error;
+    const code = CODE_BY_ERRNO[errnoOf(error) ?? ""] ?? "io";
+    throw dbError(code, `${path} could not be opened: ${error.message}`, error);
   }
 }
 

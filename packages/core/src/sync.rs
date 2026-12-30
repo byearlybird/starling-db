@@ -101,7 +101,7 @@ pub enum RangeReply {
 /// names ask for a deletion.
 pub type Want = (String, Option<Vec<String>>);
 
-/// What an asking copy sends. Each part is optional, and the answering copy handles each one.
+/// What an asking copy sends. Any part may be empty.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SyncRequest {
     /// Ranges to compare.

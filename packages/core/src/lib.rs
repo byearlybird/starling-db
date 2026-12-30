@@ -80,17 +80,7 @@ pub enum Error {
 
 impl Error {
     /// Names the kind of error in one word, for code to tell errors apart by. TypeScript's API
-    /// gives this same code, and a code never changes its meaning. More codes may be added.
-    /// - `"io"`: the file could not be read or written
-    /// - `"damaged"`: the file, or a record from another copy, does not hold what it should
-    /// - `"unusable"`: a write failed earlier, so the database must be opened again
-    /// - `"invalid"`: the caller asked for something the database cannot do
-    /// - `"exists"`: an insert named an ID that is in use
-    /// - `"not-found"`: an update or a delete named a record that this copy has never held
-    /// - `"deleted"`: a write named an ID that was deleted
-    /// - `"busy"`: the file is open elsewhere
-    /// - `"version"`: a sync request is of another version than this copy reads
-    /// - `"closed"`: the database was closed
+    /// gives this same code, and a code never changes its meaning.
     pub fn code(&self) -> &'static str {
         match self {
             Error::Io(_) => "io",

@@ -12,6 +12,7 @@ type PagefindPage = {
   sub_results: { title: string; url: string; excerpt: string }[];
 };
 
+const NO_HITS: Hit[] = [];
 const MAX_PAGES = 6;
 const MAX_HITS_PER_PAGE = 3;
 
@@ -39,28 +40,49 @@ async function findHits(query: string): Promise<Hit[] | undefined> {
   );
 }
 
+type Results =
+  | { kind: "idle" }
+  | { kind: "found"; hits: Hit[] }
+  | { kind: "empty"; query: string }
+  | { kind: "failed" };
+
+const IDLE: Results = { kind: "idle" };
+
+function messageFor(results: Results): string | null {
+  switch (results.kind) {
+    case "idle":
+    case "found":
+      return null;
+    case "empty":
+      return `Nothing found for “${results.query}”.`;
+    case "failed":
+      return "Search could not load. It works only in the built site.";
+    default:
+      return results satisfies never;
+  }
+}
+
 type DocsSearchProps = { open: boolean; onOpenChange: (open: boolean) => void };
 
 export function DocsSearch({ open, onOpenChange }: DocsSearchProps) {
   const [search, setSearch] = useState("");
-  const [hits, setHits] = useState<Hit[]>([]);
-  const [message, setMessage] = useState("");
+  const [results, setResults] = useState<Results>(IDLE);
   const latestSearch = useRef("");
+  const message = messageFor(results);
 
   async function onSearchChange(query: string) {
     setSearch(query);
     latestSearch.current = query;
-    setMessage("");
-    if (query.trim() === "") return setHits([]);
+    if (query.trim() === "") return setResults(IDLE);
+    // The last hits stay up until the next ones are in.
+    setResults((shown) => (shown.kind === "found" ? shown : IDLE));
     try {
       const found = await findHits(query);
       if (!found || latestSearch.current !== query) return;
-      setHits(found);
-      if (found.length === 0) setMessage(`Nothing found for “${query}”.`);
+      setResults(found.length > 0 ? { kind: "found", hits: found } : { kind: "empty", query });
     } catch {
       if (latestSearch.current !== query) return;
-      setHits([]);
-      setMessage("Search could not load. It works only in the built site.");
+      setResults({ kind: "failed" });
     }
   }
 
@@ -71,7 +93,7 @@ export function DocsSearch({ open, onOpenChange }: DocsSearchProps) {
       label="Search the docs"
       search={search}
       onSearchChange={(query) => void onSearchChange(query)}
-      items={hits}
+      items={results.kind === "found" ? results.hits : NO_HITS}
       itemKey={(hit) => hit.url}
       onChoose={(hit) => {
         onOpenChange(false);

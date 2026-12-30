@@ -6,7 +6,7 @@ import { CopyTitle, Wire } from "./demo-parts";
 
 type View =
   | { kind: "opening" }
-  | { kind: "shown"; after: DemoRequest["kind"]; state: DemoState }
+  | { kind: "shown"; after: DemoRequest["kind"]; state: DemoState; busy: boolean }
   | { kind: "failed"; message: string };
 
 type Step = {
@@ -32,11 +32,10 @@ const seedNames = new Map(SEED.map((contact) => [contact.id, contact.values.name
 
 export function AgentsDemo() {
   const [view, setView] = useState<View>({ kind: "opening" });
-  const [busy, setBusy] = useState(true);
   const workerRef = useRef<Worker>(null);
 
   function send(kind: DemoRequest["kind"]) {
-    setBusy(true);
+    setView((shown) => (shown.kind === "shown" ? { ...shown, busy: true } : shown));
     workerRef.current?.postMessage({ kind } satisfies DemoRequest);
   }
 
@@ -47,8 +46,7 @@ export function AgentsDemo() {
     workerRef.current = worker;
     worker.onmessage = ({ data }: MessageEvent<DemoReply>) => {
       if (data.kind === "failed") return setView({ kind: "failed", message: data.message });
-      setView({ kind: "shown", after: data.after, state: data.state });
-      setBusy(false);
+      setView({ kind: "shown", after: data.after, state: data.state, busy: false });
     };
     worker.onerror = () => setView({ kind: "failed", message: "Could not start" });
     send("start");
@@ -86,7 +84,7 @@ export function AgentsDemo() {
         tone={view.kind === "failed" ? "danger" : step.tone}
         status={view.kind === "failed" ? view.message : step.status}
         action={step.action}
-        disabled={busy}
+        disabled={view.kind !== "shown" || view.busy}
         onAction={() => send(step.request)}
       />
       <div className="flex flex-col gap-3">
