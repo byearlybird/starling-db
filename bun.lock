@@ -37,7 +37,7 @@
     },
     "packages/ts": {
       "name": "@byearlybird/starling-db",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "devDependencies": {
         "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "@types/node": "^26.6.12",
