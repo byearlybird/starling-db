@@ -57,7 +57,7 @@
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
-    "@types/node": "^26.6.11",
-    "playwright": "1.63.0"
+    "@types/node": "^26.6.12",
+    "playwright": "1.66.1"
   }
 }
