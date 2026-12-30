@@ -16,7 +16,7 @@
         "@astrojs/react": "^7.1.11",
         "@astrojs/starlight": "^0.43.2",
         "@byearlybird/starling-db": "workspace:*",
-        "@byearlybird/ui": "0.5.1",
+        "@byearlybird/ui": "0.6.0",
         "@fontsource-variable/geist-mono": "^6.0.1",
         "@fontsource-variable/karla": "^6.0.0",
         "@fontsource-variable/schibsted-grotesk": "^6.0.1",
@@ -36,7 +36,7 @@
     },
     "packages/ts": {
       "name": "@byearlybird/starling-db",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "devDependencies": {
         "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "@types/node": "^26.6.11",
@@ -131,7 +131,7 @@
 
     "@byearlybird/starling-db": ["@byearlybird/starling-db@workspace:packages/ts"],
 
-    "@byearlybird/ui": ["@byearlybird/ui@0.5.1", "", { "dependencies": { "@base-ui/react": "1.7.0", "@phosphor-icons/react": "^2.1.10", "class-variance-authority": "^0.7.1" }, "peerDependencies": { "react": "^19.2.8", "react-dom": "^19.2.8", "tailwindcss": "^4.3.3" } }, "sha512-N5nQs5zyh/+1WAsM9/R+Q/GWr89ueODstNh0pgAqFAyPEigF3cGXwhH1ufLvddyrWTX27452RjS06plpooQ53g=="],
+    "@byearlybird/ui": ["@byearlybird/ui@0.6.0", "", { "dependencies": { "@base-ui/react": "1.7.0", "@phosphor-icons/react": "^2.1.10", "class-variance-authority": "^0.7.1" }, "peerDependencies": { "react": "^19.2.8", "react-dom": "^19.2.8", "tailwindcss": "^4.3.3" } }, "sha512-V42Gxry7x6mmqRcm/aLM+UY2zaX1VLreefBPV8xh5AZYlgKwEu227TpFPQ+0JMScHco/SRoVOyw9g58kgQYbqQ=="],
 
     "@capsizecss/unpack": ["@capsizecss/unpack@4.0.1", "", { "dependencies": { "fontkitten": "1.0.3" } }, "sha512-CuNiSqg7+e1cO/GjffyMOm5Tt2jUF9CWHHnvQ/UkqvtkGfHdgwEC0wpmq7fkN3gxwpRnrAN0WzO3vREKmNolMQ=="],
 

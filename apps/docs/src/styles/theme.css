@@ -54,7 +54,7 @@
   --sl-color-hairline-shade: transparent;
   --sl-shadow-sm: none;
   --sl-shadow-md: none;
-  --sl-shadow-lg: var(--shadow-float);
+  --sl-shadow-lg: --theme(--shadow-float inline);
 
   --sl-text-h1: 2.5rem;
   --sl-text-h2: 1.625rem;
