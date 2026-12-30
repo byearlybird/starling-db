@@ -93,6 +93,8 @@ h1,
 }
 .sl-markdown-content li::marker {
   color: var(--color-text-muted);
+  /* Browsers use tabular figures here, and Schibsted Grotesk's put a gap before the period. */
+  font-variant-numeric: normal;
 }
 
 /* On this page: a bar under the header, or a column on a wide screen. */
