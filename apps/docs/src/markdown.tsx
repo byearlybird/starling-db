@@ -1,6 +1,6 @@
 import { WarningIcon } from "@phosphor-icons/react/dist/ssr";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CodeBlock } from "./components/CodeBlock";
+import { CodeBlock } from "./components/code-block";
 import { snippet } from "./snippet";
 
 export type Heading = { level: number; id: string; html: string };

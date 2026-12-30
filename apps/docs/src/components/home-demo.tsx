@@ -1,7 +1,7 @@
 import { SegmentedControl, SegmentedControlItem } from "@byearlybird/ui";
 import { useState } from "react";
-import { AgentsDemo } from "./AgentsDemo";
-import { SyncDemo } from "./SyncDemo";
+import { AgentsDemo } from "./agents-demo";
+import { SyncDemo } from "./sync-demo";
 
 type Demo = "devices" | "agents";
 

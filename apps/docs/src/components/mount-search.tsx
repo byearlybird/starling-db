@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { DocsSearch } from "./DocsSearch";
+import { DocsSearch } from "./docs-search";
 
 const root = createRoot(document.body.appendChild(document.createElement("div")));
 let open = false;

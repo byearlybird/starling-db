@@ -3,9 +3,9 @@ import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { GITHUB_URL } from "../site";
-import { FeatureCard } from "./FeatureCard";
-import { Hero } from "./Hero";
-import { HomeDemo } from "./HomeDemo";
+import { FeatureCard } from "./feature-card";
+import { Hero } from "./hero";
+import { HomeDemo } from "./home-demo";
 
 export function Home() {
   return (

@@ -5,11 +5,11 @@ import * as pagefind from "pagefind";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ButtonLink } from "@byearlybird/ui";
-import { Hero } from "./src/components/Hero";
-import { Home } from "./src/components/Home";
-import type { NavGroup } from "./src/components/DocsNav";
-import { type Assets, DocsLayout, WideLayout } from "./src/components/Layout";
-import { PageLink } from "./src/components/PageLink";
+import { Hero } from "./src/components/hero";
+import { Home } from "./src/components/home";
+import type { NavGroup } from "./src/components/docs-nav";
+import { type Assets, DocsLayout, WideLayout } from "./src/components/layout";
+import { PageLink } from "./src/components/page-link";
 import { renderPage } from "./src/markdown";
 import { PAGE_GROUPS, SITE_URL } from "./src/site";
 

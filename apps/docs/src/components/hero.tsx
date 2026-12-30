@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { snippet } from "../snippet";
-import { CodeBlock } from "./CodeBlock";
+import { CodeBlock } from "./code-block";
 
 type HeroProps = { title: ReactNode; tagline: string; children: ReactNode };
 

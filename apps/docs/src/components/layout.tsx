@@ -3,9 +3,9 @@ import { ListIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react/dist
 import type { ReactNode } from "react";
 import type { Heading } from "../markdown";
 import { GITHUB_URL, SITE_NAME, SITE_URL } from "../site";
-import { DocsNav, type NavGroup } from "./DocsNav";
-import { ThemeSelect } from "./ThemeSelect";
-import { TocBar, TocColumn } from "./Toc";
+import { DocsNav, type NavGroup } from "./docs-nav";
+import { ThemeSelect } from "./theme-select";
+import { TocBar, TocColumn } from "./toc";
 
 export type Assets = { css: string; script: string; fonts: string[] };
 

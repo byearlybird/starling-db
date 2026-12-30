@@ -25,7 +25,7 @@ function setUpSearch() {
   });
 }
 
-/** Layout.tsx applies a stored theme before the page is drawn. With none, it follows the system. */
+/** layout.tsx applies a stored theme before the page is drawn. With none, it follows the system. */
 function setUpThemeSelects() {
   const selects = document.querySelectorAll<HTMLSelectElement>("[data-theme-select]");
   for (const select of selects) {
