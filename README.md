@@ -46,7 +46,7 @@ file system (OPFS). `packages/ts` is the npm package of that build:
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked   # the version in Cargo.lock
+cargo install wasm-bindgen-cli --version 0.2.131 --root target/tools --locked   # the version in Cargo.lock
 bun install
 bun run --filter @byearlybird/starling-db build      # compiles the crate into packages/ts/dist
 bun run --filter @byearlybird/starling-db test       # what the TypeScript types accept and refuse, then the sync and server tests

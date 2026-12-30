@@ -14,7 +14,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -23,15 +23,15 @@ jobs:
 
       # Compiling wasm-bindgen takes minutes, so it is cached between runs. The version must match
       # the one in Cargo.lock.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: wasm-bindgen
         with:
           path: target/tools
-          key: wasm-bindgen-0.2.130-${{ runner.os }}
+          key: wasm-bindgen-0.2.131-${{ runner.os }}
       - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.130 --root target/tools --locked
+        run: cargo install wasm-bindgen-cli --version 0.2.131 --root target/tools --locked
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
       # Installs the version that package.json's `packageManager` names.
