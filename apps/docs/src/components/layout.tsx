@@ -160,14 +160,10 @@ function SiteTitle() {
         viewBox="0 0 24 16"
         width="27"
         height="18"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        fill="currentColor"
         aria-hidden="true"
       >
-        <path d="M2 3c5.5 0 8.6 3.4 10 10c1.4-6.6 4.5-10 10-10" />
+        <path d="M2 1.4C7.2 1.4 10.6 4.2 12 8.6C13.4 4.2 16.8 1.4 22 1.4A1.6 1.6 0 0 1 22 4.6C17.6 4.6 14.6 7.6 13.2 14.6H10.8C9.4 7.6 6.4 4.6 2 4.6A1.6 1.6 0 0 1 2 1.4Z" />
       </svg>
       <span translate="no">{SITE_NAME}</span>
     </a>
