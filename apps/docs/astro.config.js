@@ -5,17 +5,6 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   site: "https://starlingdb.dev",
-  // The guides to building a web app are in Starling's repository, with the packages they use.
-  redirects: {
-    "/guides/web":
-      "https://github.com/byearlybird/starling/blob/main/packages/starling-client/README.md",
-    "/guides/web/javascript":
-      "https://github.com/byearlybird/starling/blob/main/packages/starling-client/src/worker/README.md",
-    "/guides/web/multiple-databases":
-      "https://github.com/byearlybird/starling/blob/main/packages/starling-client/src/worker/README.md",
-    "/guides/web/react":
-      "https://github.com/byearlybird/starling/blob/main/packages/starling-client/src/react/README.md",
-  },
   integrations: [
     react(),
     starlight({
