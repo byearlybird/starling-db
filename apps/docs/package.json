@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview"
+    "start": "bun server.ts"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.11",

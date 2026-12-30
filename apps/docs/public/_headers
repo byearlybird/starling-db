@@ -1,5 +1,0 @@
-# Astro puts a content hash in every file name under /_astro/, so a file there never changes.
-# Without this, Workers serves them with max-age=0, and each page load waits to recheck the CSS and
-# fonts before it can draw the page.
-/_astro/*
-  Cache-Control: public, max-age=31536000, immutable
