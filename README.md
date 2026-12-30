@@ -50,7 +50,7 @@ cargo install wasm-bindgen-cli --version 0.2.131 --root target/tools --locked   
 bun install
 bun run --filter @byearlybird/starling-db build      # compiles the crate into packages/ts/dist
 bun run --filter @byearlybird/starling-db test       # what the TypeScript types accept and refuse, then the sync and server tests
-bun run --filter docs dev                    # the documentation site, which needs the package built
+bun run --filter docs dev                    # the documentation site, which uses the published package
 bun fmt --check && bun lint                  # formatting, lint and types, across the repository
 ```
 
@@ -201,3 +201,15 @@ Once it merges, `.github/workflows/publish.yml` publishes it, then creates the `
 release. Its notes list the pull requests merged since the last one, so say in a breaking change's
 description what an app must change. Don't push tags by hand. If a release fails partway, rerun the
 failed job. The top of that file says how it signs in to npm.
+
+## The documentation site
+
+Railway hosts `apps/docs` as a static [Website](https://docs.railway.com/websites), and deploys each push to
+`main`. Its settings are in Railway's dashboard:
+
+- **Website type:** Static site
+- **Build command:** `bun run --filter docs build`
+- **Output directory:** `apps/docs/dist`
+
+The site uses the published package, so building it doesn't need Rust. After a release, update the version in
+`apps/docs/package.json`.

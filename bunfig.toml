@@ -1,0 +1,4 @@
+[install]
+# The docs use the published package, so building them doesn't need Rust. Without this, Bun links
+# the copy in packages/ts whenever its version matches.
+linkWorkspacePackages = false

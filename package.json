@@ -7,13 +7,12 @@
   ],
   "type": "module",
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "bun-types": "^1.5.0",
-    "railway": "^3.26.0"
+    "bun-types": "^1.5.0"
   },
   "packageManager": "bun@1.5.0"
 }

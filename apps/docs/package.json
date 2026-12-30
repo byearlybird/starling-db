@@ -5,11 +5,10 @@
   "scripts": {
     "dev": "bun dev.ts",
     "build": "bun build.tsx",
-    "start": "bun server.ts",
     "test": "bun test"
   },
   "dependencies": {
-    "@byearlybird/starling-db": "workspace:*",
+    "@byearlybird/starling-db": "0.8.1",
     "@byearlybird/ui": "0.9.0",
     "@fontsource-variable/besley": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.2",
