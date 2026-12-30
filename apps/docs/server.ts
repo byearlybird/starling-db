@@ -45,9 +45,9 @@ async function loadSite(directory: string): Promise<Map<string, SiteFile>> {
   return files;
 }
 
-/** Astro puts a content hash in every file name under /_astro/, so a file there never changes. */
+/** build.tsx puts a content hash in every file name under /assets/, so a file there never changes. */
 function cacheControl(pathname: string): string {
-  return pathname.startsWith("/_astro/") ? "public, max-age=31536000, immutable" : "no-cache";
+  return pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
 }
 
 function answerWith(file: SiteFile, request: Request, status: number, caching: string): Response {

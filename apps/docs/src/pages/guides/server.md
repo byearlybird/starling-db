@@ -3,10 +3,6 @@ title: Sync through a server
 description: Keep a copy of each user's database on your own server, under Node or Bun, and sync every device with it.
 ---
 
-import { Code } from "@astrojs/starlight/components";
-import { region } from "../../../snippet";
-import source from "../../../../snippets/server.ts?raw";
-
 This guide keeps a user's devices in sync by giving your server one more copy of the user's
 database. Each device syncs with that copy. The server has no merge logic of its own: it answers
 each request and forgets it.
@@ -22,7 +18,9 @@ one, with user accounts.
 StarlingDB doesn't know how a sync travels. You give `sync` a function that sends each request to
 your server and returns the reply. Both are plain JSON. This one uses `fetch`:
 
-<Code code={region(source, "device")} lang="ts" />
+```ts snippet="server#device"
+
+```
 
 `onChange` hears which records the sync changed on the device. Read those again to update what the
 user sees. Good times to sync are when the app starts, after each write, and when the device comes
@@ -36,21 +34,27 @@ again later.
 Pass each request to `answerSync` and send back what it returns. Open one copy for
 each user and keep it open:
 
-<Code code={region(source, "server")} lang="ts" />
+```ts snippet="server#server"
+
+```
 
 `answerSync` throws an error with the code `"invalid"` or `"version"` when the request is at fault, so
 a real server answers those with a 400.
 
 Then serve `handle`. With Bun:
 
-<Code code={region(source, "bun")} lang="ts" />
+```ts snippet="server#bun"
+
+```
 
 Node's own server doesn't use `Request` and `Response`, so there you need a small adapter or a
 framework that does.
 
 Close every copy when the server stops. This frees each file for the next process that opens it.
 
-<Code code={region(source, "shutdown")} lang="ts" />
+```ts snippet="server#shutdown"
+
+```
 
 Open each user's file in one process only, so requests for the same user must reach the same
 server.

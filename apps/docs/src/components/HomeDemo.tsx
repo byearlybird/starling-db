@@ -16,7 +16,7 @@ export function HomeDemo() {
   }
 
   return (
-    <div className="not-content my-12 flex flex-col items-center gap-6">
+    <div className="my-12 flex flex-col items-center gap-6">
       <SegmentedControl aria-label="Demo" value={shown} onValueChange={show}>
         <SegmentedControlItem value="devices">Devices</SegmentedControlItem>
         <SegmentedControlItem value="agents">Agents</SegmentedControlItem>

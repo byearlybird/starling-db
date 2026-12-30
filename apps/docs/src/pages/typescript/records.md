@@ -3,10 +3,6 @@ title: Read and write records
 description: Write, filter, sort and count records with StarlingDB in TypeScript.
 ---
 
-import { Code } from "@astrojs/starlight/components";
-import { region } from "../../../snippet";
-import source from "../../../../snippets/records.ts?raw";
-
 This guide shows how to write, find and count the records in a database. You need an open
 database; if you don't have one yet, start with the [quickstart](/typescript/quickstart/).
 
@@ -15,20 +11,23 @@ database; if you don't have one yet, start with the [quickstart](/typescript/qui
 A schema is a TypeScript type that lists each collection and the type of its records. TypeScript
 checks your code against it.
 
-<Code code={region(source, "schema")} lang="ts" />
+```ts snippet="records#schema"
+
+```
 
 Records hold JSON only. Store a date as a string, such as `date.toISOString()`, not as a `Date`.
 
-:::caution
-The database doesn't check stored records against the schema. If your schema changes, records from
-an older version of your app can lack a field or hold a different type.
-:::
+> [!CAUTION]
+> The database doesn't check stored records against the schema. If your schema changes, records from
+> an older version of your app can lack a field or hold a different type.
 
 ## Use the database
 
 Calls on `db` return their results directly, so you don't need `await`:
 
-<Code code={region(source, "use")} lang="ts" />
+```ts snippet="records#use"
+
+```
 
 ## Choose an ID
 
@@ -39,20 +38,23 @@ You choose each record's ID:
 - **Use a fixed ID for a record that every copy shares,** such as your app's settings. If two
   copies each create it, they merge into one record.
 
-<Code code={region(source, "ids")} lang="ts" />
+```ts snippet="records#ids"
+
+```
 
 ## Write records
 
 `insert` creates a record, `update` changes only the fields you give, and `delete` removes the
 record.
 
-<Code code={region(source, "writes")} lang="ts" />
+```ts snippet="records#writes"
+
+```
 
 To clear a field, set it to `null`. You can't remove a field.
 
-:::caution
-You can't reuse the ID of a deleted record, on this copy or any other.
-:::
+> [!CAUTION]
+> You can't reuse the ID of a deleted record, on this copy or any other.
 
 ## Handle an error
 
@@ -60,31 +62,41 @@ Every error that StarlingDB throws is a `DbError`, a type from `@byearlybird/sta
 Check the code, not the message. For example,
 `insert` fails with `"exists"` if a record already has the ID:
 
-<Code code={region(source, "errors")} lang="ts" />
+```ts snippet="records#errors"
+
+```
 
 ## Group writes into one transaction
 
 To save several changes together, use `transaction`. Either all of its changes are saved, or none
 are.
 
-<Code code={region(source, "transaction")} lang="ts" />
+```ts snippet="records#transaction"
+
+```
 
 Inside the function, use `tx` in place of `db`. The function must not be `async`.
 
 To load many records at once, write them in one transaction:
 
-<Code code={region(source, "bulk")} lang="ts" />
+```ts snippet="records#bulk"
+
+```
 
 ## Filter records
 
 Pass a `where` to `query` to choose which records you get. A record must meet every condition in
 it. Besides plain values, you can test ranges, lists, text and arrays:
 
-<Code code={region(source, "where")} lang="ts" />
+```ts snippet="records#where"
+
+```
 
 To match records that meet any one of several conditions, list them under `any`:
 
-<Code code={region(source, "nested")} lang="ts" />
+```ts snippet="records#nested"
+
+```
 
 A `where` can only test top-level fields, not fields nested inside an object.
 
@@ -93,7 +105,9 @@ A `where` can only test top-level fields, not fields nested inside an object.
 Use `orderBy` to sort by a field, and `offset` and `limit` to get one page. `count` gives the total
 number of matches.
 
-<Code code={region(source, "order")} lang="ts" />
+```ts snippet="records#order"
+
+```
 
 Records that lack the sort field are left out of a sorted query.
 

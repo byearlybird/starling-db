@@ -3,11 +3,6 @@ title: Quickstart
 description: Add StarlingDB to a web app. Open a database, write and read records, and sync two copies.
 ---
 
-import { Code } from "@astrojs/starlight/components";
-import { region } from "../../../snippet";
-import source from "../../../../snippets/quickstart.ts?raw";
-import page from "../../../../snippets/page.ts?raw";
-
 By the end of this page, you will have a StarlingDB database in a web app, with records you wrote
 and read, synced with a second copy.
 
@@ -35,13 +30,17 @@ npm install @byearlybird/starling-db
 Browsers only give StarlingDB the file access it needs inside a dedicated worker. Start one from
 your page:
 
-<Code code={region(page, "worker")} lang="ts" title="main.ts" />
+```ts snippet="page#worker" title="main.ts"
+
+```
 
 ## 3. Open a database
 
 Put the rest of the code on this page in the worker.
 
-<Code code={region(source, "open")} lang="ts" title="db-worker.ts" />
+```ts snippet="quickstart#open" title="db-worker.ts"
+
+```
 
 This keeps the database in the browser's storage for your site.
 
@@ -53,7 +52,9 @@ records and queries.
 A record is a JSON object with an ID that you choose. It belongs to a named collection, which you
 don't need to create first. Use a random ID for most records.
 
-<Code code={region(source, "write")} lang="ts" />
+```ts snippet="quickstart#write"
+
+```
 
 Calls on `db` return their results directly, not promises. Once a call returns, its change is saved.
 
@@ -61,7 +62,9 @@ Calls on `db` return their results directly, not promises. Once a call returns, 
 
 Read one record by its ID with `get`. Find records with `query`.
 
-<Code code={region(source, "read")} lang="ts" />
+```ts snippet="quickstart#read"
+
+```
 
 The loop prints the ID and title of the one to-do that isn't done, `Ship the release`.
 
@@ -70,7 +73,9 @@ The loop prints the ID and title of the one to-do that isn't done, `Ship the rel
 A sync leaves two copies with the same records. Here `openMemory` gives a second copy, which is not kept in a file. In your
 app, it would be on another device or a server.
 
-<Code code={region(source, "merge")} lang="ts" />
+```ts snippet="quickstart#merge"
+
+```
 
 The last line prints `true`. It would be `false` if either copy was written to during the sync.
 

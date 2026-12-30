@@ -3,10 +3,6 @@ title: Run agents in parallel
 description: Give each agent its own copy of the database so they all write at once, then merge the copies back.
 ---
 
-import { Code } from "@astrojs/starlight/components";
-import { region } from "../../snippet";
-import ts from "../../../snippets/agents.ts?raw";
-
 This guide lets several agents write to one database at the same time. Each agent gets its own
 copy, and you merge the copies back when they finish. Without copies, agents sharing one file must
 take turns.
@@ -20,26 +16,34 @@ Open the main database and get it as bytes, then open one copy for each agent fr
 each agent's name as `device`, and the stamps from `stamps` start with the name of the agent that
 wrote each field.
 
-<Code code={region(ts, "fork")} lang="ts" />
+```ts snippet="agents#fork"
+
+```
 
 ## 2. Let the agents work
 
 Run the agents. They don't need to know about each other.
 
-<Code code={region(ts, "work")} lang="ts" />
+```ts snippet="agents#work"
+
+```
 
 ## 3. Check a copy before you merge it
 
 You can't undo a merge. A copy is a database, so if you don't trust an agent's work, query its copy
 first, and merge it only if it looks right.
 
-<Code code={region(ts, "review")} lang="ts" />
+```ts snippet="agents#review"
+
+```
 
 ## 4. Merge the copies back
 
 Sync the main database with each copy. A sync sends only the records that differ.
 
-<Code code={region(ts, "merge")} lang="ts" />
+```ts snippet="agents#merge"
+
+```
 
 ## Avoid lost edits
 
@@ -52,7 +56,9 @@ you which. To avoid losing work:
 - **Use random IDs for new records,** so two agents never insert the same ID. For example, many
   agents can add notes about one contact, because each note is its own record:
 
-<Code code={region(ts, "notes")} lang="ts" />
+```ts snippet="agents#notes"
+
+```
 
 - **Remember that a deletion always wins,** even over another agent's change to the same record.
 

@@ -3,10 +3,6 @@ title: Files
 description: Where a StarlingDB database is stored, when a write is safe, and how to copy and check it.
 ---
 
-import { Code } from "@astrojs/starlight/components";
-import { region } from "../../snippet";
-import ts from "../../../snippets/sync.ts?raw";
-
 A StarlingDB database is one file. Your app reads and writes the file directly, with no database
 server in between.
 
@@ -22,7 +18,9 @@ Import `open` for the place where your app runs:
 
 All three give you the same `Db`, whose calls return their results directly.
 
-<Code code={region(ts, "opens")} lang="ts" />
+```ts snippet="sync#opens"
+
+```
 
 ## One at a time
 
@@ -58,19 +56,22 @@ await navigator.storage.persist(); // resolves to true if the browser agreed
 To export or back up data, get the whole database as bytes. You can open a database in memory from
 those bytes.
 
-<Code code={region(ts, "bytes")} lang="ts" />
+```ts snippet="sync#bytes"
 
-:::caution
-After you restore a database from a backup, sync it before you write to it. Otherwise a merge may
-keep an older edit instead of your new one.
-:::
+```
+
+> [!CAUTION]
+> After you restore a database from a backup, sync it before you write to it. Otherwise a merge may
+> keep an older edit instead of your new one.
 
 ## Check a file for damage
 
 StarlingDB checks each part of the file for damage each time it reads it. To check the whole file
 at once, call `verify`.
 
-<Code code={region(ts, "verify")} lang="ts" />
+```ts snippet="sync#verify"
+
+```
 
 ## The file format can change
 

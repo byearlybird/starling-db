@@ -1,0 +1,266 @@
+/*
+ * `@byearlybird/ui` holds the tokens and draws the components. This file adds StarlingDB's hue, and
+ * styles what no component draws: the text of a page and its code. The library's `app.css` is left
+ * out, as it stops the page scrolling.
+ */
+@layer theme, base, components, utilities;
+@import "@fontsource-variable/besley";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/schibsted-grotesk";
+@import "@byearlybird/ui/theme.css";
+@source "..";
+
+@theme {
+  /* The same teal as Starling. */
+  --color-accent: light-dark(#0f766e, #5eead4);
+  --color-accent-hover: light-dark(#115e59, #99f6e4);
+  --color-accent-border: light-dark(#b5e3dc, #1f4a45);
+  --color-accent-fill: light-dark(#0d9488, var(--color-accent));
+  /* The library has no warning color, so this is its default accent. */
+  --color-caution: light-dark(#a85412, #f6c16b);
+  --color-caution-border: light-dark(#fcd9c5, #543e1a);
+
+  --breakpoint-sidebar: 50rem;
+  --breakpoint-toc: 72rem;
+}
+
+@layer base {
+  :root {
+    --header-height: 3.5rem;
+    --toc-bar-height: 3rem;
+    --sidebar-width: 18.75rem;
+    --text-width: 45rem;
+    /* A link to a heading stops below the header and the bar of headings. */
+    scroll-padding-top: calc(var(--header-height) + var(--toc-bar-height) + 1rem);
+
+    @variant sidebar {
+      --header-height: 4rem;
+    }
+    @variant toc {
+      --toc-bar-height: 0rem;
+    }
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body:has(#menu:popover-open) {
+    overflow: hidden;
+  }
+}
+
+@layer components {
+  body:has(#menu:popover-open) .menu-closed,
+  body:not(:has(#menu:popover-open)) .menu-open {
+    display: none;
+  }
+
+  /* Mostly child selectors, so that a component inside keeps its own look. */
+  .prose {
+    line-height: 1.75;
+
+    > * + * {
+      margin-top: 1rem;
+    }
+    > * + :is(h2, h3) {
+      margin-top: 1.5em;
+    }
+    > :is(h1, h2, h3) {
+      line-height: 1.2;
+      text-wrap: balance;
+    }
+    > :is(h1, h2) {
+      font-family: var(--font-title);
+      font-weight: 500;
+      letter-spacing: -0.025em;
+    }
+    > h1 {
+      margin-block: 1rem 3rem;
+      font-size: 2.5rem;
+    }
+    > h2 {
+      font-size: 1.625rem;
+    }
+    > h3 {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    > :is(h2, h3) > a::after {
+      padding-inline-start: 0.3em;
+      color: var(--color-text-muted);
+      content: "#" / "";
+      opacity: 0;
+    }
+    > :is(h2, h3) > a:is(:hover, :focus-visible)::after {
+      opacity: 1;
+    }
+
+    :is(p, li, td) > a {
+      color: var(--color-accent);
+
+      &:hover {
+        color: var(--color-text);
+      }
+    }
+    strong {
+      font-weight: 600;
+    }
+    > ul,
+    > ol {
+      padding-inline-start: 1.25rem;
+    }
+    > ul {
+      list-style: disc;
+    }
+    > ol {
+      list-style: decimal;
+    }
+    li + li {
+      margin-top: 0.25rem;
+    }
+    li::marker {
+      color: var(--color-text-muted);
+      /* Browsers use tabular figures here, and Schibsted Grotesk's put a gap before the period. */
+      font-variant-numeric: normal;
+    }
+    :not(pre) > code {
+      margin-block: -0.125rem;
+      border-radius: var(--radius-detail);
+      background: var(--color-surface-hover);
+      padding: 0.125rem 0.375rem;
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+    }
+
+    > table {
+      display: block;
+      overflow: auto;
+      font-size: var(--text-control);
+    }
+    :is(th, td) {
+      border-bottom: 1px solid var(--color-border);
+      padding: 0.5rem 1rem;
+      text-align: start;
+      vertical-align: baseline;
+
+      &:first-child {
+        padding-inline-start: 0;
+      }
+      &:last-child {
+        padding-inline-end: 0;
+      }
+    }
+    th {
+      font-weight: 600;
+    }
+  }
+
+  .caution {
+    border: 1px solid var(--color-caution-border);
+    border-radius: var(--radius-content);
+    background: var(--color-surface);
+    padding: 1rem;
+  }
+  .caution-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    color: var(--color-caution);
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+
+    > svg {
+      width: 1.5rem;
+      height: 1.5rem;
+    }
+  }
+
+  .code-block {
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-content);
+    background: var(--color-surface);
+
+    > figcaption {
+      display: flex;
+      background: var(--color-bg);
+      box-shadow: inset 0 -1px var(--color-border);
+      font-size: 0.9rem;
+      line-height: 1.65;
+
+      > span {
+        background: var(--color-surface);
+        padding: 0.3125rem 1rem;
+      }
+    }
+    pre {
+      overflow-x: auto;
+      padding: 0.75rem 1rem;
+      background: none !important;
+      font-family: var(--font-mono);
+      font-size: 0.875rem;
+      line-height: 1.75;
+      tab-size: 2;
+
+      &:focus-visible {
+        outline: 2px solid var(--color-focus-ring);
+        outline-offset: -2px;
+        border-radius: var(--radius-content);
+      }
+    }
+  }
+  /* Three dots, as on the title bar of a terminal. */
+  .code-terminal-bar {
+    border-bottom: 1px solid var(--color-border);
+    background: radial-gradient(circle, var(--color-border) 4px, transparent 4.5px) 1rem 50% /
+      0.75rem 0.75rem repeat-x;
+    background-clip: content-box;
+    height: 2.0625rem;
+    padding-inline: 1rem calc(100% - 3.25rem);
+  }
+  .code-body {
+    position: relative;
+
+    > button {
+      position: absolute;
+      top: 0.4375rem;
+      right: 0.5rem;
+      display: grid;
+      width: 2rem;
+      height: 2rem;
+      place-items: center;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-detail);
+      background: var(--color-surface);
+      color: var(--color-text-muted);
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--color-border-strong);
+        color: var(--color-text);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--color-focus-ring);
+      }
+      &:not([data-copied]) > :last-child,
+      &[data-copied] > :first-child {
+        display: none;
+      }
+    }
+    @media (hover: hover) {
+      &:not(:hover, :focus-within) > button:not([data-copied]) {
+        opacity: 0;
+      }
+    }
+  }
+
+  @media print {
+    .code-body > button {
+      display: none;
+    }
+  }
+}

@@ -3,10 +3,6 @@ title: Merging
 description: How copies of a StarlingDB database merge, which change wins, and how to keep copies in sync.
 ---
 
-import { Code } from "@astrojs/starlight/components";
-import { region } from "../../snippet";
-import ts from "../../../snippets/sync.ts?raw";
-
 Every device keeps its own copy of a database and works on it with or without a connection. When
 two copies merge, they end up with the same records. You can merge in any order, as often as you
 like, and the result is the same.
@@ -24,10 +20,9 @@ StarlingDB applies three rules, in this order:
 3. **For the same field, the copy that has written that record more often wins.** On a tie, the
    device name that sorts later wins.
 
-:::caution
-The winner isn't always the copy that wrote most recently. And because fields merge separately, a
-merged record can hold a mix that no single copy wrote. Put values that must agree in one field.
-:::
+> [!CAUTION]
+> The winner isn't always the copy that wrote most recently. And because fields merge separately, a
+> merged record can hold a mix that no single copy wrote. Put values that must agree in one field.
 
 ## Design your records for merging
 
@@ -56,11 +51,15 @@ like.
 1. **On the copy that asks, call `sync`.** Give it your database and a function that sends a
    request to the other copy and returns the answer. `onChange` hears which records changed, so you can show them again.
 
-<Code code={region(ts, "sync")} lang="ts" />
+```ts snippet="sync#sync"
+
+```
 
 2. **On the copy that answers, pass each request to `answerSync`** and send back what it returns.
 
-<Code code={region(ts, "answer")} lang="ts" />
+```ts snippet="sync#answer"
+
+```
 
 Usually each device asks and a server answers, but two devices can also sync directly.
 

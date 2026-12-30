@@ -1,5 +1,5 @@
 // Filters and ordering over records, as plain data. db.rs applies them as it scans a collection.
-// The JSON form is documented in apps/docs (typescript/records.mdx). The parser refuses anything it
+// The JSON form is documented in apps/docs (typescript/records.md). The parser refuses anything it
 // does not understand, rather than read it as matching more than was asked.
 use std::cmp::Ordering;
 

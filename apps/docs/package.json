@@ -3,24 +3,23 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "start": "bun server.ts"
+    "dev": "bun dev.ts",
+    "build": "bun build.tsx",
+    "start": "bun server.ts",
+    "test": "bun test"
   },
   "dependencies": {
-    "@astrojs/react": "^7.1.11",
-    "@astrojs/starlight": "^0.43.4",
     "@byearlybird/starling-db": "workspace:*",
     "@byearlybird/ui": "0.9.0",
     "@fontsource-variable/besley": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.2",
     "@fontsource-variable/schibsted-grotesk": "^6.0.2",
     "@phosphor-icons/react": "^2.1.10",
-    "@tailwindcss/vite": "^4.3.5",
-    "astro": "^7.5.5",
+    "bun-plugin-tailwind": "^0.1.2",
+    "pagefind": "^1.6.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "satteri": "^0.10.5",
+    "shiki": "^4.8.3",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {

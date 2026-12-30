@@ -6,8 +6,6 @@ WORKDIR /app
 RUN rustup target add wasm32-unknown-unknown \
   && cargo install wasm-bindgen-cli --version 0.2.131 --root target/tools --locked
 COPY --from=oven/bun:1.5.0-slim /usr/local/bin/bun /usr/local/bin/bun
-# Astro runs on Node, in the version that .node-version names.
-COPY --from=node:26.15.1-slim /usr/local/bin/node /usr/local/bin/node
 COPY . .
 # The only install script sets up git hooks, and the image has no git.
 RUN bun ci --ignore-scripts

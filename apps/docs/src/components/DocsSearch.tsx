@@ -16,14 +16,13 @@ const NO_HITS: Hit[] = [];
 const MAX_PAGES = 6;
 const MAX_HITS_PER_PAGE = 3;
 
-// Pagefind writes this file into the built site, so it is not there for the bundler to find, and
-// `astro dev` has no search.
+// Pagefind writes this file into the built site, so it is not there for the bundler to find.
 const PAGEFIND_URL = "/pagefind/pagefind.js";
 let pagefind: Promise<Pagefind> | undefined;
 
 /** `undefined` when a later search has replaced this one. */
 async function findHits(query: string): Promise<Hit[] | undefined> {
-  pagefind ??= (import(/* @vite-ignore */ PAGEFIND_URL) as Promise<Pagefind>).catch((error) => {
+  pagefind ??= (import(PAGEFIND_URL) as Promise<Pagefind>).catch((error) => {
     pagefind = undefined; // So that the next search tries again.
     throw error;
   });
@@ -56,7 +55,7 @@ function messageFor(results: Results): string | null {
     case "empty":
       return `Nothing found for “${results.query}”.`;
     case "failed":
-      return "Search could not load. It works only in the built site.";
+      return "Search could not load. Check your connection and try again.";
     default:
       return results satisfies never;
   }

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { CopyTitle, Wire } from "./demo-parts";
 import type { DemoReply, DemoRequest, DeviceName, DeviceState } from "./sync-demo-worker";
 
+/** The URL of sync-demo-worker.ts, once it is built. build.tsx fills it in. */
+declare const SYNC_DEMO_WORKER: string;
+
 type DemoStatus = { kind: "opening" } | DemoReply;
 
 const NO_TODOS: DeviceState = { todos: [], root: undefined };
@@ -14,7 +17,7 @@ export function SyncDemo() {
   const send = (request: DemoRequest) => workerRef.current?.postMessage(request);
 
   useEffect(() => {
-    const worker = new Worker(new URL("./sync-demo-worker.ts", import.meta.url), {
+    const worker = new Worker(SYNC_DEMO_WORKER, {
       type: "module",
     });
     workerRef.current = worker;

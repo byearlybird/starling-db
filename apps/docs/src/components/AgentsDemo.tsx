@@ -4,6 +4,9 @@ import { AGENTS, SEED } from "./agents-home-script";
 import type { ContactRow, DemoReply, DemoRequest, DemoState } from "./agents-home-worker";
 import { CopyTitle, Wire } from "./demo-parts";
 
+/** The URL of agents-home-worker.ts, once it is built. build.tsx fills it in. */
+declare const AGENTS_HOME_WORKER: string;
+
 type View =
   | { kind: "opening" }
   | { kind: "shown"; after: DemoRequest["kind"]; state: DemoState; busy: boolean }
@@ -40,7 +43,7 @@ export function AgentsDemo() {
   }
 
   useEffect(() => {
-    const worker = new Worker(new URL("./agents-home-worker.ts", import.meta.url), {
+    const worker = new Worker(AGENTS_HOME_WORKER, {
       type: "module",
     });
     workerRef.current = worker;
