@@ -9,7 +9,7 @@ use crate::db::Db;
 use crate::file::{FileSystemSyncAccessHandle, Opfs};
 use crate::hash::hex;
 use crate::sync::Syncer;
-use crate::{Error, Result};
+use crate::{Error, Result, records};
 
 type Thrown<T> = std::result::Result<T, JsValue>;
 
@@ -152,12 +152,18 @@ extern "C" {
     fn fill_with_random(bytes: &mut [u8]);
 }
 
-/// A device name that no other copy has: 48 random bits, as 12 characters. It is short because
-/// every record holds it.
-fn random_device() -> String {
+/// A device name that no other copy has: 48 random bits, as 12 characters, after the `label` if
+/// there is one. It is short because every record holds it.
+///
+/// A label alone is never the name. A sync works from stamps and not values, so it could not settle
+/// two copies that wrote different values under one name.
+fn unique_device(label: Option<&str>) -> Result<String> {
     let mut bytes = [0; 6];
     fill_with_random(&mut bytes);
-    hex(&bytes)
+    let random = hex(&bytes);
+    let Some(label) = label else { return Ok(random) };
+    records::check_token(label, "device")?;
+    Ok(format!("{label}-{random}"))
 }
 
 fn query_from_js(value: &JsValue) -> Result<Option<Json>> {
@@ -230,7 +236,7 @@ impl WasmDb {
     /// file's handle.
     #[wasm_bindgen(constructor)]
     pub fn new(handle: FileSystemSyncAccessHandle, device: Option<String>) -> Thrown<WasmDb> {
-        let device = device.unwrap_or_else(random_device);
+        let device = thrown(unique_device(device.as_deref()))?;
         thrown(Db::open_file(Box::new(Opfs(handle)), &device)).map(|db| WasmDb { db: Database::new(db) })
     }
 

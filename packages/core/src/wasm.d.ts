@@ -113,7 +113,10 @@ export type Query<T> = {
 /** One record that a query found. */
 export type Found<T> = { id: string; values: T };
 
-/** When a field was written. In a merge, the later counter wins. The device settles ties. */
+/**
+ * When a field was written. In a merge, the later counter wins. The device settles ties. It ends in
+ * 12 random characters, after the `device` that the copy was opened with and a `-`, if there was one.
+ */
 export type Stamp = { counter: number; device: string };
 
 /** A record in its text encoding, as a sync carries it between copies. */
@@ -127,7 +130,7 @@ export type Change = { collection: string; id: string; record: string };
  */
 export type SyncRequest = {
   /**
-   * The version of the sync protocol that the asking copy speaks. It is 2. A copy refuses a request
+   * The version of the sync protocol that the asking copy speaks. It is 3. A copy refuses a request
    * of another version than its own, with the error code "version".
    */
   v: number;
@@ -168,13 +171,13 @@ export type SyncReply = {
  * - `null`: it holds the same there.
  * - The range cut into parts, with the fingerprint of what it holds in each. There is one more part
  *   than there are cuts.
- * - A list of the records it holds there. `outline` is the record's text without the values, and
- *   `version` is the start of its hash. `next` is where the list stopped, if the rest did not fit.
+ * - A list of the records it holds there. `outline` is the record's text without the values. `next`
+ *   is where the list stopped, if the rest did not fit.
  */
 export type SyncRangeReply =
   | null
   | { cuts: string[]; roots: (string | null)[] }
-  | { records: [name: string, outline: string, version: string][]; next?: string };
+  | { records: [name: string, outline: string][]; next?: string };
 
 /**
  * A record that a merge changed in this database, so the app should read it again. Its collection
@@ -351,8 +354,8 @@ export class Db<Schema extends Collections<Schema> = Untyped> {
    * file's `FileSystemSyncAccessHandle`, or any other `SyncFile`. An empty file becomes an empty
    * database.
    *
-   * `device` names this copy in the stamps of its writes. Leave it out for a random name, new on
-   * every open. If you pass one, no other copy may use it.
+   * Each open stamps its writes with a random name of its own. `device` goes before it, as in
+   * `laptop-3f9a12bc04de`, to tell from `stamps` which copy wrote a field.
    *
    * @throws {DbError} "damaged" if the file is not a database, and "invalid" if `device` is empty or
    * holds whitespace.

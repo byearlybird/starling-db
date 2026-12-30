@@ -266,35 +266,7 @@ fn a_field_both_copies_changed_travels_one_way_unless_its_stamps_are_the_same() 
     assert_eq!((cost.sent(), cost.received()), (1, 1));
     assert_eq!(laptop.root(), server.root());
 
-    // Two copies that share a device name can write different values at one stamp. The stamps do
-    // not say which wins, so the other record comes here, and the greater value is kept. If that is
-    // the other's, the copies are then the same, and nothing need go back.
-    let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "laptop").unwrap();
-    update(&mut laptop, "t00003", json!({ "title": "here" }));
-    update(&mut twin, "t00003", json!({ "title": "there" }));
-    let (arrived, cost) = sync(&mut laptop, &mut twin);
-    assert_eq!(arrived, changed(&["t00003"]));
-    assert_eq!((cost.sent(), cost.received()), (0, 1));
-    assert_eq!(laptop.root(), twin.root());
-    assert_eq!(laptop.begin().get("todos", "t00003").unwrap().unwrap()["title"], json!("there"));
-    update(&mut laptop, "t00006", json!({ "title": "zebra" }));
-    update(&mut twin, "t00006", json!({ "title": "aardvark" }));
-    let (arrived, cost) = sync(&mut laptop, &mut twin);
-    assert_eq!(arrived, changed(&[]));
-    assert_eq!((cost.sent(), cost.received()), (1, 1));
-    assert_eq!(laptop.root(), twin.root());
-    assert_eq!(twin.begin().get("todos", "t00006").unwrap().unwrap()["title"], json!("zebra"));
-
-    // One field is tied at one stamp, beside a field that one copy wins. The stamps settle the
-    // second field. Then the same sync compares again and settles the first.
-    update(&mut laptop, "t00008", json!({ "title": "here" }));
-    update(&mut twin, "t00008", json!({ "title": "there" }));
-    update(&mut twin, "t00008", json!({ "done": true }));
-    assert_eq!(sync(&mut laptop, &mut twin).0, changed(&["t00008"]));
-    assert_eq!(laptop.root(), twin.root());
-    let merged = laptop.begin().get("todos", "t00008").unwrap().unwrap();
-    assert_eq!((&merged["title"], &merged["done"]), (&json!("there"), &json!(true)));
-
+    let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "twin").unwrap();
     // A deletion wins from either side, whatever the other wrote since.
     let mut tx = laptop.begin();
     tx.delete("todos", "t00004").unwrap();
@@ -308,6 +280,19 @@ fn a_field_both_copies_changed_travels_one_way_unless_its_stamps_are_the_same() 
     assert_eq!(arrived, changed(&["t00005"]));
     assert_eq!((cost.sent(), cost.received()), (1, 1));
     assert_eq!(laptop.root(), twin.root());
+}
+
+/// Opening a database through the npm package never gives two copies one name. If two had one anyway,
+/// stamps could not tell their writes apart, and a sync must say so rather than go on for ever.
+#[test]
+fn a_sync_says_that_two_copies_under_one_device_name_still_differ() {
+    let mut laptop = db("laptop");
+    insert(&mut laptop, "a", "Buy milk");
+    let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "laptop").unwrap();
+    update(&mut laptop, "a", json!({ "title": "here" }));
+    update(&mut twin, "a", json!({ "title": "there" }));
+    let synced = laptop.sync_all(SYNC_BUDGET_BYTES, |request| twin.answer_sync(request)).unwrap();
+    assert!(!synced.same);
 }
 
 #[test]
@@ -705,20 +690,18 @@ fn requests_and_replies_travel_as_json() {
     let request = syncer.request().clone();
     let sent = request.to_json();
     let laptop_root = hex(&laptop.root().unwrap());
-    assert_eq!(sent, json!({ "v": 2, "ranges": [["", null, laptop_root]] }));
+    assert_eq!(sent, json!({ "v": 3, "ranges": [["", null, laptop_root]] }));
     assert_eq!(
         SyncRequest::from_json(&serde_json::from_str(&sent.to_string()).unwrap()).unwrap(),
         request
     );
 
-    // The roots differ, and the server holds few records, so it lists them: each one's name, its
-    // outline and the start of its hash.
+    // The roots differ, and the server holds few records, so it lists them: each one's name and
+    // its outline.
     let reply = server.answer_sync(&request).unwrap();
     let answered = reply.to_json();
     let server_root = hex(&server.root().unwrap());
-    let version = answered["ranges"][0]["records"][0][2].as_str().unwrap();
-    assert_eq!(version.len(), 16);
-    let listed = json!([["todos/b", "1.server\ndone\ntitle", version]]);
+    let listed = json!([["todos/b", "1.server\ndone\ntitle"]]);
     assert_eq!(answered, json!({ "root": server_root, "ranges": [{ "records": listed }] }));
     assert_eq!(SyncReply::from_json(&answered).unwrap(), reply);
 
@@ -734,7 +717,7 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(
         sent,
         json!({
-            "v": 2,
+            "v": 3,
             "want": [["todos/b"]],
             "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ndone false\ntitle \"Buy milk\"" }],
         })
@@ -759,7 +742,7 @@ fn requests_and_replies_travel_as_json() {
     // An empty copy has no root. An empty copy's answer says it has none.
     let mut empty = db("empty");
     let request = empty.start_sync().unwrap().request().clone();
-    assert_eq!(request.to_json(), json!({ "v": 2, "ranges": [["", null, null]] }));
+    assert_eq!(request.to_json(), json!({ "v": 3, "ranges": [["", null, null]] }));
     // So the records come at once.
     let whole = server.answer_sync(&request).unwrap();
     assert_eq!(
@@ -770,7 +753,7 @@ fn requests_and_replies_travel_as_json() {
     assert_eq!(same.to_json(), json!({ "root": null, "ranges": [null] }));
     assert_eq!(SyncReply::from_json(&same.to_json()).unwrap(), same);
     // A request may ask for nothing.
-    assert_eq!(SyncRequest::from_json(&json!({ "v": 2 })).unwrap(), SyncRequest::default());
+    assert_eq!(SyncRequest::from_json(&json!({ "v": 3 })).unwrap(), SyncRequest::default());
 
     // Many records are answered in parts.
     fill(&mut server, 1000);
@@ -784,7 +767,7 @@ fn requests_and_replies_travel_as_json() {
 
     // A request of another version is refused, and the error says which side to update. A request
     // must say its version.
-    for (version, behind) in [(3, "copy that answers"), (1, "copy that asks")] {
+    for (version, behind) in [(4, "copy that answers"), (2, "copy that asks")] {
         let refused = SyncRequest::from_json(&json!({ "v": version })).unwrap_err();
         assert_eq!(refused.code(), "version");
         assert!(refused.to_string().contains(behind), "{refused}");
@@ -794,20 +777,20 @@ fn requests_and_replies_travel_as_json() {
 
     for (bad, problem) in [
         (json!([]), "an object"),
-        (json!({ "v": 2, "ranges": "abc" }), "`ranges`"),
-        (json!({ "v": 2, "ranges": [["", null]] }), "`ranges`"),
-        (json!({ "v": 2, "ranges": [["", null, "abc"]] }), "`ranges`"),
+        (json!({ "v": 3, "ranges": "abc" }), "`ranges`"),
+        (json!({ "v": 3, "ranges": [["", null]] }), "`ranges`"),
+        (json!({ "v": 3, "ranges": [["", null, "abc"]] }), "`ranges`"),
         (
-            json!({ "v": 2, "ranges": [["", null, "ABCDEF0123456789ABCDEF0123456789"]] }),
+            json!({ "v": 3, "ranges": [["", null, "ABCDEF0123456789ABCDEF0123456789"]] }),
             "`ranges`",
         ),
-        (json!({ "v": 2, "ranges": [["", 7, null]] }), "`ranges`"),
-        (json!({ "v": 2, "want": "todos/a" }), "`want`"),
-        (json!({ "v": 2, "want": ["todos/a"] }), "`want`"),
-        (json!({ "v": 2, "want": [["todos/a", "title"]] }), "`want`"),
-        (json!({ "v": 2, "changes": 7 }), "`changes`"),
+        (json!({ "v": 3, "ranges": [["", 7, null]] }), "`ranges`"),
+        (json!({ "v": 3, "want": "todos/a" }), "`want`"),
+        (json!({ "v": 3, "want": ["todos/a"] }), "`want`"),
+        (json!({ "v": 3, "want": [["todos/a", "title"]] }), "`want`"),
+        (json!({ "v": 3, "changes": 7 }), "`changes`"),
         (
-            json!({ "v": 2, "changes": [{ "collection": "todos", "id": "a" }] }),
+            json!({ "v": 3, "changes": [{ "collection": "todos", "id": "a" }] }),
             "string `record`",
         ),
     ] {
@@ -820,7 +803,7 @@ fn requests_and_replies_travel_as_json() {
         json!({ "root": null, "ranges": "abc" }),
         json!({ "root": null, "ranges": [{}] }),
         json!({ "root": null, "ranges": [{ "cuts": ["a"], "roots": [null] }] }),
-        json!({ "root": null, "ranges": [{ "records": [["todos/a", "live"]] }] }),
+        json!({ "root": null, "ranges": [{ "records": [["todos/a"]] }] }),
         json!(null),
         // Text that is not an answer at all, such as the body of a server's error. It must not be
         // read as a copy with no records.
@@ -832,13 +815,13 @@ fn requests_and_replies_travel_as_json() {
     assert!(Change::from_json(&json!("a")).is_err());
     // A record is carried unread. It is refused when it is merged in, if it is not in its one
     // spelling.
-    let misspelt = json!({ "v": 2, "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
+    let misspelt = json!({ "v": 3, "changes": [{ "collection": "todos", "id": "a", "record": "1.laptop\ntitle  1" }] });
     let refused = server.answer_sync(&SyncRequest::from_json(&misspelt).unwrap()).unwrap_err();
     assert!(refused.to_string().contains("canonical"), "{refused}");
     // So is a key that names no record, and a range that ends before it starts.
     for bad in [
-        json!({ "v": 2, "want": [["no slash"]] }),
-        json!({ "v": 2, "ranges": [["b", "a", null]] }),
+        json!({ "v": 3, "want": [["no slash"]] }),
+        json!({ "v": 3, "ranges": [["b", "a", null]] }),
     ] {
         let refused = server.answer_sync(&SyncRequest::from_json(&bad).unwrap()).unwrap_err();
         assert!(matches!(refused, Error::Invalid(_)), "{bad}: {refused}");
@@ -850,7 +833,7 @@ fn a_reply_that_does_not_fit_what_was_asked_is_refused() {
     let mut laptop = db("laptop");
     insert(&mut laptop, "m", "Buy milk");
     let other = "0".repeat(32);
-    let listed = |name: &str| json!([name, "1.server\ntitle", "0".repeat(16)]);
+    let listed = |name: &str| json!([name, "1.server\ntitle"]);
     for bad in [
         // Not cut at all, so asking about the parts would be asking the same again without end.
         json!([{ "cuts": [], "roots": [other] }]),
@@ -865,7 +848,7 @@ fn a_reply_that_does_not_fit_what_was_asked_is_refused() {
         json!([{ "records": [], "next": "" }]),
         // Not a record's name, and not an outline.
         json!([{ "records": [listed("todos")] }]),
-        json!([{ "records": [["todos/m", "junk", "0".repeat(16)]] }]),
+        json!([{ "records": [["todos/m", "junk"]] }]),
         // More than was asked about.
         json!([{ "records": [] }, { "records": [] }]),
     ] {

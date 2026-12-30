@@ -3,9 +3,9 @@ import type { Collections, SyncFile } from "./starling-db.js";
 
 export type OpenOptions = {
   /**
-   * A name for this copy of the data, which stamps its writes. When left out, it is a random name,
-   * new on every open. Pass one to tell from `stamps` which copy wrote a field. No other copy may use
-   * the same name, and it must not be empty or hold whitespace.
+   * A name for this copy of the data, to tell from `stamps` which copy wrote a field. Each open adds
+   * random characters to it, as in `laptop-3f9a12bc04de`, so copies may share a name. It must not be
+   * empty or hold whitespace.
    */
   device?: string;
 };

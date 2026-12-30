@@ -48,8 +48,8 @@ test("two devices sync through a server's copy", async () => {
   expect(await syncAll(laptop, exchange)).toEqual({ changed: [], same: true });
   // The laptop sent its root, learned that the server holds nothing, and sent its record.
   expect(requests).toEqual([
-    { v: 2, ranges: [["", null, laptop.root()!]] },
-    { v: 2, changes: [expect.objectContaining({ id: "a" })] },
+    { v: 3, ranges: [["", null, laptop.root()!]] },
+    { v: 3, changes: [expect.objectContaining({ id: "a" })] },
   ]);
   expect(await syncAll(phone, exchange)).toEqual({
     changed: [{ collection: "todos", id: "a" }],
@@ -78,7 +78,7 @@ test("two devices sync through a server's copy", async () => {
 
   requests.length = replies.length = 0;
   await sync(phone, exchange);
-  expect(requests).toEqual([{ v: 2, ranges: [["", null, db.root()!]] }]);
+  expect(requests).toEqual([{ v: 3, ranges: [["", null, db.root()!]] }]);
   expect(replies).toEqual([{ root: db.root()!, ranges: [null] }]);
 });
 
@@ -146,9 +146,9 @@ test("a Db syncs too, any copy can answer, and an error in onChange leaves what 
   });
   expect(synced).toEqual({ changed: [{ collection: "todos", id: "b" }], same: true });
   expect(requests).toEqual([
-    { v: 2, ranges: [["", null, expect.any(String)]] },
+    { v: 3, ranges: [["", null, expect.any(String)]] },
     {
-      v: 2,
+      v: 3,
       want: [["todos/b"]],
       changes: [expect.objectContaining({ id: "a" })],
     },
@@ -188,15 +188,15 @@ test("an error says what kind it is in its code", async () => {
   );
 });
 
-test("a copy that is given no device name writes under a random one of its own", async () => {
+test("each open writes under a device name of its own, after the one it was given", async () => {
   let bytes: Uint8Array | undefined;
-  const written = async (id: string) => {
-    const db = await openMemory<Schema>({ bytes });
+  const written = async (id: string, device?: string) => {
+    const db = await openMemory<Schema>({ bytes, device });
     db.insert("todos", id, { title: "Buy milk", done: false });
-    const { device } = db.stamps("todos", id)!.title!;
+    const stamp = db.stamps("todos", id)!.title!;
     bytes = db.toBytes();
     db.close();
-    return device;
+    return stamp.device;
   };
   const server = new Db<Schema>(memoryFile());
   server.insert("todos", "c", { title: "Ship", done: false });
@@ -207,6 +207,10 @@ test("a copy that is given no device name writes under a random one of its own",
   ];
   for (const device of devices) expect(device).toMatch(/^[0-9a-f]{12}$/);
   expect(new Set(devices).size).toBe(3);
+
+  const [first, second] = [await written("d", "laptop"), await written("e", "laptop")];
+  for (const device of [first, second]) expect(device).toMatch(/^laptop-[0-9a-f]{12}$/);
+  expect(first).not.toBe(second);
 });
 
 test("every error StarlingDB throws has a code", async () => {
@@ -239,9 +243,10 @@ test("what a database holds is read as plain JavaScript", () => {
   ]);
   expect(db.query("todos").map(({ id }) => id)).toEqual(["a", "b"]);
   expect(db.collections()).toEqual(["todos"]);
+  const device = expect.stringMatching(/^laptop-/);
   expect(db.stamps("todos", "b")).toEqual({
-    tags: { counter: 1, device: "laptop" },
-    title: { counter: 2, device: "laptop" },
+    tags: { counter: 1, device },
+    title: { counter: 2, device },
   });
 
   db.delete("todos", "b");
@@ -379,12 +384,12 @@ test("a request that is not one is refused, and writes nothing", () => {
     expect(() => db.answerSync(request as SyncRequest)).toThrow(expect.objectContaining(error));
   refused({}, { code: "invalid" });
   refused(
-    { v: 2, ranges: "abc" },
+    { v: 3, ranges: "abc" },
     { code: "invalid", message: expect.stringContaining("`ranges`") },
   );
   // A record that is not one is the request's fault too, and not damage in this copy's file.
   refused(
-    { v: 2, changes: [{ collection: "todos", id: "a", record: "nonsense" }] },
+    { v: 3, changes: [{ collection: "todos", id: "a", record: "nonsense" }] },
     { code: "invalid", message: expect.stringContaining("todos/a") },
   );
   expect(db.root()).toBeUndefined();

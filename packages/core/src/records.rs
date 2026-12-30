@@ -238,8 +238,8 @@ pub struct Trade {
     pub want: Option<Vec<String>>,
 }
 
-/// Works out what two copies whose versions of a record differ must send each other. It takes our
-/// text or outline, and their outline.
+/// Works out what two copies of a record must send each other: nothing if their stamps are the
+/// same. It takes our text or outline, and their outline.
 pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
     let (ours_deleted, theirs_deleted) = (is_deleted(ours), is_deleted(their_outline));
     if ours_deleted || theirs_deleted {
@@ -257,12 +257,7 @@ pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
             .filter(|line| others.get(line.name).is_none_or(|other| line.stamp > *other));
         winning.map(|line| line.name.to_owned()).collect()
     };
-    let (send, mut want) = (wins(&ours, &theirs), wins(&theirs, &ours));
-    if send.is_empty() && want.is_empty() {
-        // The stamps are the same, but the versions differ. So two copies wrote under one device name.
-        // The values settle it, so this copy must see theirs first.
-        want = theirs.iter().map(|line| line.name.to_owned()).collect();
-    }
+    let (send, want) = (wins(&ours, &theirs), wins(&theirs, &ours));
     Ok(Trade {
         send: (!send.is_empty()).then_some(send),
         want: (!want.is_empty()).then_some(want),

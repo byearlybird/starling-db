@@ -13,7 +13,7 @@ export type ContactRow = { id: string } & (
   | {
       kind: "live";
       values: Contact;
-      /** The device names of the copies that wrote a field. */ writers: string[];
+      /** The names given to the copies that wrote a field. */ writers: string[];
     }
   | { kind: "deleted" }
 );
@@ -36,11 +36,16 @@ function closeAll(): void {
   copies = [];
 }
 
+/** The name that a copy was opened with. Opening it added `-` and 12 random characters. */
+function nameOf(device: string): string {
+  return device.slice(0, -13);
+}
+
 function mainState(db: Db<Crm>): DemoState["main"] {
   const contacts: ContactRow[] = [];
   for (const { id, values } of db.query("contacts")) {
     const stamps = db.stamps("contacts", id) ?? {};
-    const writers = [...new Set(Object.values(stamps).map((stamp) => stamp.device))];
+    const writers = [...new Set(Object.values(stamps).map((stamp) => nameOf(stamp.device)))];
     contacts.push({
       id,
       kind: "live",

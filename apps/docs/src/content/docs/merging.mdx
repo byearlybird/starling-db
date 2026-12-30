@@ -42,11 +42,11 @@ merged record can hold a mix that no single copy wrote. Put values that must agr
 
 ## Device names
 
-Each write is stamped with the name of the copy that made it. By default that's a random name, so
-you don't need to choose one.
+Each write is stamped with the name of the copy that made it. That's a random name, new each time you
+open the database, so no two copies share one.
 
-To see which copy wrote a field, pass a `device` when you open the database, and read the name back with `stamps`.
-Two copies must never use the same name.
+To see which copy wrote a field, pass a `device` when you open the database, and read it back with
+`stamps`. It comes before the random part, as in `laptop-3f9a12bc04de`.
 
 ## Sync with another copy
 

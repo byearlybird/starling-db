@@ -18,10 +18,10 @@
 // - It holds the same there.
 // - It holds many records there. It cuts the range in parts, and gives its own fingerprint of each.
 //   The asking copy goes on with the parts that differ.
-// - It holds few records there. It lists each one's outline, which is the stamp of each field, and
-//   the start of its hash. A stamp is all that a merge compares, unless two copies wrote under one
-//   device name. So the asking copy knows which fields each copy lacks. It asks for some, and sends
-//   others. A field travels one way, and a field that is the same on both copies does not travel.
+// - It holds few records there. It lists each one's outline, which is the stamp of each field. No two
+//   copies write under one device name, so a stamp is all that a merge compares. So the asking copy
+//   knows which fields each copy lacks. It asks for some, and sends others. A field travels one way,
+//   and a field that is the same on both copies does not travel.
 // - The asking copy holds nothing there. So it sends its records there, whole.
 //
 // This is range-based set reconciliation: https://arxiv.org/abs/2212.13567. The parts are where the
@@ -30,12 +30,12 @@
 //
 // Once nothing is left to ask or send, both copies hold the same, unless one was written to in the
 // meantime. Then the sync compares everything again, up to `ROUNDS` times.
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use serde_json::{Value as Json, json};
 
 use crate::db::{Change, Changed, Db, each_record, read_record};
-use crate::hash::{Hash, hex, parse_hex, record_hash};
+use crate::hash::{Hash, hex, parse_hex};
 use crate::{Error, Result, keys, records};
 
 /// How many times a sync compares everything, before it leaves the rest to the next sync.
@@ -43,7 +43,7 @@ const ROUNDS: usize = 4;
 
 /// The version of the sync messages that this copy writes and reads. A request says its version in
 /// `v`.
-pub const SYNC_VERSION: u64 = 2;
+pub const SYNC_VERSION: u64 = 3;
 
 /// The most bytes of JSON that any one request or answer of a sync takes. A record too large to
 /// fit travels alone, in a message as large as the record.
@@ -89,9 +89,9 @@ pub enum RangeReply {
     },
     /// The records it holds there, in order.
     Records {
-        /// Each record's `<collection>/<id>`, its outline, and the start of its hash. Empty if the
-        /// asking copy holds nothing there: the records themselves are then in the reply.
-        listed: Vec<(String, String, String)>,
+        /// Each record's `<collection>/<id>` and its outline. Empty if the asking copy holds nothing
+        /// there: the records themselves are then in the reply.
+        listed: Vec<(String, String)>,
         /// Where the list stops, if the reply had no room for the rest.
         next: Option<String>,
     },
@@ -214,12 +214,6 @@ fn key_of(name: &str) -> Result<Vec<u8>> {
     }
 }
 
-/// The start of a record's hash. It tells two versions of one record apart, which their outlines
-/// do not if two copies wrote under one device name.
-fn version(key: &[u8], text: &str) -> String {
-    hex(&record_hash(key, text.as_bytes())[..8])
-}
-
 fn json_array<T>(json: &Json, name: &str, of: &str, shape: &str, read: impl Fn(&Json) -> Option<T>) -> Result<Vec<T>> {
     let items = match &json[name] {
         Json::Null => return Ok(Vec::new()),
@@ -330,7 +324,7 @@ impl RangeReply {
         }
         if json["cuts"].is_null() {
             let listed = |item: &Json| match strings(item)?.try_into() {
-                Ok::<[String; 3], _>([name, outline, version]) => Some((name, outline, version)),
+                Ok::<[String; 2], _>([name, outline]) => Some((name, outline)),
                 Err(_) => None,
             };
             return Some(RangeReply::Records {
@@ -546,8 +540,8 @@ impl Db {
     /// Works out what `reply` leaves to do, once its records are merged in. It must bring some of what
     /// was asked for, or the sync would ask the same again without end.
     fn take_in(&self, syncer: &mut Syncer, asked: SyncRequest, reply: &SyncReply) -> Result<()> {
-        let brought: HashMap<String, &Change> = reply.changes.iter().map(|change| (change.name(), change)).collect();
-        let any_wanted = asked.want.iter().any(|(name, _)| brought.contains_key(name));
+        let brought: HashSet<String> = reply.changes.iter().map(Change::name).collect();
+        let any_wanted = asked.want.iter().any(|(name, _)| brought.contains(name));
         if !asked.want.is_empty() && !any_wanted {
             return invalid("a sync reply brings none of the records asked for");
         }
@@ -557,15 +551,8 @@ impl Db {
         if reply.ranges.len() > asked.ranges.len() {
             return invalid("a sync reply answers more ranges than it was asked about");
         }
-        for want in asked.want.into_iter().rev() {
-            match brought.get(&want.0) {
-                None => syncer.want.push(want),
-                // What this copy asks for beats its own, unless two copies wrote under one device
-                // name. Then its own may be the greater value, which the other copy lacks.
-                Some(change) if want.1.is_some() && self.change_of(&want)?.as_ref() != Some(change) => syncer.send.push(want),
-                Some(_) => {}
-            }
-        }
+        let missing = asked.want.into_iter().rev().filter(|(name, _)| !brought.contains(name));
+        syncer.want.extend(missing);
         // Last first, so that the top of each stack is the first in order.
         for (i, range) in asked.ranges.into_iter().enumerate().rev() {
             match reply.ranges.get(i) {
@@ -613,7 +600,7 @@ impl Db {
                 // What this copy holds between the records listed is what the other copy lacks.
                 let mut from = start;
                 let mut gaps = Vec::new();
-                for (name, outline, their_version) in listed {
+                for (name, outline) in listed {
                     let key = key_of(name)?;
                     if key < from || key >= stop {
                         return invalid("a sync reply lists records in no order, or outside the range it was asked about");
@@ -624,9 +611,6 @@ impl Db {
                         syncer.want.push((name.clone(), None));
                         continue;
                     };
-                    if version(&key, &ours) == *their_version {
-                        continue;
-                    }
                     let trade = records::trade(&ours, outline).map_err(|problem| match problem {
                         Error::Damaged(problem) => Error::Invalid(format!("a sync reply lists {name} as {problem}")),
                         other => other,
@@ -769,7 +753,7 @@ impl Db {
         let (mut listed, mut stopped) = (Vec::new(), None);
         each_record(&self.pages, &from, &to, &mut |key, text| {
             let (collection, id) = keys::names(key)?;
-            let item = (format!("{collection}/{id}"), records::outline(text)?, version(key, text));
+            let item = (format!("{collection}/{id}"), records::outline(text)?);
             if !room.take(json!(item).to_string().len()) {
                 stopped = Some(key.to_vec());
                 return Ok(false);
