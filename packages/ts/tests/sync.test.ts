@@ -361,7 +361,7 @@ test("an async transaction is refused, and what it does afterwards fails quietly
     expect(() =>
       // @ts-expect-error The types refuse an async function.
       laptop.transaction(async (tx) => {
-        null;
+        await Promise.resolve();
         tx.insert("todos", "a", { title: "Too late", done: false });
       }),
     ).toThrow(

@@ -22,7 +22,10 @@ let pagefind: Promise<Pagefind> | undefined;
 
 /** `undefined` when a later search has replaced this one. */
 async function findHits(query: string): Promise<Hit[] | undefined> {
-  pagefind ??= import(/* @vite-ignore */ PAGEFIND_URL) as Promise<Pagefind>;
+  pagefind ??= (import(/* @vite-ignore */ PAGEFIND_URL) as Promise<Pagefind>).catch((error) => {
+    pagefind = undefined; // So that the next search tries again.
+    throw error;
+  });
   const found = await (await pagefind).debouncedSearch(query);
   if (!found) return undefined;
   const pages = await Promise.all(found.results.slice(0, MAX_PAGES).map((result) => result.data()));
@@ -55,6 +58,8 @@ export function DocsSearch({ open, onOpenChange }: DocsSearchProps) {
       setHits(found);
       if (found.length === 0) setMessage(`Nothing found for “${query}”.`);
     } catch {
+      if (latestSearch.current !== query) return;
+      setHits([]);
       setMessage("Search could not load. It works only in the built site.");
     }
   }
