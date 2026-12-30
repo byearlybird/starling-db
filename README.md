@@ -205,11 +205,23 @@ failed job. The top of that file says how it signs in to npm.
 ## The documentation site
 
 Railway hosts `apps/docs` as a static [Website](https://docs.railway.com/websites), and deploys each push to
-`main`. Its settings are in Railway's dashboard:
+`main` once CI passes. `.railway/railway.ts` declares the project. Pushing doesn't apply a change to it; the
+[Railway CLI](https://docs.railway.com/infrastructure-as-code) does, with `railway config plan`, then
+`railway config apply`.
+
+It can't declare these, so they are set in Railway's dashboard:
 
 - **Website type:** Static site
-- **Build command:** `bun run --filter docs build`
 - **Output directory:** `apps/docs/dist`
+- **Custom domain:** `starlingdb.dev`
+
+To add an environment, such as `stage`:
+
+1. Run `railway environment new stage --duplicate production`, which copies the settings that
+   `railway.ts` can't declare, then `railway environment stage` to link it.
+2. Plan and apply.
+3. Generate a domain for `docs` in Railway, if it has none.
+4. Run `railway environment production` to link production again.
 
 The site uses the published package, so building it doesn't need Rust. After a release, update the version in
 `apps/docs/package.json`.
