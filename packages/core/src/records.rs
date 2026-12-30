@@ -17,7 +17,6 @@
 //
 // A merge picks each field from one of the two records and never reads a value. So apart from
 // `check` and the reads of values, this module handles each field as the text it came in.
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
@@ -164,19 +163,17 @@ fn text_of(lines: &[Line]) -> String {
 /// deletion wins. Otherwise each field takes the higher stamp. For equal stamps, it takes the greater
 /// JSON text. So merging is commutative, associative and idempotent. `theirs` may hold only some of
 /// the record's fields.
-pub fn merge<'a>(ours: &str, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
+pub fn merge(ours: &str, theirs: &str) -> Result<Option<String>> {
     if is_deleted(ours) || ours == theirs {
         return Ok(None);
     }
     if is_deleted(theirs) {
-        return Ok(Some(Cow::Borrowed(theirs)));
+        return Ok(Some(theirs.to_owned()));
     }
     let (ours_lines, theirs_lines) = (lines(ours)?, lines(theirs)?);
     let mut merged = Vec::with_capacity(ours_lines.len().max(theirs_lines.len()));
     let (mut left, mut right) = (ours_lines.iter().peekable(), theirs_lines.iter().peekable());
-    // Tracks whether any kept field differs from theirs as sent. If none does, their text is
-    // already the result.
-    let (mut kept_ours, mut took_theirs) = (false, false);
+    let mut took_theirs = false;
     loop {
         let order = match (left.peek(), right.peek()) {
             (None, None) => break,
@@ -194,17 +191,13 @@ pub fn merge<'a>(ours: &str, theirs: &'a str) -> Result<Option<Cow<'a, str>>> {
             took_theirs = true;
             merged.extend(b);
         } else {
-            kept_ours |= a != b;
             merged.extend(a);
         }
     }
     if !took_theirs {
         return Ok(None);
     }
-    if !kept_ours {
-        return Ok(Some(Cow::Borrowed(theirs)));
-    }
-    Ok(Some(Cow::Owned(text_of(&merged))))
+    Ok(Some(text_of(&merged)))
 }
 
 /// Returns the record's text without its values. Two copies need only the stamps to tell which
@@ -269,9 +262,6 @@ pub fn trade(ours: &str, their_outline: &str) -> Result<Trade> {
 /// seen of the record. The other fields keep their stamps and their text. `text` is `LIVE` for a
 /// new record.
 pub fn patched(text: &str, patch: &Values, device: &str) -> Result<String> {
-    if text == LIVE && !patch.is_empty() {
-        return Ok(written(patch, device));
-    }
     let old = lines(text)?;
     // Refuse at the last counter. A counter that wrapped around would lose to every earlier write.
     let counter = old
@@ -314,22 +304,6 @@ pub fn patched(text: &str, patch: &Values, device: &str) -> Result<String> {
     }
     merged.extend(kept);
     Ok(text_of(&merged))
-}
-
-/// Builds a new record of `values`, all stamped as `device`'s first write. The result is what
-/// `patched` makes of them. It skips the steps an insert does not need, because inserts are most of
-/// a first load.
-fn written(values: &Values, device: &str) -> String {
-    let mut text = Vec::with_capacity(256);
-    text.extend_from_slice(b"1.");
-    text.extend_from_slice(device.as_bytes());
-    for (name, value) in values {
-        text.push(b'\n');
-        text.extend_from_slice(name.as_bytes());
-        text.push(b' ');
-        serde_json::to_writer(&mut text, value).expect("JSON values serialize");
-    }
-    String::from_utf8(text).expect("serde_json writes UTF-8")
 }
 
 /// Returns a field's JSON, given the text after its name on its line.

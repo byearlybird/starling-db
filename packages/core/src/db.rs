@@ -3,7 +3,6 @@
 //
 // The tree holds nothing about this device. So two copies that hold the same records have the same
 // root, whatever order the writes and merges happened in.
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
@@ -165,7 +164,7 @@ impl Db {
             let key = keys::of_record(collection, id)?;
             let merged = match read_record(tx.pages, &key)? {
                 Some(ours) => records::merge(&ours, record)?,
-                None => Some(Cow::Borrowed(record.as_str())),
+                None => Some(record.clone()),
             };
             let Some(record) = merged else { continue };
             write_record(tx.pages, &key, &record)?;
@@ -362,25 +361,15 @@ impl Tx<'_> {
                 sortable.push((values, keys::names(key)?.1, text.to_owned()));
                 // Drop the rows after the page now and then, so that they do not fill the memory.
                 if sortable.len() / 2 > end {
-                    sortable.select_nth_unstable_by(end, compare);
+                    sortable.sort_unstable_by(compare);
                     sortable.truncate(end);
                 }
             }
             Ok(true)
         })?;
-        // Only `offset..offset + limit` of the order is returned. So split that page from the rows
-        // before and after it, and sort only the page.
-        let end = end.min(sortable.len());
-        let start = query.offset.min(end);
-        if end < sortable.len() {
-            sortable.select_nth_unstable_by(end, compare);
-            sortable.truncate(end);
-        }
-        if 0 < start && start < end {
-            sortable.select_nth_unstable_by(start, compare);
-        }
-        sortable[start..].sort_unstable_by(compare);
-        Ok(sortable.drain(start..).map(|(_, id, text)| (id, text)).collect())
+        sortable.sort_unstable_by(compare);
+        sortable.truncate(end);
+        Ok(sortable.into_iter().skip(query.offset).map(|(_, id, text)| (id, text)).collect())
     }
 
     /// Counts the records that match `query`, ignoring its offset and limit. Like `query_json`, an

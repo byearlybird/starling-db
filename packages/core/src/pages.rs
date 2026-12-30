@@ -63,9 +63,6 @@ pub type Each<'a> = dyn FnMut(&[u8], &[u8]) -> Result<bool> + 'a;
 #[derive(Clone)]
 struct Page(Arc<[u8]>);
 
-/// Each page by its number, with when it was last used.
-type Cached = HashMap<u32, (u64, Page)>;
-
 fn u16_at(bytes: &[u8], at: usize) -> usize {
     u16::from_le_bytes([bytes[at], bytes[at + 1]]).into()
 }
@@ -206,9 +203,6 @@ struct Draft {
     used: Vec<u64>,
     /// No word of `used` before this one has a free page.
     first_free: usize,
-    /// A free page to take first. A page that is changed again keeps its number, so its parent need
-    /// not change.
-    reuse: Option<u32>,
     /// Pages that are not in the file yet.
     dirty: BTreeMap<u32, Page>,
     /// Pages of the last commit that this tree does without.
@@ -226,8 +220,8 @@ pub struct Pages {
     used: Vec<u64>,
     /// The tree that reads and writes go to.
     draft: Draft,
-    /// A clock that ticks at each read, and the pages in memory.
-    cache: RefCell<(u64, Cached)>,
+    /// The pages in memory. All are dropped when there are too many.
+    cache: RefCell<HashMap<u32, Page>>,
     failure: Option<String>,
 }
 
@@ -325,13 +319,8 @@ impl Pages {
         if let Some(page) = self.draft.dirty.get(&at) {
             return Ok(page.clone());
         }
-        {
-            let (clock, pages) = &mut *self.cache.borrow_mut();
-            *clock += 1;
-            if let Some((used_at, page)) = pages.get_mut(&at) {
-                *used_at = *clock;
-                return Ok(page.clone());
-            }
+        if let Some(page) = self.cache.borrow().get(&at) {
+            return Ok(page.clone());
         }
         let page = self.read_file(at)?;
         self.keep(at, page.clone());
@@ -339,14 +328,11 @@ impl Pages {
     }
 
     fn keep(&self, at: u32, page: Page) {
-        let (clock, pages) = &mut *self.cache.borrow_mut();
+        let mut pages = self.cache.borrow_mut();
         if pages.len() >= CACHED_MAX {
-            let mut times: Vec<u64> = pages.values().map(|(used_at, _)| *used_at).collect();
-            let (_, oldest_kept, _) = times.select_nth_unstable(CACHED_MAX / 4);
-            pages.retain(|_, (used_at, _)| *used_at >= *oldest_kept);
+            pages.clear();
         }
-        *clock += 1;
-        pages.insert(at, (*clock, page));
+        pages.insert(at, page);
     }
 
     /// Gives `each` the entries with `from <= key < to`, in order, until it returns false.
@@ -517,13 +503,13 @@ impl Pages {
             self.release(at);
             return Ok(Some((self.save(0, &entries, i), change)));
         }
-        let mut i = page.child_of(key);
+        let i = page.child_of(key);
         let Some((mut parts, change)) = self.set_in(page.child(i), key, value)? else {
             return Ok(None);
         };
         // The child is where it was, so it was in this draft already, and so is this page. Only the sum
         // changes, in place. Most writes of a large transaction end here.
-        if parts.len() == 1 && parts[0].1 == page.child(i) && value.is_some() {
+        if parts.len() == 1 && parts[0].1 == page.child(i) {
             let start = page.value_at(i) + 4;
             let sum = page.sum(i, i + 1).plus(change).to_bytes();
             let page = self.draft.dirty.entry(at).or_insert(page);
@@ -531,39 +517,15 @@ impl Pages {
             return Ok(Some((vec![(Vec::new(), at)], change)));
         }
         let mut entries = page.entries();
-        // How many of this page's children `parts` takes the place of.
-        let mut taken = 1;
-        if value.is_none()
-            && entries.len() > 1
-            && let [(_, only)] = parts[..]
-        {
-            // After a removal, a page that is mostly empty joins the one beside it, if both fit in one.
-            let near = if i == 0 { 1 } else { i - 1 };
-            let (small, beside) = (self.read(only)?, self.read(page.child(near))?);
-            let sizes = [&small, &beside].map(|page| size(&page.entries()));
-            if sizes[0] < PAGE / 4 && sizes[0] + sizes[1] + ENTRY_MAX < PAGE {
-                let (left, right) = if i == 0 { (&small, &beside) } else { (&beside, &small) };
-                i = i.min(near);
-                taken = 2;
-                let mut joined = left.entries();
-                joined.extend(right.entries());
-                if small.level() > 0 {
-                    joined[left.len()].0 = entries[i + 1].0;
-                }
-                self.release(only);
-                self.release(page.child(near));
-                parts = self.save(small.level(), &joined, 0);
-            }
-        }
         if let Some(first) = parts.first_mut() {
             first.0 = entries[i].0.to_vec();
         }
         let children = match &parts[..] {
             // The sum of a page that only changed is worked out without reading the page.
-            [(key, only)] if taken == 1 => vec![(key.as_slice(), child_value(*only, page.sum(i, i + 1).plus(change)))],
+            [(key, only)] => vec![(key.as_slice(), child_value(*only, page.sum(i, i + 1).plus(change)))],
             _ => self.children_of(&parts)?,
         };
-        entries.splice(i..i + taken, children.iter().map(|(key, child)| (*key, child.as_slice())));
+        entries.splice(i..=i, children.iter().map(|(key, child)| (*key, child.as_slice())));
         self.release(at);
         Ok(Some((
             self.save(page.level(), &entries, (i + parts.len()).saturating_sub(1)),
@@ -613,15 +575,13 @@ impl Pages {
 
     fn allocate(&mut self) -> u32 {
         let draft = &mut self.draft;
-        let at = draft.reuse.take().unwrap_or_else(|| {
-            while draft.used.get(draft.first_free) == Some(&u64::MAX) {
-                draft.first_free += 1;
-            }
-            let word = draft.used.get(draft.first_free).copied().unwrap_or(0);
-            draft.first_free as u32 * 64 + word.trailing_ones()
-        });
+        while draft.used.get(draft.first_free) == Some(&u64::MAX) {
+            draft.first_free += 1;
+        }
+        let word = draft.used.get(draft.first_free).copied().unwrap_or(0);
+        let at = draft.first_free as u32 * 64 + word.trailing_ones();
         set_used(&mut draft.used, at, true);
-        self.cache.get_mut().1.remove(&at);
+        self.cache.get_mut().remove(&at);
         at
     }
 
@@ -633,7 +593,6 @@ impl Pages {
             draft.dirty.remove(&at);
             set_used(&mut draft.used, at, false);
             draft.first_free = draft.first_free.min(at as usize / 64);
-            draft.reuse = Some(at);
         }
     }
 
@@ -649,20 +608,13 @@ impl Pages {
     /// Writes the draft's pages, and returns the number and checksum of each.
     fn flush(&mut self) -> Result<Vec<(u32, u64)>> {
         let mut listed = Vec::with_capacity(self.draft.dirty.len());
-        // Pages that are side by side go in one write.
-        let mut run: (u32, Vec<u8>) = (0, Vec::new());
         for (at, page) in std::mem::take(&mut self.draft.dirty) {
-            if run.0 as usize + run.1.len() / PAGE != at as usize {
-                self.file.write_all_at(&run.1, u64::from(run.0) * PAGE as u64)?;
-                run = (at, Vec::new());
-            }
             let sum = checksum(at, &page.0);
             listed.push((at, sum));
-            run.1.extend(sum.to_le_bytes());
-            run.1.extend_from_slice(&page.0[8..]);
+            let bytes = [&sum.to_le_bytes(), &page.0[8..]].concat();
+            self.file.write_all_at(&bytes, u64::from(at) * PAGE as u64)?;
             self.keep(at, page);
         }
-        self.file.write_all_at(&run.1, u64::from(run.0) * PAGE as u64)?;
         Ok(listed)
     }
 
@@ -695,7 +647,7 @@ impl Pages {
         (self.commit, self.root, self.sum, self.used) = (next, draft.root, draft.sum, draft.used);
         for at in draft.replaced {
             set_used(&mut self.used, at, false);
-            self.cache.get_mut().1.remove(&at);
+            self.cache.get_mut().remove(&at);
         }
         self.discard();
         Ok(())
