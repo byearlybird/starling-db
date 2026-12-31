@@ -139,6 +139,51 @@ fn queries_filter_by_what_an_array_contains() {
     );
 }
 
+fn orders(name: &str) -> Db {
+    let mut db = open(name, "laptop");
+    let mut tx = db.begin();
+    let berlin = json!({ "city": "Berlin", "geo": { "area": { "code": 10 } }, "a \"b\"\n": 1 });
+    let items = json!([{ "sku": "A", "qty": 1 }, { "sku": "B", "qty": 5 }, "loose"]);
+    tx.insert("items", "a", json!({ "to": berlin, "items": items })).unwrap();
+    tx.insert("items", "b", json!({ "to": { "city": "Paris", "note": null }, "items": [] }))
+        .unwrap();
+    // Not objects, though "d" holds one in an array.
+    tx.insert("items", "c", json!({ "to": "Berlin", "items": { "sku": "A" } })).unwrap();
+    tx.insert("items", "d", json!({ "to": [{ "city": "Berlin" }] })).unwrap();
+    tx.insert("items", "e", json!({ "to": null })).unwrap();
+    tx.commit().unwrap();
+    db
+}
+
+#[test]
+fn queries_filter_by_fields_inside_an_object() {
+    let mut db = orders("object");
+    let mut to = |filter: Json| ids(&mut db, json!({ "where": { "to": { "where": filter } } }));
+    assert_eq!(to(json!({ "city": "Berlin" })), ["a"]);
+    assert_eq!(
+        to(json!({ "any": [{ "city": "Paris" }, { "city": { "startsWith": "B" } }] })),
+        ["a", "b"]
+    );
+    assert_eq!(
+        to(json!({ "geo": { "where": { "area": { "where": { "code": { "gte": 10 } } } } } })),
+        ["a"]
+    );
+    assert_eq!(to(json!({ "a \"b\"\n": 1 })), ["a"]);
+    // As at the top level, a missing field matches nothing, and null is a value.
+    assert_eq!(to(json!({ "note": null })), ["b"]);
+    assert_eq!(to(json!({ "note": { "not": 1 } })), ["b"]);
+}
+
+#[test]
+fn queries_filter_by_an_object_that_an_array_contains() {
+    let mut db = orders("contains-object");
+    let mut items = |filter: Json| ids(&mut db, json!({ "where": { "items": { "contains": filter } } }));
+    assert_eq!(items(json!({ "sku": "B", "qty": { "gte": 2 } })), ["a"]);
+    assert_eq!(items(json!("loose")), ["a"]);
+    // "a" holds a match for each condition, but in two objects.
+    assert_eq!(items(json!({ "sku": "A", "qty": 5 })), [] as [&str; 0]);
+}
+
 #[test]
 fn queries_nest_any_and_all() {
     let mut db = mixed_items("nested");
@@ -254,6 +299,10 @@ fn queries_that_cannot_be_read_are_refused() {
         json!({ "where": { "rank": { "includes": ["x"] } } }),
         json!({ "where": { "rank": { "like": "x" } } }),
         json!({ "where": { "rank": { "contains": [1] } } }),
+        json!({ "where": { "rank": { "contains": {} } } }),
+        json!({ "where": { "rank": { "where": {} } } }),
+        json!({ "where": { "rank": { "where": 1 } } }),
+        json!({ "where": { "rank": { "where": { "x": { "ge": 2 } } } } }),
         json!({ "where": { "any": [] } }),
         json!({ "where": { "all": [1] } }),
         json!({ "where": { "any": [[]] } }),
