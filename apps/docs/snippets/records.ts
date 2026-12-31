@@ -3,14 +3,18 @@ import { open } from "@byearlybird/starling-db/web";
 import type { DbError } from "@byearlybird/starling-db";
 
 // #region schema
-type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };
-type List = { name: string };
-type Order = {
-  address: { city: string; country: string };
-  items: { sku: string; quantity: number }[];
+type Todo = {
+  title: string;
+  done: boolean;
+  priority: number;
+  due?: string;
+  tags: string[];
+  place?: { name: string; city: string };
+  steps?: { title: string; done: boolean }[];
 };
+type List = { name: string };
 
-const db = await open<{ todos: Todo; lists: List; orders: Order }>("app.starling");
+const db = await open<{ todos: Todo; lists: List }>("app.starling");
 // #endregion
 
 // #region use
@@ -74,10 +78,12 @@ db.query("todos", {
 // #endregion
 
 // #region inside
-db.query("orders", { where: { address: { where: { city: "Berlin" } } } });
+db.query("todos", { where: { place: { where: { city: "Oslo" } } } });
 
-// Orders with an item that is both this product and two or more of it.
-db.query("orders", { where: { items: { contains: { sku: "mug", quantity: { gte: 2 } } } } });
+// To-dos with a step that is a call, and is not done.
+db.query("todos", {
+  where: { steps: { contains: { title: { startsWith: "Call" }, done: false } } },
+});
 // #endregion
 
 // #region order
