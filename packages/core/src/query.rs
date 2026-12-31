@@ -340,7 +340,6 @@ impl Filter {
         }
     }
 
-    /// Whether `text` is the JSON of an object whose fields match.
     fn matches_object(&self, text: &str) -> bool {
         serde_json::from_str::<BTreeMap<String, &RawValue>>(text)
             .is_ok_and(|fields| self.matches(&|name| fields.get(name).map(|value| value.get())))
