@@ -1,6 +1,6 @@
 [package]
 name = "starling-db"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "The embedded database for apps and agents, whose copies merge"
@@ -22,7 +22,8 @@ blake3 = "1"
 # encoding. Do not turn on "preserve_order" or "arbitrary_precision".
 # Without "float_roundtrip", it reads some numbers as the one beside them. A number would then change
 # when it is written, and another copy might refuse its record in a sync.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# "raw_value" keeps each field inside an object as text until a query tests it.
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 # Finds damage in the file: each page's checksum, which every read from the file checks. Damage is
 # not made up to collide, so a fast checksum finds it.

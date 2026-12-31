@@ -45,6 +45,18 @@ console.log(same); // true: both hold the same records
 One tab at a time can have the file. In a second tab, `open` rejects with `"busy"` after a second. The client
 of [Starling](https://github.com/byearlybird/starling) shares one database between tabs.
 
+A query can test the fields of an object with a nested `where`, and find an object in an array with
+`contains`:
+
+```ts
+db.query("orders", {
+  where: {
+    address: { where: { city: "Berlin" } },
+    items: { contains: { sku: "mug", quantity: { gte: 2 } } }, // one item that is both
+  },
+});
+```
+
 ## On a server
 
 `open` from `@byearlybird/starling-db/node` keeps the database in a file on disk, under Node or Bun. It needs no
