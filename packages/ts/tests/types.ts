@@ -14,8 +14,14 @@ type Todo = {
 interface List {
   name: string;
 }
+interface Folder {
+  name: string;
+  owner: { name: string; address?: { city: string } | null };
+  files: { name: string; bytes: number }[];
+  folders: Folder[];
+}
 
-declare const db: Db<{ todos: Todo; lists: List }>;
+declare const db: Db<{ todos: Todo; lists: List; folders: Folder }>;
 declare const untyped: Db;
 
 // A database's file is an OPFS handle, or any other object with the methods that `Db` calls on one.
@@ -65,6 +71,14 @@ db.count("todos", {
 });
 untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
 (db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
+db.query("folders", {
+  where: {
+    owner: { where: { name: "Ada", address: { where: { city: { startsWith: "B" } } } } },
+    files: { contains: { name: "a.txt", bytes: { gte: 10 } } },
+    folders: { contains: { folders: { contains: { name: "Deep" } } } },
+  },
+});
+untyped.query("anything", { where: { at: { where: { x: 1 } }, tags: { contains: { y: 2 } } } });
 const total: number = db.count("todos", {
   where: { done: false },
   orderBy: { due: "asc" },
@@ -123,6 +137,20 @@ db.query("todos", { where: { tags: { contains: 1 } } });
 db.query("todos", { where: { title: { contains: "Buy" } } });
 // @ts-expect-error an array put to a test other than contains
 db.query("todos", { where: { tags: { not: "home" } } });
+// @ts-expect-error a condition on an object without `where`
+db.query("folders", { where: { owner: { name: "Ada" } } });
+// @ts-expect-error a field that the object does not have
+db.query("folders", { where: { owner: { where: { age: 36 } } } });
+// @ts-expect-error a value of another type than the field's, two objects down
+db.query("folders", { where: { owner: { where: { address: { where: { city: 1 } } } } } });
+// @ts-expect-error a value of another type than the field's, in an array's objects
+db.query("folders", { where: { files: { contains: { bytes: "10" } } } });
+// @ts-expect-error an array of strings asked for an object
+db.query("todos", { where: { tags: { contains: { name: "home" } } } });
+// @ts-expect-error a field that holds no object
+db.query("todos", { where: { title: { where: { name: "Buy" } } } });
+// @ts-expect-error ordering by a field that holds an object
+db.query("folders", { orderBy: { owner: "asc" } });
 // @ts-expect-error a field the collection does not have, nested in an any
 db.query("todos", { where: { any: [{ done: true }, { finished: true }] } });
 // @ts-expect-error a value of another type than the field's, nested in an all

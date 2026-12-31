@@ -20,8 +20,7 @@ export type Json = Scalar | Json[] | { [key: string]: Json };
 export type Untyped = Record<string, Record<string, Json>>;
 
 /**
- * The fields of record type `T` that can hold a scalar. A query can filter, sort and count by these
- * fields.
+ * The fields of record type `T` that can hold a scalar. A query can sort by these fields.
  */
 export type ScalarField<T> = {
   [F in keyof T & string]-?: [Extract<T[F], Scalar>] extends [never] ? never : F;
@@ -45,24 +44,35 @@ export type TextTests<V> = [V] extends [never]
 export type Tests<V> = { not?: V; in?: V[] } & Range<Extract<V, string | number>> &
   TextTests<Extract<V, string>>;
 
-/** The one test of a field that holds an array `A`. It checks that a scalar is in the array. */
+/** The objects among the values that `V` can be. */
+type ObjectOf<V> = Exclude<V, Scalar | undefined | readonly unknown[]>;
+
+/** Conditions on the fields of the objects that `V` can be, or `never` if it can be none. */
+type WhereObject<V> = [ObjectOf<V>] extends [never] ? never : Where<ObjectOf<V>>;
+
+/**
+ * The one test of a field that holds an array `A`. It checks that a scalar is in the array, or an
+ * object that meets a `where`. One object must meet all of it.
+ */
 export type Contains<A extends readonly unknown[]> = [A] extends [never]
   ? never
-  : { contains: Extract<A[number], Scalar> };
+  : { contains: Extract<A[number], Scalar> | WhereObject<A[number]> };
+
+/**
+ * The one test of a field that holds an object. The object's own fields must meet the `where`,
+ * which can nest another for an object inside it.
+ */
+export type Within<V> = [ObjectOf<V>] extends [never] ? never : { where: WhereObject<V> };
 
 /**
  * What one field of type `V` must be. It must equal a value, or pass every test that the condition
- * names. A field that holds an array must hold the value.
+ * names. A field that holds an array or an object is tested by what is inside it.
  */
 export type Condition<V> =
   | Extract<V, Scalar>
   | ([Extract<V, Scalar>] extends [never] ? never : Tests<Extract<V, Scalar>>)
-  | Contains<Extract<V, readonly unknown[]>>;
-
-/** The fields of record type `T` that can hold an array. A query can ask what they contain. */
-export type ArrayField<T> = {
-  [F in keyof T & string]-?: [Extract<T[F], readonly unknown[]>] extends [never] ? never : F;
-}[keyof T & string];
+  | Contains<Extract<V, readonly unknown[]>>
+  | Within<V>;
 
 /**
  * What `any` or `all` holds. It is a list of `where`s. One of them (`any`) or every one (`all`)
@@ -73,7 +83,7 @@ type Joined<T, F> = F extends "any" | "all" ? Where<T>[] : string extends F ? Wh
 
 /** Conditions on a record's fields. All of them must hold. `any` and `all` nest `where`s. */
 export type Where<T> = {
-  [F in ScalarField<T> | ArrayField<T> | "any" | "all"]?:
+  [F in (keyof T & string) | "any" | "all"]?:
     | (F extends keyof T ? Condition<T[F]> : never)
     | Joined<T, F>;
 };

@@ -241,6 +241,9 @@ test("what a database holds is read as plain JavaScript", () => {
   expect(db.query("todos", { where: { tags: { contains: "errand" } } })).toEqual([
     { id: "a", values: milk },
   ]);
+  expect(db.query("todos", { where: { place: { where: { city: "Oslo" } } } })).toEqual([
+    { id: "a", values: milk },
+  ]);
   expect(db.query("todos").map(({ id }) => id)).toEqual(["a", "b"]);
   expect(db.collections()).toEqual(["todos"]);
   const device = expect.stringMatching(/^laptop-/);

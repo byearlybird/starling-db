@@ -2,8 +2,10 @@
 // The JSON form is documented in apps/docs (typescript/records.md). The parser refuses anything it
 // does not understand, rather than read it as matching more than was asked.
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
+use serde_json::value::RawValue;
 
 use crate::{Error, Result};
 
@@ -124,6 +126,21 @@ pub enum Filter {
         /// The value to look for.
         value: Scalar,
     },
+    /// The field holds an object that matches `filter`. An array of such objects does not match.
+    Object {
+        /// The object field to look in.
+        field: String,
+        /// What the object must match.
+        filter: Box<Filter>,
+    },
+    /// The field holds an array with an object among its elements that matches `filter`. One object
+    /// must match all of it.
+    ContainsObject {
+        /// The list field to look in.
+        field: String,
+        /// What the object must match.
+        filter: Box<Filter>,
+    },
 }
 
 /// Which way a sort runs.
@@ -218,9 +235,21 @@ impl Filter {
                     "startsWith" => Op::StartsWith,
                     "endsWith" => Op::EndsWith,
                     "includes" => Op::Includes,
+                    "where" => {
+                        let filter = Box::new(Filter::parse(bound)?);
+                        let field = field.clone();
+                        conditions.push(Filter::Object { field, filter });
+                        continue;
+                    }
+                    "contains" if bound.is_object() => {
+                        let filter = Box::new(Filter::parse(bound)?);
+                        let field = field.clone();
+                        conditions.push(Filter::ContainsObject { field, filter });
+                        continue;
+                    }
                     "contains" => {
                         let Some(value) = Scalar::of(bound) else {
-                            return invalid(format!("query contains on {field:?} requires a scalar"));
+                            return invalid(format!("query contains on {field:?} requires a scalar or a where"));
                         };
                         let field = field.clone();
                         conditions.push(Filter::Contains { field, value });
@@ -238,7 +267,11 @@ impl Filter {
                         conditions.push(Filter::Any(values.into_iter().map(|value| compare(Op::Eq, value)).collect()));
                         continue;
                     }
-                    _ => return invalid(format!("unknown query operator {operator:?} on {field:?}")),
+                    _ => {
+                        return invalid(format!(
+                            "unknown query operator {operator:?} on {field:?} (to test a field inside an object, use where)"
+                        ));
+                    }
                 };
                 let value = match (op, Scalar::of(bound)) {
                     (Op::Ne, Some(value)) => value,
@@ -275,6 +308,12 @@ impl Filter {
                 };
                 elements.iter().any(|element| Scalar::of(element).as_ref() == Some(value))
             }
+            Filter::Object { field, filter } => json(field).is_some_and(|text| filter.matches_object(text)),
+            Filter::ContainsObject { field, filter } => {
+                let elements = json(field).map(serde_json::from_str::<Vec<&RawValue>>);
+                let Some(Ok(elements)) = elements else { return false };
+                elements.iter().any(|element| filter.matches_object(element.get()))
+            }
             Filter::Compare { field, op, value: bound } => {
                 let Some(value) = json(field).and_then(Scalar::parse) else {
                     return false;
@@ -299,6 +338,12 @@ impl Filter {
                 }
             }
         }
+    }
+
+    /// Whether `text` is the JSON of an object whose fields match.
+    fn matches_object(&self, text: &str) -> bool {
+        serde_json::from_str::<BTreeMap<String, &RawValue>>(text)
+            .is_ok_and(|fields| self.matches(&|name| fields.get(name).map(|value| value.get())))
     }
 }
 
