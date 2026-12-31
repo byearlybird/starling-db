@@ -15,7 +15,7 @@
       "name": "docs",
       "dependencies": {
         "@byearlybird/starling-db": "0.8.1",
-        "@byearlybird/ui": "0.9.0",
+        "@byearlybird/ui": "0.10.0",
         "@fontsource-variable/besley": "^6.0.1",
         "@fontsource-variable/geist-mono": "^6.0.2",
         "@fontsource-variable/schibsted-grotesk": "^6.0.2",
@@ -56,7 +56,7 @@
 
     "@byearlybird/starling-db": ["@byearlybird/starling-db@workspace:packages/ts"],
 
-    "@byearlybird/ui": ["@byearlybird/ui@0.9.0", "", { "dependencies": { "@base-ui/react": "1.10.0", "@phosphor-icons/react": "^2.1.10", "class-variance-authority": "^0.7.1" }, "peerDependencies": { "react": "^19.2.8", "react-dom": "^19.2.8", "tailwindcss": "^4.3.3" } }, "sha512-3om0bX4Xs4GCzoZt8NfNtm6DFGbjevqWBNs7kt6EOwFh0OKeBOAYl0IRZ4BllaUyOTZHDDaLdS48O5lYnTeosQ=="],
+    "@byearlybird/ui": ["@byearlybird/ui@0.10.0", "", { "dependencies": { "@base-ui/react": "1.10.0", "@phosphor-icons/react": "^2.1.10", "class-variance-authority": "^0.7.1" }, "peerDependencies": { "react": "^19.2.8", "react-dom": "^19.2.8", "tailwindcss": "^4.3.3" } }, "sha512-9ULD3Wj+dEYOaLmhuW73II6AmCVQ3pVpdIXWYIxCa9TwQHE64wfGXsgu3F5DHuIatenn9UzVmCSMUVnQiwnAIA=="],
 
     "@commitlint/cli": ["@commitlint/cli@21.3.0", "", { "dependencies": { "@commitlint/config-conventional": "21.3.0", "@commitlint/format": "21.3.0", "@commitlint/lint": "21.3.0", "@commitlint/load": "21.3.0", "@commitlint/read": "21.3.0", "@commitlint/types": "21.3.0", "tinyexec": "1.4.0", "yargs": "18.2.0" }, "bin": { "commitlint": "cli.js" } }, "sha512-64hJOwbVJJHG22QtHtJyyvksh9cvNN8fS6LhazEayjaR0vY20uug9RL5wMqyA7FV5sqfXC5PunyPMsxHqATRPA=="],
 

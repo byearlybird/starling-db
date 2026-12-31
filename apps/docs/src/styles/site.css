@@ -1,7 +1,7 @@
 /*
- * `@byearlybird/ui` holds the tokens and draws the components. This file adds StarlingDB's hue, and
- * styles what no component draws: the text of a page and its code. The library's `app.css` is left
- * out, as it stops the page scrolling.
+ * `@byearlybird/ui` holds the tokens, with the colors of its default theme, and draws the components.
+ * This file styles what no component draws: the text of a page and its code. The library's `app.css`
+ * is left out, as it stops the page scrolling.
  */
 @layer theme, base, components, utilities;
 @import "@fontsource-variable/besley";
@@ -11,12 +11,7 @@
 @source "..";
 
 @theme {
-  /* The same teal as Starling. */
-  --color-accent: light-dark(#0f766e, #5eead4);
-  --color-accent-hover: light-dark(#115e59, #99f6e4);
-  --color-accent-border: light-dark(#b5e3dc, #1f4a45);
-  --color-accent-fill: light-dark(#0d9488, var(--color-accent));
-  /* The library has no warning color, so this is its default accent. */
+  /* The library has no warning color. */
   --color-caution: light-dark(#a85412, #f6c16b);
   --color-caution-border: light-dark(#fcd9c5, #543e1a);
 
