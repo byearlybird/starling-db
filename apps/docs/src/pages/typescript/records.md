@@ -98,7 +98,14 @@ To match records that meet any one of several conditions, list them under `any`:
 
 ```
 
-A `where` can only test top-level fields, not fields nested inside an object.
+To test the fields of an object, nest a `where` in its condition. To find an object in an array, give
+`contains` conditions in place of a value. One object must meet them all:
+
+```ts snippet="records#inside"
+
+```
+
+You can nest these as deep as your data goes.
 
 ## Sort and page results
 
@@ -109,7 +116,8 @@ number of matches.
 
 ```
 
-Records that lack the sort field are left out of a sorted query.
+You can sort by top-level fields only, not by fields inside an object. Records that lack the sort field
+are left out of a sorted query.
 
 ## Performance and design
 

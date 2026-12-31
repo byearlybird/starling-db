@@ -5,8 +5,12 @@ import type { DbError } from "@byearlybird/starling-db";
 // #region schema
 type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };
 type List = { name: string };
+type Order = {
+  address: { city: string; country: string };
+  items: { sku: string; quantity: number }[];
+};
 
-const db = await open<{ todos: Todo; lists: List }>("app.starling");
+const db = await open<{ todos: Todo; lists: List; orders: Order }>("app.starling");
 // #endregion
 
 // #region use
@@ -67,6 +71,13 @@ db.query("todos", { where: { tags: { contains: "home" } } });
 db.query("todos", {
   where: { done: false, any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] },
 });
+// #endregion
+
+// #region inside
+db.query("orders", { where: { address: { where: { city: "Berlin" } } } });
+
+// Orders with an item that is both this product and two or more of it.
+db.query("orders", { where: { items: { contains: { sku: "mug", quantity: { gte: 2 } } } } });
 // #endregion
 
 // #region order
