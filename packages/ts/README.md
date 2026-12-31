@@ -49,10 +49,16 @@ A query can test the fields of an object with a nested `where`, and find an obje
 `contains`:
 
 ```ts
-db.query("orders", {
+type Todo = {
+  title: string;
+  place: { city: string };
+  steps: { title: string; done: boolean }[];
+};
+
+db.query("todos", {
   where: {
-    address: { where: { city: "Berlin" } },
-    items: { contains: { sku: "mug", quantity: { gte: 2 } } }, // one item that is both
+    place: { where: { city: "Oslo" } },
+    steps: { contains: { title: { startsWith: "Call" }, done: false } }, // one step that is both
   },
 });
 ```

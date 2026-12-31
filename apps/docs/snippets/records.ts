@@ -3,7 +3,15 @@ import { open } from "@byearlybird/starling-db/web";
 import type { DbError } from "@byearlybird/starling-db";
 
 // #region schema
-type Todo = { title: string; done: boolean; priority: number; due?: string; tags: string[] };
+type Todo = {
+  title: string;
+  done: boolean;
+  priority: number;
+  due?: string;
+  tags: string[];
+  place?: { name: string; city: string };
+  steps?: { title: string; done: boolean }[];
+};
 type List = { name: string };
 
 const db = await open<{ todos: Todo; lists: List }>("app.starling");
@@ -66,6 +74,15 @@ db.query("todos", { where: { tags: { contains: "home" } } });
 // Not done, and either urgent or due soon.
 db.query("todos", {
   where: { done: false, any: [{ priority: 3 }, { due: { lt: "2026-12-01" } }] },
+});
+// #endregion
+
+// #region inside
+db.query("todos", { where: { place: { where: { city: "Oslo" } } } });
+
+// To-dos with a step that is a call, and is not done.
+db.query("todos", {
+  where: { steps: { contains: { title: { startsWith: "Call" }, done: false } } },
 });
 // #endregion
 
