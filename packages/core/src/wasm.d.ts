@@ -44,11 +44,8 @@ export type TextTests<V> = [V] extends [never]
 export type Tests<V> = { not?: V; in?: V[] } & Range<Extract<V, string | number>> &
   TextTests<Extract<V, string>>;
 
-/** The objects among the values that `V` can be. */
-type ObjectOf<V> = Exclude<V, Scalar | undefined | readonly unknown[]>;
-
-/** Conditions on the fields of the objects that `V` can be, or `never` if it can be none. */
-type WhereObject<V> = [ObjectOf<V>] extends [never] ? never : Where<ObjectOf<V>>;
+// Distributes over a union, so that a query can test a field that only some of its objects have.
+type WhereObject<V> = V extends Scalar | undefined | readonly unknown[] ? never : Where<V>;
 
 /**
  * The one test of a field that holds an array `A`. It checks that a scalar is in the array, or an
@@ -62,7 +59,7 @@ export type Contains<A extends readonly unknown[]> = [A] extends [never]
  * The one test of a field that holds an object. The object's own fields must meet the `where`,
  * which can nest another for an object inside it.
  */
-export type Within<V> = [ObjectOf<V>] extends [never] ? never : { where: WhereObject<V> };
+export type Within<V> = [WhereObject<V>] extends [never] ? never : { where: WhereObject<V> };
 
 /**
  * What one field of type `V` must be. It must equal a value, or pass every test that the condition

@@ -19,6 +19,7 @@ interface Folder {
   owner: { name: string; address?: { city: string } | null };
   files: { name: string; bytes: number }[];
   folders: Folder[];
+  source: { kind: "upload"; device: string } | { kind: "link"; url: string };
 }
 
 declare const db: Db<{ todos: Todo; lists: List; folders: Folder }>;
@@ -77,6 +78,9 @@ db.query("folders", {
     files: { contains: { name: "a.txt", bytes: { gte: 10 } } },
     folders: { contains: { folders: { contains: { name: "Deep" } } } },
   },
+});
+db.query("folders", {
+  where: { source: { where: { kind: "link", url: { startsWith: "https" } } } },
 });
 untyped.query("anything", { where: { at: { where: { x: 1 } }, tags: { contains: { y: 2 } } } });
 const total: number = db.count("todos", {
