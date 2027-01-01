@@ -81,6 +81,10 @@ A file is open in one place at a time, and a second `open` throws `"busy"`. So o
 `db`. The path is used as it is. If part of it comes from outside, such as a user's ID, make sure that it cannot
 lead to another directory.
 
+`openFile`, from the same entry, opens a database in a file of your own: any object with `SyncFile`'s five
+methods, such as one that keeps its bytes in another store. Nothing locks such a file, so make sure that only one
+`db` has it.
+
 Outside a browser, the package needs Node 20.16 or later, or Bun.
 
 ## Errors
@@ -103,12 +107,12 @@ The codes are `"invalid"`, `"exists"`, `"not-found"`, `"deleted"`, `"version"`, 
 
 ## What is in the package
 
-| Import                             | What it holds                                                    |
-| ---------------------------------- | ---------------------------------------------------------------- |
-| `@byearlybird/starling-db/web`     | `open`, for a file in a browser, with `list` and `remove`        |
-| `@byearlybird/starling-db/node`    | `open`, for a file on disk, under Node and Bun                   |
-| `@byearlybird/starling-db`         | `openMemory`, for a database in memory, `sync`, and `memoryFile` |
-| `@byearlybird/starling-db/testing` | `checkFile`, which tests a file type of your own against a model |
+| Import                             | What it holds                                                                          |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| `@byearlybird/starling-db/web`     | `open`, for a file in a browser, with `list` and `remove`                              |
+| `@byearlybird/starling-db/node`    | `open`, for a file on disk, and `openFile`, for a file of your own, under Node and Bun |
+| `@byearlybird/starling-db`         | `openMemory`, for a database in memory, `sync`, and `memoryFile`                       |
+| `@byearlybird/starling-db/testing` | `checkFile`, which tests a file type of your own against a model                       |
 
 Two more exports are internal: `@byearlybird/starling-db/wasm` and `@byearlybird/starling-db/starling-db_bg.wasm`.
 The entries above set them up for you. Import them yourself only for a runtime that no entry covers, and expect them to change.

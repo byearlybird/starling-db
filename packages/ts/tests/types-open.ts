@@ -1,7 +1,7 @@
 // Checks the types of each entry. Nothing here runs. The file passes when the type checker finds no
 // error. Each `@ts-expect-error` line marks code the compiler must refuse.
-import { openMemory, sync } from "../src/index";
-import { open as openOnDisk } from "../src/node";
+import { memoryFile, openMemory, sync } from "../src/index";
+import { open as openOnDisk, openFile } from "../src/node";
 import { open as openInBrowser } from "../src/web";
 import type { Db, Json, Order, Scalar, ScalarField, SyncRequest, Untyped } from "../src/index";
 
@@ -21,6 +21,7 @@ void sync(phone, async () => ({}));
 
 const inBrowser: Promise<Db<Schema>> = openInBrowser<Schema>("app.starling", { device: "laptop" });
 const onDisk: Db<Schema> = openOnDisk<Schema>("/data/app.starling", { device: "server" });
+const inOwnFile: Db<Schema> = openFile<Schema>(memoryFile(), { device: "server" });
 void openMemory<Schema>({ device: "test", bytes: new Uint8Array(0) });
 // @ts-expect-error the device name goes in the options
 void openInBrowser<Schema>("app.starling", "laptop");
@@ -41,4 +42,4 @@ void openMemory<{ notes: Note }>();
 
 // The types an app needs to name what it passes and gets.
 export type Named = [Json, Order<Todo>, Scalar, ScalarField<Todo>, Untyped];
-export { same, inBrowser, onDisk };
+export { same, inBrowser, onDisk, inOwnFile };

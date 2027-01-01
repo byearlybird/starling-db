@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { memoryFile, openMemory } from "@byearlybird/starling-db";
-import { open } from "@byearlybird/starling-db/node";
+import type { SyncFile } from "@byearlybird/starling-db";
+import { open, openFile } from "@byearlybird/starling-db/node";
 import {
   existsSync,
   mkdtempSync,
@@ -142,4 +143,48 @@ test("a file that cannot be opened leaves no lock", () => {
   const missing = join(tmpdir(), `starling-missing-${crypto.randomUUID()}`, "user.starling");
   expect(() => open(missing)).toThrow(expect.objectContaining({ code: "not-found" }));
   expect(existsSync(`${missing}.lock`)).toBe(false);
+});
+
+test("a database lives in a file of one's own, which it closes once", () => {
+  let closeCount = 0;
+  const bytes = memoryFile();
+  const ownFile = (): SyncFile => ({
+    ...bytes,
+    close() {
+      closeCount++;
+    },
+  });
+
+  const db = openFile<Schema>(ownFile(), { device: "server" });
+  db.insert("todos", "a", { title: "Buy milk", done: false });
+  const root = db.root();
+  db.close();
+  expect(closeCount).toBe(1);
+
+  const again = openFile<Schema>(ownFile());
+  again.verify();
+  expect(again.root()).toBe(root);
+  again.close();
+  expect(closeCount).toBe(2);
+});
+
+test("a file of one's own that fails to open is closed once", () => {
+  let closeCount = 0;
+  const notADatabase: SyncFile = {
+    ...memoryFile(new TextEncoder().encode("not a database")),
+    close() {
+      closeCount++;
+    },
+  };
+  expect(() => openFile(notADatabase)).toThrow(expect.objectContaining({ code: "damaged" }));
+  expect(closeCount).toBe(1);
+
+  const unreadable: SyncFile = {
+    ...notADatabase,
+    read() {
+      throw new Error("the store is gone");
+    },
+  };
+  expect(() => openFile(unreadable)).toThrow(expect.objectContaining({ code: "io" }));
+  expect(closeCount).toBe(2);
 });

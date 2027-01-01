@@ -6,8 +6,8 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { sync } from "@byearlybird/starling-db";
-import { open } from "@byearlybird/starling-db/node";
+import { memoryFile, sync } from "@byearlybird/starling-db";
+import { open, openFile } from "@byearlybird/starling-db/node";
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), "starling-")), "user.starling");
 const opener = fileURLToPath(new URL("./disk-opener.js", import.meta.url));
@@ -34,6 +34,12 @@ const again = open(path, { device: "server" });
 again.verify();
 assert.equal(again.root(), laptop.root());
 again.close();
+
+// A copy in a file of one's own syncs too.
+const inOwnFile = openFile(memoryFile(), { device: "tablet" });
+await sync(inOwnFile, async (request) => laptop.answerSync(request));
+assert.equal(inOwnFile.root(), laptop.root());
+inOwnFile.close();
 laptop.close();
 
 // Many processes open one file at the same instant. Exactly one gets it, whether or not a process
