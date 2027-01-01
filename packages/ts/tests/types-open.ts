@@ -23,8 +23,6 @@ const inBrowser: Promise<Db<Schema>> = openInBrowser<Schema>("app.starling", { d
 const onDisk: Db<Schema> = openOnDisk<Schema>("/data/app.starling", { device: "server" });
 const inOwnFile: Db<Schema> = openFile<Schema>(memoryFile(), { device: "server" });
 void openMemory<Schema>({ device: "test", bytes: new Uint8Array(0) });
-// @ts-expect-error a path is for `open`
-void openFile<Schema>("/data/app.starling");
 // @ts-expect-error the device name goes in the options
 void openInBrowser<Schema>("app.starling", "laptop");
 

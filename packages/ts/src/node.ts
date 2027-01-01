@@ -33,9 +33,9 @@ export function open<Schema extends Collections<Schema> = Untyped>(
 
 /**
  * Opens the database in `file`, a file of your own, such as one that keeps its bytes in another
- * store. An empty file becomes an empty database. The file belongs to this database until `close`,
- * which closes the file once. Nothing locks it, as a `<path>.lock` does for `open`, so make sure
- * that nothing else reads or writes it meanwhile. If the database fails to open, the file is closed.
+ * store. An empty file becomes an empty database. The file belongs to this database, which closes
+ * it once: on `close`, or if it fails to open. Nothing locks it, as a `<path>.lock` does for `open`,
+ * so make sure that nothing else reads or writes it meanwhile.
  *
  * Test the file with `checkFile`, from `@byearlybird/starling-db/testing`, before a database goes
  * in it.
@@ -55,8 +55,8 @@ export function openFile<Schema extends Collections<Schema> = Untyped>(
 }
 
 /**
- * A database that fails to open may close its file twice: the core closes a file it could not read,
- * and `openDb` closes whatever is left.
+ * A database that fails to open can close its file twice: the core closes a file it could not read,
+ * and `openDb` then closes it again.
  */
 function closingOnce(file: SyncFile): SyncFile {
   let isClosed = false;

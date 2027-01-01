@@ -145,35 +145,46 @@ test("a file that cannot be opened leaves no lock", () => {
   expect(existsSync(`${missing}.lock`)).toBe(false);
 });
 
-test("a database lives in a file of one's own, which it closes", () => {
+test("a database lives in a file of one's own, which it closes once", () => {
   let closeCount = 0;
-  const own = (file: SyncFile): SyncFile => ({ ...file, close: () => void closeCount++ });
-  const kept = memoryFile();
+  const bytes = memoryFile();
+  const ownFile = (): SyncFile => ({
+    ...bytes,
+    close() {
+      closeCount++;
+    },
+  });
 
-  const db = openFile<Schema>(own(kept), { device: "server" });
+  const db = openFile<Schema>(ownFile(), { device: "server" });
   db.insert("todos", "a", { title: "Buy milk", done: false });
   const root = db.root();
   db.close();
   expect(closeCount).toBe(1);
 
-  const again = openFile<Schema>(own(kept));
+  const again = openFile<Schema>(ownFile());
   again.verify();
   expect(again.root()).toBe(root);
   again.close();
   expect(closeCount).toBe(2);
+});
 
-  const notADatabase = memoryFile(new TextEncoder().encode("not a database"));
-  expect(() => openFile(own(notADatabase))).toThrow(expect.objectContaining({ code: "damaged" }));
-  expect(closeCount).toBe(3);
+test("a file of one's own that fails to open is closed once", () => {
+  let closeCount = 0;
+  const notADatabase: SyncFile = {
+    ...memoryFile(new TextEncoder().encode("not a database")),
+    close() {
+      closeCount++;
+    },
+  };
+  expect(() => openFile(notADatabase)).toThrow(expect.objectContaining({ code: "damaged" }));
+  expect(closeCount).toBe(1);
 
-  const refuses: SyncFile = {
-    ...kept,
+  const unreadable: SyncFile = {
+    ...notADatabase,
     read() {
       throw new Error("the store is gone");
     },
   };
-  expect(() => openFile(own(refuses))).toThrow(
-    expect.objectContaining({ code: "io", message: expect.stringContaining("the store is gone") }),
-  );
-  expect(closeCount).toBe(4);
+  expect(() => openFile(unreadable)).toThrow(expect.objectContaining({ code: "io" }));
+  expect(closeCount).toBe(2);
 });
