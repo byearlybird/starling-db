@@ -47,6 +47,13 @@
 }
 
 @layer components {
+  /* In CSS, as the pages are rendered in pieces that a React provider would have to wrap each of. */
+  .lucide {
+    width: 1em;
+    height: 1em;
+    stroke-width: 1.5;
+  }
+
   body:has(#menu:popover-open) .menu-closed,
   body:not(:has(#menu:popover-open)) .menu-open {
     display: none;

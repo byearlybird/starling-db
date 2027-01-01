@@ -1,11 +1,11 @@
-import { CaretDownIcon, CircleHalfIcon } from "@phosphor-icons/react/dist/ssr";
+import { ChevronDownIcon, ContrastIcon } from "lucide-react";
 
 /** src/client/page.ts makes it work. */
 export function ThemeSelect() {
   return (
     <label className="relative flex items-center text-control font-normal">
       <span className="sr-only">Theme</span>
-      <CircleHalfIcon className="pointer-events-none absolute left-2" />
+      <ContrastIcon className="pointer-events-none absolute left-2" />
       <select
         data-theme-select
         autoComplete="off"
@@ -15,7 +15,7 @@ export function ThemeSelect() {
         <option value="light">Light</option>
         <option value="dark">Dark</option>
       </select>
-      <CaretDownIcon className="pointer-events-none absolute right-2" weight="bold" />
+      <ChevronDownIcon className="pointer-events-none absolute right-2 stroke-2" />
     </label>
   );
 }

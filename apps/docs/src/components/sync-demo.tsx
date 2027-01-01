@@ -1,5 +1,5 @@
 import { Button, Card, Checkbox, Input } from "@byearlybird/ui";
-import { XIcon } from "@phosphor-icons/react";
+import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CopyTitle, Wire } from "./demo-parts";
 import type { DemoReply, DemoRequest, DeviceName, DeviceState } from "./sync-demo-worker";

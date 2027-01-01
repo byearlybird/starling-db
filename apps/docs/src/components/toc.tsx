@@ -1,4 +1,4 @@
-import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr";
+import { ChevronRightIcon } from "lucide-react";
 import type { Heading } from "../markdown";
 
 type TocProps = { headings: Heading[] };
@@ -29,7 +29,7 @@ export function TocBar({ headings }: TocProps) {
         <summary className="flex h-(--toc-bar-height) cursor-pointer list-none items-center gap-2 px-4 text-label [&::-webkit-details-marker]:hidden">
           <span className="flex shrink-0 items-center gap-4 rounded-lg border border-border bg-bg py-2 pr-2 pl-3 group-open:border-accent hover:border-border-strong">
             On this page
-            <CaretRightIcon className="size-4 p-px group-open:rotate-90" weight="bold" />
+            <ChevronRightIcon className="size-4 p-px group-open:rotate-90 stroke-2" />
           </span>
           <span data-toc-current className="truncate">
             Overview

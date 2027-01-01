@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react/dist/ssr";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { highlight } from "../highlight";
 
 type CodeBlockProps = {

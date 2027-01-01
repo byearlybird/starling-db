@@ -1,5 +1,5 @@
 import { ButtonLink, Stat } from "@byearlybird/ui";
-import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr";
+import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { GITHUB_URL } from "../site";
@@ -93,7 +93,7 @@ function Question({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="group border-b border-border py-4">
       <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
-        <CaretRightIcon aria-hidden="true" className="size-3 group-open:rotate-90" weight="bold" />
+        <ChevronRightIcon aria-hidden="true" className="size-3 group-open:rotate-90 stroke-2" />
         {title}
       </summary>
       <p className="mt-4">{children}</p>

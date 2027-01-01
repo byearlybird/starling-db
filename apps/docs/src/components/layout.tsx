@@ -1,5 +1,5 @@
 import { Button, ButtonLink } from "@byearlybird/ui";
-import { ListIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react/dist/ssr";
+import { MenuIcon, SearchIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Heading } from "../markdown";
 import { GITHUB_URL, SITE_NAME, SITE_URL } from "../site";
@@ -88,7 +88,7 @@ function Header({ hasSidebar }: { hasSidebar: boolean }) {
         aria-label="Search"
         className="justify-self-start sidebar:w-52 sidebar:justify-start toc:w-72 print:hidden"
       >
-        <MagnifyingGlassIcon />
+        <SearchIcon />
         <span className="text-text-muted max-sidebar:hidden">Search</span>
         <kbd className="ms-auto font-sans text-caption text-text-muted max-sidebar:hidden">⌘K</kbd>
       </Button>
@@ -98,8 +98,8 @@ function Header({ hasSidebar }: { hasSidebar: boolean }) {
         aria-label="Menu"
         className="group grid size-8 cursor-pointer place-items-center sidebar:hidden print:hidden"
       >
-        <ListIcon className="menu-closed size-4" weight="bold" />
-        <XIcon className="menu-open size-4" weight="bold" />
+        <MenuIcon className="menu-closed size-4 stroke-2" />
+        <XIcon className="menu-open size-4 stroke-2" />
       </button>
       <div className="flex items-center gap-4 max-sidebar:hidden print:hidden">
         {/* A narrow screen has the pages of the docs in its menu instead. */}
