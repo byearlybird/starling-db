@@ -18,6 +18,10 @@ Import `open` for the place where your app runs:
 
 All three give you the same `Db`, whose calls return their results directly.
 
+Under Node and Bun, `openFile(file)` from `@byearlybird/starling-db/node` opens a database in a file
+of your own: any object with the five methods of `SyncFile`, such as one that keeps its bytes in
+another store. Nothing locks such a file, so make sure that only one `db` has it.
+
 ```ts snippet="sync#opens"
 
 ```

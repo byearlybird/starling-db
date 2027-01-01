@@ -148,7 +148,8 @@ const reply = db.answerSync(request); // for each request a device's `sync` send
 ### Files and tests
 
 A database's file can be any `SyncFile`: an object with five synchronous methods. `memoryFile` makes
-one. To check a file of your own, use `checkFile` from
+one, and `openFile` from `@byearlybird/starling-db/node` opens a database in one, under Node or Bun.
+To check a file of your own, use `checkFile` from
 `@byearlybird/starling-db/testing`. It tests the file against a model before you put a database in it.
 
 Where the tests are:
