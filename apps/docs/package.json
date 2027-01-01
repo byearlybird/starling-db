@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@byearlybird/starling-db": "0.9.0",
-    "@byearlybird/ui": "0.12.0",
+    "@byearlybird/ui": "0.13.0",
     "@fontsource-variable/besley": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.2",
     "@fontsource-variable/schibsted-grotesk": "^6.0.2",
