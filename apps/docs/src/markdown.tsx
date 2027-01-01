@@ -1,4 +1,4 @@
-import { WarningIcon } from "@phosphor-icons/react/dist/ssr";
+import { TriangleAlertIcon } from "lucide-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodeBlock } from "./components/code-block";
 import { snippet } from "./snippet";
@@ -52,7 +52,7 @@ function renderFence(lang: string, attributes: string, code: string): string {
 function withCautions(html: string): string {
   const title = renderToStaticMarkup(
     <p className="caution-title">
-      <WarningIcon aria-hidden="true" weight="bold" />
+      <TriangleAlertIcon aria-hidden="true" className="stroke-2" />
       Caution
     </p>,
   );
