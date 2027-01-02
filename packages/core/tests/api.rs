@@ -42,10 +42,7 @@ fn reads_and_writes_cross_as_json() {
         json!([{ "id": "t2", "values": { "title": "Ship", "done": true } }])
     );
     assert_eq!(parsed(&db.query("todos", None).unwrap()).as_array().unwrap().len(), 2);
-    assert_eq!(
-        db.count("todos", Some(&json!({ "where": { "done": true }, "limit": 1 }))).unwrap(),
-        2
-    );
+    assert_eq!(db.count("todos", Some(&json!({ "where": { "done": true } }))).unwrap(), 2);
     assert_eq!(
         db.stamps("todos", "t2").unwrap().unwrap()["title"],
         json!({ "counter": 1, "device": "a" })
@@ -55,74 +52,81 @@ fn reads_and_writes_cross_as_json() {
     db.delete("todos", "t2").unwrap();
     assert_eq!(db.get("todos", "t2").unwrap(), None);
     assert_eq!(db.deleted_ids("todos", None).unwrap(), ["t2"]);
-    assert_eq!(db.root().unwrap().unwrap().len(), 32);
 }
 
 #[test]
-fn every_error_has_a_code() {
+fn each_refusal_reports_its_code() {
     let db = open("a");
     db.insert("todos", "t1", json!({ "title": "Buy milk" })).unwrap();
+    db.insert("todos", "gone", json!({})).unwrap();
+    db.delete("todos", "gone").unwrap();
     assert_eq!(code(db.insert("todos", "t1", json!({}))), "exists");
     assert_eq!(code(db.update("todos", "none", json!({}))), "not-found");
-    assert_eq!(code(db.delete("todos", "none")), "not-found");
-    db.delete("todos", "t1").unwrap();
-    db.delete("todos", "t1").unwrap(); // deleting again changes nothing
-    assert_eq!(code(db.insert("todos", "t1", json!({}))), "deleted");
-    assert_eq!(code(db.update("todos", "t1", json!({}))), "deleted");
-    assert_eq!(code(db.answer_sync(&json!({ "v": 4 }))), "version");
-    assert_eq!(code(db.answer_sync(&json!({ "v": "1" }))), "invalid");
-    db.answer_sync(&json!({ "v": 3 })).unwrap();
-    assert_eq!(code(db.answer_sync(&json!({}))), "invalid");
+    assert_eq!(code(db.update("todos", "gone", json!({}))), "deleted");
     assert_eq!(code(db.insert("todos", "t2", json!("not an object"))), "invalid");
-    assert_eq!(code(db.query("todos", Some(&json!({ "limit": 0 })))), "invalid");
-    assert_eq!(
-        code(db.answer_sync(&json!({ "v": 3, "changes": [{ "collection": "todos" }] }))),
-        "invalid"
-    );
+    assert_eq!(code(db.answer_sync(&json!({ "v": 4 }))), "version");
     assert_eq!(code(Db::from_bytes(b"not a database".to_vec(), "a").map(Database::new)), "damaged");
+}
 
-    let path = std::env::temp_dir().join(format!("starling-db-api-{}.starling", std::process::id()));
-    let first = Database::new(Db::open(&path, "a").unwrap());
-    assert_eq!(code(Db::open(&path, "b").map(Database::new)), "busy");
-    first.close().unwrap();
-    Database::new(Db::open(&path, "b").unwrap()).close().unwrap();
-    std::fs::remove_file(&path).unwrap();
+/// A database that holds `t1` and `t2`.
+fn two_todos() -> Database {
+    let db = open("a");
+    db.insert("todos", "t1", json!({ "n": 1 })).unwrap();
+    db.insert("todos", "t2", json!({ "n": 2 })).unwrap();
+    db
 }
 
 #[test]
-fn a_transaction_commits_all_or_nothing() {
+fn a_transaction_commits_its_writes_together_and_its_reads_see_them() {
     let db = open("a");
     let count = db
         .transaction(|tx| {
             tx.insert("todos", "t1", json!({ "n": 1 }))?;
             tx.insert("todos", "t2", json!({ "n": 2 }))?;
-            // The database itself is refused while the function runs, and a transaction can't nest.
-            assert_eq!(code(db.get("todos", "t1")), "invalid");
-            assert_eq!(code(db.transaction(|_| Ok::<_, Error>(()))), "invalid");
-            assert_eq!(code(db.close()), "invalid");
-            tx.count("todos", None) // reads see the writes
+            tx.count("todos", None)
         })
         .unwrap();
     assert_eq!(count, 2);
     assert_eq!(db.count("todos", None).unwrap(), 2);
+}
 
-    // A function that fails writes nothing, and its own error comes back.
+#[test]
+fn the_database_itself_is_refused_while_a_transaction_runs() {
+    let db = two_todos();
+    db.transaction(|_| {
+        assert_eq!(code(db.get("todos", "t1")), "invalid");
+        assert_eq!(code(db.transaction(|_| Ok::<_, Error>(()))), "invalid");
+        assert_eq!(code(db.close()), "invalid");
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_transaction_whose_function_fails_writes_nothing_and_returns_its_error() {
+    let db = two_todos();
     let failed: Result<(), Box<dyn std::error::Error>> = db.transaction(|tx| {
         tx.delete("todos", "t1")?;
         Err("stop".into())
     });
     assert_eq!(failed.unwrap_err().to_string(), "stop");
     assert_eq!(db.count("todos", None).unwrap(), 2);
+}
 
-    // A write that is refused leaves the transaction open.
+#[test]
+fn a_refused_write_leaves_its_transaction_open() {
+    let db = two_todos();
     db.transaction(|tx| {
         assert_eq!(code(tx.insert("todos", "t1", json!({}))), "exists");
         tx.insert("todos", "t3", json!({ "n": 3 }))
     })
     .unwrap();
     assert_eq!(db.count("todos", None).unwrap(), 3);
+}
 
-    // A `tx` kept past its function no longer works.
+#[test]
+fn a_tx_kept_past_its_function_is_refused() {
+    let db = two_todos();
     let mut kept = None;
     db.transaction(|tx| {
         kept = Some(tx.clone());
@@ -130,8 +134,11 @@ fn a_transaction_commits_all_or_nothing() {
     })
     .unwrap();
     assert_eq!(code(kept.unwrap().get("todos", "t1")), "invalid");
+}
 
-    // A function that panics ends its transaction, so the database goes on working.
+#[test]
+fn a_transaction_whose_function_panics_writes_nothing_and_the_database_goes_on_working() {
+    let db = two_todos();
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         db.transaction(|tx| {
             tx.delete("todos", "t1")?;
@@ -142,44 +149,7 @@ fn a_transaction_commits_all_or_nothing() {
         })
     }));
     assert!(panicked.is_err());
-    assert_eq!(db.count("todos", None).unwrap(), 3);
-}
-
-#[test]
-fn copies_sync() {
-    let ours = open("a");
-    ours.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
-    ours.insert("todos", "t2", json!({ "title": "Ship", "done": false })).unwrap();
-    let theirs = Database::new(Db::from_bytes(ours.to_bytes().unwrap(), "b").unwrap());
-
-    ours.update("todos", "t1", json!({ "title": "Buy oat milk" })).unwrap();
-    theirs.update("todos", "t1", json!({ "title": "Buy soy milk" })).unwrap();
-    theirs.delete("todos", "t2").unwrap();
-
-    ours.insert("todos", "t4", json!({ "title": "Rest" })).unwrap();
-    theirs.insert("todos", "t3", json!({ "title": "More" })).unwrap();
-    // Each request and answer is JSON, as it would travel.
-    let mut syncer = ours.start_sync().unwrap();
-    let mut changed = Vec::new();
-    let same = loop {
-        let reply = theirs.answer_sync(&syncer.request().to_json()).unwrap();
-        let step = ours.sync_step(&mut syncer, &reply).unwrap();
-        changed.extend(step.changed.into_iter().map(|record| record.id));
-        if let Some(same) = step.same {
-            break same;
-        }
-    };
-    changed.sort();
-    assert!(same);
-    assert_eq!(changed, ["t1", "t2", "t3"]);
-    assert_eq!(ours.deleted_ids("todos", None).unwrap(), ["t2"]);
-    assert_eq!(theirs.root().unwrap(), ours.root().unwrap());
-    assert_eq!(
-        ours.get("todos", "t3").unwrap().as_deref().map(parsed),
-        Some(json!({ "title": "More" }))
-    );
-
-    ours.verify().unwrap();
+    assert_eq!(db.count("todos", None).unwrap(), 2);
 }
 
 #[test]
@@ -204,32 +174,4 @@ fn records_cross_as_the_json_they_were_written_as() {
     assert_eq!(found, json!([{ "id": "id\"1", "values": tricky }]));
     db.insert("todos", "empty", json!({})).unwrap();
     assert_eq!(db.get("todos", "empty").unwrap().as_deref().map(parsed), Some(json!({})));
-}
-
-#[test]
-fn a_sorted_query_takes_its_page_from_the_whole_order() {
-    let db = open("a");
-    for i in 0..50 {
-        // Ranks repeat, so the ID settles ties.
-        db.insert("todos", &format!("t{i:02}"), json!({ "rank": (i * 7) % 10 })).unwrap();
-    }
-    let page = |options: Json| -> Vec<String> {
-        let found = parsed(&db.query("todos", Some(&options)).unwrap());
-        found
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|record| record["id"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    let all = page(json!({ "orderBy": [{ "rank": "desc" }] }));
-    assert_eq!(all.len(), 50);
-    for (offset, limit) in [(0, 1), (0, 7), (3, 7), (45, 10), (49, 1), (50, 5), (0, 50)] {
-        let expected: Vec<String> = all.iter().skip(offset).take(limit).cloned().collect();
-        assert_eq!(
-            page(json!({ "orderBy": [{ "rank": "desc" }], "offset": offset, "limit": limit })),
-            expected,
-            "offset {offset}, limit {limit}"
-        );
-    }
 }

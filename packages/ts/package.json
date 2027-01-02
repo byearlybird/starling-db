@@ -51,7 +51,7 @@
   "scripts": {
     "prepack": "cp ../../LICENSE .",
     "build": "bun ../../scripts/build-core.ts",
-    "test": "bun check --no-script --strict --target es2022 --lib es2022,webworker --skipLibCheck tests/types.ts && bun test && node tests/node.js && node tests/node-main.js",
+    "test": "bun check tests/types.ts tests/types-open.ts && bun test && node --test tests/node.js tests/node-main.js",
     "test:browser": "node tests/tabs.js",
     "bench": "node bench/run.js"
   },

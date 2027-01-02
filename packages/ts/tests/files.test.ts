@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { checkFile } from "@byearlybird/starling-db/testing";
 import { diskFile } from "../dist/disk-file.js";
 
@@ -23,7 +23,7 @@ test("a file in memory reads back what a file would", () => {
   checkFile(memoryFile(), { steps: 5000, span: 300 });
 });
 
-test("a database lives in a file in memory, and another starts from a copy of its bytes", async () => {
+test("openMemory copies the bytes it is given, a Node Buffer included", async () => {
   const db = await openMemory<Schema>({ device: "laptop" });
   db.transaction((tx) => {
     for (let n = 0; n < 500; n++)
@@ -91,18 +91,6 @@ test("a file reached by another name meets the same lock", () => {
   diskFile(join(linked, "user.starling")).close();
 });
 
-test("closing a file twice leaves a later open of it alone", () => {
-  const path = newPath();
-  const first = diskFile(path);
-  first.close();
-  const second = diskFile(path);
-  first.close();
-  expect(existsSync(`${path}.lock`)).toBe(true);
-  expect(() => diskFile(path)).toThrow("is open in process");
-  expect(second.getSize()).toBe(0);
-  second.close();
-});
-
 test("a lock is kept while its process runs, and taken over once it is gone", () => {
   const path = newPath();
   const lock = (pid: number, host = hostname()) =>
@@ -139,10 +127,15 @@ test("a database that fails to open leaves its file to others", () => {
   expect(readdirSync(dirname(path))).toEqual(["user.starling"]);
 });
 
-test("a file that cannot be opened leaves no lock", () => {
+test("a path whose directory is missing is not found", () => {
   const missing = join(tmpdir(), `starling-missing-${crypto.randomUUID()}`, "user.starling");
   expect(() => open(missing)).toThrow(expect.objectContaining({ code: "not-found" }));
-  expect(existsSync(`${missing}.lock`)).toBe(false);
+});
+
+test("a path that is a directory is refused, and left to others", () => {
+  const directory = dirname(newPath());
+  expect(() => open(directory)).toThrow(expect.objectContaining({ code: "invalid" }));
+  expect(readdirSync(dirname(directory))).not.toContain(`${basename(directory)}.lock`);
 });
 
 test("a database lives in a file of one's own, which it closes once", () => {

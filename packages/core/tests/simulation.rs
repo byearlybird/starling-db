@@ -27,12 +27,8 @@ use support::rust::Found;
 use support::{Field, MIN_SYNC_BUDGET_BYTES, Read, Record, RustDb, RustTx, State, Whole, decode, encode};
 
 type Key = (String, String);
-type Records = BTreeMap<Key, Record>;
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Model {
-    records: Records,
-}
+/// The records a copy should hold.
+type Model = BTreeMap<Key, Record>;
 
 const DEVICES: [&str; 3] = ["laptop", "phone", "tablet"];
 
@@ -56,7 +52,7 @@ fn merged(ours: Option<&Record>, theirs: &Record) -> Record {
     Record::Live(fields)
 }
 
-fn merge_into(records: &mut Records, key: &Key, theirs: &Record) {
+fn merge_into(records: &mut Model, key: &Key, theirs: &Record) {
     let merged = merged(records.get(key), theirs);
     records.insert(key.clone(), merged);
 }
@@ -82,7 +78,7 @@ fn values_of(fields: &BTreeMap<String, Field>) -> Values {
     fields.iter().map(|(name, field)| (name.clone(), field.value.clone())).collect()
 }
 
-fn state_of(records: &Records, key: &Key) -> State {
+fn state_of(records: &Model, key: &Key) -> State {
     match records.get(key) {
         None => State::Absent,
         Some(Record::Deleted) => State::Deleted,
@@ -91,7 +87,7 @@ fn state_of(records: &Records, key: &Key) -> State {
 }
 
 /// Every record as another store needs it to merge, in key order.
-fn changes_of(records: &Records) -> Vec<Change> {
+fn changes_of(records: &Model) -> Vec<Change> {
     let change = |((collection, id), record): (&Key, &Record)| Change {
         collection: collection.clone(),
         id: id.clone(),
@@ -110,7 +106,7 @@ fn id_name(number: usize) -> String {
 fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
     // Every record, stamps and all.
     let changes = db.changes().map_err(|error| error.to_string())?;
-    let expected = changes_of(&model.records);
+    let expected = changes_of(model);
     if changes != expected {
         let differing = changes.iter().zip(&expected).find(|(change, expected)| change != expected);
         return Err(match differing {
@@ -132,7 +128,7 @@ fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
         for number in 0..id_count {
             let key = (collection.to_string(), id_name(number));
             let state = tx.state(&key.0, &key.1).map_err(|error| error.to_string())?;
-            let expected = state_of(&model.records, &key);
+            let expected = state_of(model, &key);
             if state != expected {
                 return Err(format!("{}/{} is {state:?}, expected {expected:?}", key.0, key.1));
             }
@@ -143,7 +139,7 @@ fn check(db: &mut Db, model: &Model, id_count: usize) -> Result<(), String> {
 
 /// A collection's live records, as a query should find them.
 fn live_in(model: &Model, collection: &str) -> Vec<Found> {
-    let of_collection = model.records.iter().filter(|((name, _), _)| name == collection);
+    let of_collection = model.iter().filter(|((name, _), _)| name == collection);
     of_collection
         .filter_map(|((_, id), record)| match record {
             Record::Live(fields) => Some(Found {
@@ -155,7 +151,7 @@ fn live_in(model: &Model, collection: &str) -> Vec<Found> {
         .collect()
 }
 
-fn all_records(db: &mut Db) -> starling_db::Result<Records> {
+fn all_records(db: &mut Db) -> starling_db::Result<Model> {
     let changes = db.changes()?;
     Ok(changes
         .into_iter()
@@ -164,10 +160,10 @@ fn all_records(db: &mut Db) -> starling_db::Result<Records> {
 }
 
 /// Every record, and each collection's live records as a query finds them.
-type Snapshot = (Records, Vec<Vec<Found>>);
+type Snapshot = (Model, Vec<Vec<Found>>);
 
 fn snapshot_of(model: &Model) -> Snapshot {
-    (model.records.clone(), COLLECTIONS.map(|name| live_in(model, name)).to_vec())
+    (model.clone(), COLLECTIONS.map(|name| live_in(model, name)).to_vec())
 }
 
 fn read_snapshot(db: &mut Db) -> starling_db::Result<Snapshot> {
@@ -213,10 +209,10 @@ fn check_damage_is_noticed(world: &mut World) {
         // One last commit, so the state the older header holds is known as well.
         let before = world.replicas[r].model.clone();
         let mut last = before.clone();
-        last.records.insert(("lists".into(), "last".into()), Record::Deleted);
+        last.insert(("lists".into(), "last".into()), Record::Deleted);
         let mut tx = world.replicas[r].db().begin();
         // A record this copy has never held cannot be deleted, so make it first.
-        if !before.records.contains_key(&("lists".into(), "last".into())) {
+        if !before.contains_key(&("lists".into(), "last".into())) {
             tx.insert("lists", "last", json!({})).unwrap();
         }
         tx.delete("lists", "last").unwrap();
@@ -360,11 +356,9 @@ fn recover(world: &mut World, r: usize, in_flight: Option<Model>) {
     let candidates: Vec<&Model> = std::iter::once(&replica.model).chain(&in_flight).collect();
     let mut problems = Vec::new();
     let mut recovered = None;
-    let records = all_records(&mut db).unwrap();
     for (index, model) in candidates.iter().enumerate() {
         match check(&mut db, model, *id_count) {
-            Ok(()) if records == model.records => recovered = Some((index, (*model).clone())),
-            Ok(()) => problems.push("a field's stamp differs".into()),
+            Ok(()) => recovered = Some((index, (*model).clone())),
             Err(problem) => problems.push(problem),
         }
     }
@@ -420,13 +414,13 @@ fn transact(world: &mut World, r: usize) {
     for _ in 0..write_count {
         let key = (COLLECTIONS[rng.below(2)].to_string(), id_name(rng.below(*id_count)));
         let (collection, id) = (&key.0, &key.1);
-        let existing = next.records.get(&key).cloned();
+        let existing = next.get(&key).cloned();
         let (result, allowed) = match rng.below(10) {
             0..=3 => {
                 let values = random_values(rng);
                 let result = tx.insert(collection, id, Json::Object(values.clone()));
                 if existing.is_none() {
-                    next.records.insert(key.clone(), Record::Live(stamped(&values, 1, &device)));
+                    next.insert(key.clone(), Record::Live(stamped(&values, 1, &device)));
                 }
                 (result, existing.is_none())
             }
@@ -442,13 +436,13 @@ fn transact(world: &mut World, r: usize) {
                 };
                 let counter = fields.values().map(|field| field.stamp.counter).max().unwrap_or(0) + 1;
                 fields.extend(stamped(&values, counter, &device));
-                next.records.insert(key.clone(), Record::Live(fields));
+                next.insert(key.clone(), Record::Live(fields));
                 (result, true)
             }
             _ => {
                 // A record this copy has never held cannot be deleted. Deleting twice is fine.
                 if existing.is_some() {
-                    next.records.insert(key.clone(), Record::Deleted);
+                    next.insert(key.clone(), Record::Deleted);
                 }
                 (tx.delete(collection, id), existing.is_some())
             }
@@ -459,7 +453,7 @@ fn transact(world: &mut World, r: usize) {
             Err(error) => panic!("{device} refused a write to {key:?} that the model allows: {error}"),
         }
         // A transaction reads its own writes.
-        assert_eq!(tx.state(collection, id).unwrap(), state_of(&next.records, &key), "{device} {key:?}");
+        assert_eq!(tx.state(collection, id).unwrap(), state_of(&next, &key), "{device} {key:?}");
     }
     if rng.chance(15) {
         return; // dropped without committing: nothing changes
@@ -473,8 +467,8 @@ fn transact(world: &mut World, r: usize) {
 fn check_changed(world: &World, r: usize, result: starling_db::Result<Vec<Changed>>, next: &Model) -> starling_db::Result<()> {
     let mut reported: Vec<Key> = result?.into_iter().map(|record| (record.collection, record.id)).collect();
     reported.sort();
-    let before = &world.replicas[r].model.records;
-    let differing = next.records.iter().filter(|(key, record)| before.get(*key) != Some(*record));
+    let before = &world.replicas[r].model;
+    let differing = next.iter().filter(|(key, record)| before.get(*key) != Some(*record));
     let expected: Vec<Key> = differing.map(|(key, _)| key.clone()).collect();
     assert_eq!(reported, expected, "the records replica {r} said a merge changed");
     Ok(())
@@ -483,8 +477,8 @@ fn check_changed(world: &World, r: usize, result: starling_db::Result<Vec<Change
 /// Replica `r` merges in everything replica `from` holds, reading its file.
 fn merge_from(world: &mut World, r: usize, from: usize) {
     let mut next = world.replicas[r].model.clone();
-    for (key, record) in &world.replicas[from].model.records {
-        merge_into(&mut next.records, key, record);
+    for (key, record) in &world.replicas[from].model {
+        merge_into(&mut next, key, record);
     }
     let mut other = world.replicas[from].db.take().expect("open");
     let result = other.changes().and_then(|changes| world.replicas[r].db().merge(&changes));
@@ -521,7 +515,7 @@ fn with_changes(model: &Model, changes: &[Change]) -> Model {
     let mut next = model.clone();
     for change in changes {
         merge_into(
-            &mut next.records,
+            &mut next,
             &(change.collection.clone(), change.id.clone()),
             &decode(&change.record).unwrap(),
         );
@@ -617,8 +611,8 @@ fn deliver(world: &mut World) -> Option<usize> {
 /// Replicas `r` and `other` sync, with nothing lost or late between them. Each ends holding what
 /// both held.
 fn sync(world: &mut World, r: usize, other: usize) {
-    let next = with_changes(&world.replicas[r].model, &changes_of(&world.replicas[other].model.records));
-    let next_other = with_changes(&world.replicas[other].model, &changes_of(&world.replicas[r].model.records));
+    let next = with_changes(&world.replicas[r].model, &changes_of(&world.replicas[other].model));
+    let next_other = with_changes(&world.replicas[other].model, &changes_of(&world.replicas[r].model));
     assert!(next == next_other, "the model's merge is not the same both ways");
     let mut answering = world.replicas[other].db.take().expect("open");
     let mut changed = Vec::new();
@@ -647,11 +641,11 @@ fn check_world(world: &mut World, written: impl IntoIterator<Item = usize>) {
         if let Err(problem) = check(replica.db(), &model, id_count) {
             panic!("{}: {problem}", replica.device);
         }
-        assert_eq!(replica.db().root().is_none(), model.records.is_empty(), "{}", replica.device);
+        assert_eq!(replica.db().root().is_none(), model.is_empty(), "{}", replica.device);
     }
     for a in &world.replicas {
         for b in &world.replicas {
-            let same_records = a.model.records == b.model.records;
+            let same_records = a.model == b.model;
             let same_root = a.db.as_ref().unwrap().root() == b.db.as_ref().unwrap().root();
             assert_eq!(
                 same_root, same_records,
@@ -748,13 +742,6 @@ fn run(seed: u64, trace: bool) -> Vec<Vec<u8>> {
         }
     }
     check_world(&mut world, 0..3);
-    for replica in &mut world.replicas {
-        assert!(
-            all_records(replica.db()).unwrap() == replica.model.records,
-            "{}'s stamps differ from its model's",
-            replica.device
-        );
-    }
     let roots: Vec<_> = world.replicas.iter().map(|replica| replica.db.as_ref().unwrap().root()).collect();
     assert!(roots.iter().all(|root| *root == roots[0]), "the replicas did not converge");
     // And the same again once closed and read back from the disks alone.

@@ -155,6 +155,7 @@ To check a file of your own, use `checkFile` from
 Where the tests are:
 
 - `packages/ts/tests/sync.test.ts` tests the sync.
+- `packages/ts/tests/db.test.ts` tests reads, writes and errors.
 - `packages/ts/tests/files.test.ts` tests files in memory and on disk.
 - `packages/ts/tests/node.js` runs a server's copy under Node, with processes that race to open one
   file.
