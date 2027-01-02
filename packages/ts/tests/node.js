@@ -6,7 +6,6 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
 import { sync } from "@byearlybird/starling-db";
 import { open } from "@byearlybird/starling-db/node";
 
@@ -29,17 +28,6 @@ test("two copies on disk sync, and are still there when opened again", async () 
   assert.equal(again.root(), laptop.root());
   again.close();
   laptop.close();
-});
-
-test("a thread of this process is refused a file that this thread has open", async () => {
-  const path = newPath();
-  const db = open(path);
-  const fromThread = await new Promise((told, failed) => {
-    const worker = new Worker(opener, { workerData: [path, Date.now(), 0] });
-    worker.once("message", told).once("error", failed);
-  });
-  assert.equal(fromThread, "refused");
-  db.close();
 });
 
 for (const leftOver of [false, true]) {

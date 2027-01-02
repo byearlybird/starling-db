@@ -1,18 +1,17 @@
 // A helper that tests/node.js runs many copies of at once. It opens the named file, keeps it open
-// a moment, and reports whether it got the file.
-// As a thread, it reports to the thread that started it. As a process, it prints the result.
-import { isMainThread, parentPort, workerData } from "node:worker_threads";
+// a moment, and prints whether it got the file.
 import { open } from "@byearlybird/starling-db/node";
 
-const [path, startAtMs, holdMs] = isMainThread ? process.argv.slice(2) : workerData;
-const say = (message) => (isMainThread ? console.log(message) : parentPort.postMessage(message));
+const [path, startAtMs, holdMs] = process.argv.slice(2);
 
 // Every opener waits for the same instant, so that they reach the lock together.
 while (Date.now() < Number(startAtMs));
 try {
   const db = open(path);
-  say("opened");
+  console.log("opened");
   setTimeout(() => db.close(), Number(holdMs));
 } catch (error) {
-  say(/is open in process|is being opened/.test(String(error)) ? "refused" : `failed: ${error}`);
+  console.log(
+    /is open in process|is being opened/.test(String(error)) ? "refused" : `failed: ${error}`,
+  );
 }

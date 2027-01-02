@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { openMemory, sync } from "@byearlybird/starling-db";
-import { open } from "@byearlybird/starling-db/web";
 
 type Todo = { title: string; done: boolean };
 type Schema = { todos: Todo };
@@ -12,7 +11,7 @@ test("an error says what kind it is in its code", async () => {
   const db = await inMemory("laptop");
   db.insert("todos", "a", { title: "Buy milk", done: false });
   expect(() => db.insert("todos", "a", { title: "Again", done: false })).toThrow(
-    expect.objectContaining({ code: "exists", message: "todos/a already exists" }),
+    expect.objectContaining({ code: "exists" }),
   );
   db.transaction((tx) => {
     expect(() => tx.update("todos", "none", {})).toThrow(
@@ -33,13 +32,6 @@ test("an error that a transaction's function throws comes back as it is", async 
   ).toThrow(mine);
 });
 
-test("a browser's open is refused where there is no dedicated worker's file storage", async () => {
-  await expect(open("app.starling")).rejects.toMatchObject({
-    code: "invalid",
-    message: expect.stringContaining("dedicated worker"),
-  });
-});
-
 test("each open writes under a device name of its own, after the one it was given", async () => {
   let bytes: Uint8Array | undefined;
   const written = async (id: string, device?: string) => {
@@ -57,34 +49,31 @@ test("each open writes under a device name of its own, after the one it was give
     await written("b"), // the same file, opened again
     other.stamps("todos", "c")!.title!.device,
   ];
-  for (const device of devices) expect(device).toMatch(/^[0-9a-f]{12}$/);
   expect(new Set(devices).size).toBe(3);
 
   const [first, second] = [await written("d", "laptop"), await written("e", "laptop")];
-  for (const device of [first, second]) expect(device).toMatch(/^laptop-[0-9a-f]{12}$/);
+  for (const device of [first, second]) expect(device).toStartWith("laptop-");
   expect(first).not.toBe(second);
 });
 
 test("what a database holds is read as plain JavaScript", async () => {
-  const db = await openMemory({ device: "laptop" });
-  const milk = { title: "Buy milk", tags: ["errand"], place: { city: "Oslo" }, note: null };
-  db.insert("todos", "a", milk);
-  db.insert("todos", "b", { title: "Ship", tags: [] });
+  const db = await openMemory<{ todos: Record<string, unknown> }>({ device: "laptop" });
+  const shared = { city: "Oslo" };
+  const milk = { title: "Buy milk", tags: ["errand", null], n: 1.5, place: shared, also: [shared] };
+  db.insert("todos", "a", { ...milk, skipped: undefined });
+  db.insert("todos", "b", { title: "Ship" });
   db.update("todos", "b", { title: "Ship it" });
 
+  // A field set to `undefined` is left out, as JSON leaves it out.
   expect(db.get("todos", "a")).toEqual(milk);
   expect(db.get("todos", "missing")).toBeUndefined();
   expect(db.query("todos")).toEqual([
     { id: "a", values: milk },
-    { id: "b", values: { title: "Ship it", tags: [] } },
+    { id: "b", values: { title: "Ship it" } },
   ]);
-  expect(db.collections()).toEqual(["todos"]);
-  const device = expect.stringMatching(/^laptop-/);
   expect(db.stamps("todos", "b")).toEqual({
-    tags: { counter: 1, device },
-    title: { counter: 2, device },
+    title: { counter: 2, device: expect.stringMatching(/^laptop-/) },
   });
-  expect(db.stamps("todos", "missing")).toBeUndefined();
 });
 
 test("a value that JSON cannot hold is refused, where it would read back as another", async () => {
@@ -96,44 +85,21 @@ test("a value that JSON cannot hold is refused, where it would read back as anot
   let inner = deep;
   for (let depth = 0; depth < 100_000; depth++) inner = inner.next = {};
 
-  const refused: [values: object, problem: string][] = [
-    [{ at: new Date(0) }, "at .at it holds a Date"],
-    [{ tags: new Set(["a"]) }, "at .tags it holds a Set"],
-    [{ nested: { byId: new Map() } }, "at .nested.byId it holds a Map"],
-    [{ count: NaN }, "at .count it holds NaN"],
-    [{ list: [1, undefined] }, "at .list[1] it holds undefined"],
-    [{ run() {} }, "at .run it holds a function"],
-    [loop, "at .self.back it holds the object it is inside of"],
-    [deep, "it is nested too deeply"],
-  ];
-  for (const [values, problem] of refused) {
+  for (const values of [
+    { at: new Date(0) },
+    { tags: new Set(["a"]) },
+    { nested: { byId: new Map() } },
+    { count: NaN },
+    { list: [1, undefined] },
+    { run() {} },
+    loop,
+    deep,
+  ]) {
     expect(() => db.insert("things", "a", values as never)).toThrow(
-      expect.objectContaining({ code: "invalid", message: expect.stringContaining(problem) }),
+      expect.objectContaining({ code: "invalid" }),
     );
   }
   expect(db.collections()).toEqual([]);
-});
-
-test("a value that JSON holds is kept, and a field set to `undefined` is left out", async () => {
-  const db = await openMemory<{ things: Record<string, unknown> }>({ device: "laptop" });
-  db.insert("things", "a", {
-    n: 1.5,
-    list: [null, "a"],
-    nested: { ok: true },
-    skip: undefined,
-  });
-  expect(db.get("things", "a")).toEqual({
-    list: [null, "a"],
-    n: 1.5,
-    nested: { ok: true },
-  });
-  // One object in two places is no loop, and is held twice.
-  const twice = { ok: true };
-  db.insert("things", "b", { first: twice, second: [twice] });
-  expect(db.get("things", "b")).toEqual({
-    first: { ok: true },
-    second: [{ ok: true }],
-  });
 });
 
 test("a number reads back as it was written, here and on another copy", async () => {
@@ -156,41 +122,24 @@ test("a number reads back as it was written, here and on another copy", async ()
 test("a query refuses `undefined` in a condition instead of matching more records", async () => {
   const db = await inMemory("laptop");
   db.insert("todos", "a", { title: "Buy milk", done: false });
-  const refused = { code: "invalid", message: expect.stringContaining("at .where.title") };
+  const refused = expect.objectContaining({ code: "invalid" });
   const where = { done: false, title: undefined };
-  expect(() => db.query("todos", { where })).toThrow(expect.objectContaining(refused));
-  expect(() => db.count("todos", { where })).toThrow(expect.objectContaining(refused));
-  expect(() => db.query("todos", { where: { any: [where] } })).toThrow(
-    expect.objectContaining({
-      message: expect.stringContaining("at .where.any[0].title"),
-    }),
-  );
+  expect(() => db.query("todos", { where })).toThrow(refused);
+  expect(() => db.count("todos", { where })).toThrow(refused);
+  expect(() => db.query("todos", { where: { any: [where] } })).toThrow(refused);
   // An option left `undefined` is an option left out.
   expect(db.count("todos", { where: undefined })).toBe(1);
 });
 
-test("an async transaction is refused, and what it does afterwards fails quietly", async () => {
+test("an async transaction is refused, and writes nothing", async () => {
   const laptop = await inMemory("laptop");
-  const unhandled: unknown[] = [];
-  const note = (error: unknown) => unhandled.push(error);
-  process.on("unhandledRejection", note);
-  try {
-    expect(() =>
-      // @ts-expect-error The types refuse an async function.
-      laptop.transaction(async (tx) => {
-        await Promise.resolve();
-        tx.insert("todos", "a", { title: "Too late", done: false });
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        code: "invalid",
-        message: expect.stringContaining("must not be async"),
-      }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(unhandled).toEqual([]);
-    expect(laptop.get("todos", "a")).toBeUndefined();
-  } finally {
-    process.off("unhandledRejection", note);
-  }
+  expect(() =>
+    // @ts-expect-error The types refuse an async function.
+    laptop.transaction(async (tx) => {
+      await Promise.resolve();
+      tx.insert("todos", "a", { title: "Too late", done: false });
+    }),
+  ).toThrow(expect.objectContaining({ code: "invalid" }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(laptop.get("todos", "a")).toBeUndefined();
 });

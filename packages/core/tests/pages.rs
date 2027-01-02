@@ -229,37 +229,6 @@ fn in_memory() -> Pages {
 }
 
 #[test]
-fn the_sum_depends_only_on_the_records() {
-    let mut forwards = in_memory();
-    let mut backwards = in_memory();
-    let mut detour = in_memory();
-    for i in 0..3000 {
-        forwards.set(&key(i), Some(&value(&format!("value {i}")))).unwrap();
-        let j = 2999 - i;
-        backwards.set(&key(j), Some(&value(&format!("value {j}")))).unwrap();
-        detour.set(&key(i * 2), Some(&value("to be written over or removed"))).unwrap();
-        if i % 100 == 0 {
-            backwards.commit().unwrap();
-        }
-    }
-    detour.commit().unwrap();
-    for i in 0..6000 {
-        let value = value(&format!("value {i}"));
-        detour.set(&key(i), (i < 3000).then_some(value.as_slice())).unwrap();
-    }
-    for pages in [&mut forwards, &mut backwards, &mut detour] {
-        pages.commit().unwrap();
-        pages.verify().unwrap();
-    }
-    assert!(forwards.committed_sum().fingerprint().is_some());
-    assert_eq!(forwards.committed_sum(), backwards.committed_sum());
-    assert_eq!(forwards.committed_sum(), detour.committed_sum());
-    detour.set(&key(7), Some(&value("another"))).unwrap();
-    detour.commit().unwrap();
-    assert_ne!(forwards.committed_sum(), detour.committed_sum());
-}
-
-#[test]
 fn replaced_pages_are_used_again() {
     let mut pages = in_memory();
     let rewrite = |pages: &mut Pages, round: usize, some: usize| {

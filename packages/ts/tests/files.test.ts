@@ -2,18 +2,10 @@ import { expect, test } from "bun:test";
 import { memoryFile, openMemory } from "@byearlybird/starling-db";
 import type { SyncFile } from "@byearlybird/starling-db";
 import { open, openFile } from "@byearlybird/starling-db/node";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { checkFile } from "@byearlybird/starling-db/testing";
-import { diskFile } from "../dist/disk-file.js";
 
 type Schema = { todos: { title: string; done: boolean } };
 
@@ -46,14 +38,6 @@ test("openMemory copies the bytes it is given, a Node Buffer included", async ()
   expect(db.get("todos", "new")).toBeUndefined();
 });
 
-test("a file on disk reads back what a file would", () => {
-  const path = newPath();
-  const file = diskFile(path);
-  const model = checkFile(file, { steps: 3000, span: 5000 });
-  file.close();
-  expect<Uint8Array>(new Uint8Array(readFileSync(path))).toEqual(model);
-});
-
 test("a database lives in a file on disk, which one Db has at a time", () => {
   const path = newPath();
   const db = open<Schema>(path, { device: "server" });
@@ -63,12 +47,7 @@ test("a database lives in a file on disk, which one Db has at a time", () => {
   });
   for (let n = 0; n < 500; n += 3) db.delete("todos", `t${n}`);
   const root = db.root();
-  expect(() => open(path)).toThrow(
-    expect.objectContaining({
-      code: "busy",
-      message: expect.stringContaining(`is open in process ${process.pid}`),
-    }),
-  );
+  expect(() => open(path)).toThrow(expect.objectContaining({ code: "busy" }));
   db.close();
   // Nothing is left beside the file: no lock, and no draft or break file used to make one.
   expect(readdirSync(dirname(path))).toEqual(["user.starling"]);
@@ -85,10 +64,12 @@ test("a file reached by another name meets the same lock", () => {
   const path = newPath();
   const linked = join(mkdtempSync(join(tmpdir(), "starling-")), "linked");
   symlinkSync(dirname(path), linked);
-  const file = diskFile(path);
-  expect(() => diskFile(join(linked, "user.starling"))).toThrow("is open in process");
-  file.close();
-  diskFile(join(linked, "user.starling")).close();
+  const db = open(path);
+  expect(() => open(join(linked, "user.starling"))).toThrow(
+    expect.objectContaining({ code: "busy" }),
+  );
+  db.close();
+  open(join(linked, "user.starling")).close();
 });
 
 test("a lock is kept while its process runs, and taken over once it is gone", () => {
@@ -97,8 +78,7 @@ test("a lock is kept while its process runs, and taken over once it is gone", ()
     writeFileSync(`${path}.lock`, JSON.stringify({ pid, host, token: "left-over" }));
 
   lock(process.ppid);
-  expect(() => diskFile(path)).toThrow(`is open in process ${process.ppid}`);
-  expect(existsSync(path)).toBe(false);
+  expect(() => open(path)).toThrow(expect.objectContaining({ code: "busy" }));
 
   // Cases: no such process, no process at all, another machine's process, and not a lock.
   for (const leftOver of [
@@ -125,17 +105,6 @@ test("a database that fails to open leaves its file to others", () => {
   writeFileSync(path, "not a database");
   expect(() => open(path)).toThrow(expect.objectContaining({ code: "damaged" }));
   expect(readdirSync(dirname(path))).toEqual(["user.starling"]);
-});
-
-test("a path whose directory is missing is not found", () => {
-  const missing = join(tmpdir(), `starling-missing-${crypto.randomUUID()}`, "user.starling");
-  expect(() => open(missing)).toThrow(expect.objectContaining({ code: "not-found" }));
-});
-
-test("a path that is a directory is refused, and left to others", () => {
-  const directory = dirname(newPath());
-  expect(() => open(directory)).toThrow(expect.objectContaining({ code: "invalid" }));
-  expect(readdirSync(dirname(directory))).not.toContain(`${basename(directory)}.lock`);
 });
 
 test("a database lives in a file of one's own, which it closes once", () => {

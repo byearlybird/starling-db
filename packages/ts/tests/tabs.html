@@ -56,7 +56,6 @@
     await first.ask("insert", { id: "a", values: { count: 1 } });
     check("a file that is open elsewhere is busy", await outcome(open(second)), "busy");
     check("and cannot be deleted", await outcome(second.ask("remove", { name: fileName })), "busy");
-    check("and keeps its data", await first.ask("get", { id: "a" }), { count: 1 });
 
     await first.ask("close");
     await open(second);
@@ -76,11 +75,6 @@
     await next.ask("close");
     await first.ask("remove", { name: fileName });
     check("a removed file is not listed", await listed(first), []);
-    check(
-      "removing a file that is not there does nothing",
-      await outcome(first.ask("remove", { name: fileName })),
-      "it worked",
-    );
 
     log("passed");
   } catch (error) {

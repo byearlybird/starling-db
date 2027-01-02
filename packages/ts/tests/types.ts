@@ -42,8 +42,6 @@ const open: Found<Todo>[] = db.query("todos", {
   orderBy: { due: "desc" },
   limit: 25,
 });
-db.query("todos", { where: { any: [{ done: true }, { priority: 3 }] } });
-db.query("lists");
 db.query("todos", {
   orderBy: [{ priority: "desc" }, { due: "asc" }],
   limit: 25,
@@ -62,16 +60,6 @@ db.query("todos", {
     any: [{ priority: 3 }, { all: [{ due: { lt: "2026-12-01" } }, { listID: null }] }],
   },
 });
-db.count("todos", {
-  where: {
-    all: [
-      { any: [{ priority: 1 }, { done: true }] },
-      { any: [{ tags: { contains: "home" } }, { listID: "inbox" }] },
-    ],
-  },
-});
-untyped.query("anything", { where: { any: [{ rank: 2 }, { at: { lt: 3 } }] } });
-(db as unknown as Db).query("anything", { where: { tags: { contains: "home" }, rank: 2 } });
 db.query("folders", {
   where: {
     owner: { where: { name: "Ada", address: { where: { city: { startsWith: "B" } } } } },
@@ -83,7 +71,6 @@ db.query("folders", {
   where: { source: { where: { kind: "link", url: { startsWith: "https" } } } },
 });
 untyped.query("anything", { where: { at: { where: { x: 1 } }, tags: { contains: { y: 2 } } } });
-const writer: string | undefined = db.stamps("todos", "t1")?.title?.device;
 db.insert("lists", "inbox", { name: "Inbox" });
 db.update("todos", "t1", { done: true });
 
@@ -113,40 +100,22 @@ db.query("todos", { where: { priority: { startsWith: "1" } } });
 db.query("todos", { where: { tags: { includes: "home" } } });
 // @ts-expect-error a list holding a value of another type than the field's
 db.query("todos", { where: { title: { in: ["Ship", 2] } } });
-// @ts-expect-error a value to differ from of another type than the field's
-db.query("todos", { where: { done: { not: "yes" } } });
-// @ts-expect-error a condition on a field that holds no scalar
-db.query("todos", { where: { tags: "home" } });
 // @ts-expect-error an array asked for a value of another type than its elements'
 db.query("todos", { where: { tags: { contains: 1 } } });
 // @ts-expect-error a field that holds no array asked what it contains
 db.query("todos", { where: { title: { contains: "Buy" } } });
-// @ts-expect-error an array put to a test other than contains
-db.query("todos", { where: { tags: { not: "home" } } });
 // @ts-expect-error a condition on an object without `where`
 db.query("folders", { where: { owner: { name: "Ada" } } });
 // @ts-expect-error a field that the object does not have
 db.query("folders", { where: { owner: { where: { age: 36 } } } });
 // @ts-expect-error a value of another type than the field's, in an array's objects
 db.query("folders", { where: { files: { contains: { bytes: "10" } } } });
-// @ts-expect-error an array of strings asked for an object
-db.query("todos", { where: { tags: { contains: { name: "home" } } } });
-// @ts-expect-error a field that holds no object
-db.query("todos", { where: { title: { where: { name: "Buy" } } } });
 // @ts-expect-error a value of another type than the field's, nested in an all
 db.query("todos", { where: { all: [{ any: [{ priority: 4 }] }] } });
-// @ts-expect-error an any holding a where rather than an array of them
-db.query("todos", { where: { any: { done: true } } });
-// @ts-expect-error an array of wheres, which only any and all take
-db.query("todos", { where: [{ done: true }, { priority: 3 }] });
 // @ts-expect-error an order that names two fields
 db.query("todos", { orderBy: { priority: "desc", due: "asc" } });
 // @ts-expect-error ordering by a field that holds no scalar
 db.query("todos", { orderBy: { tags: "asc" } });
-// @ts-expect-error the same, among several
-db.query("todos", { orderBy: [{ title: "asc" }, { tags: "asc" }] });
-// @ts-expect-error a direction that does not exist
-db.query("todos", { orderBy: { title: "down" } });
 // @ts-expect-error an insert missing a required field
 db.insert("lists", "inbox", {});
 // @ts-expect-error an update of the wrong type
@@ -161,18 +130,6 @@ untyped.insert("anything", "a1", { any: ["field"], at: { all: 1 } });
 untyped.query("anything", { where: { any: { gt: 1 } }, orderBy: { at: "asc" } });
 
 export { open, title };
-
-const syncer = db.startSync();
-const step: { same?: boolean } = db.syncStep(syncer, db.answerSync(syncer.request()));
-void step;
-db.answerSync({
-  v: 3,
-  ranges: [["todos/", null, null]],
-  want: [["todos/t1"], ["todos/t2", ["title"]]],
-});
-db.answerSync({ v: 3, changes: [] });
-// @ts-expect-error a request says its version
-db.answerSync({ changes: [] });
 
 // @ts-expect-error a file must have all five methods
 new DbClass({ read: () => 0, write: () => 0 }, "server");

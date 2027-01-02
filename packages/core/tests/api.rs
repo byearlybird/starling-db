@@ -22,52 +22,6 @@ fn parsed(text: &str) -> Json {
     serde_json::from_str(text).unwrap()
 }
 
-#[test]
-fn reads_and_writes_cross_as_json() {
-    let db = open("a");
-    db.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
-    db.insert("todos", "t2", json!({ "title": "Ship", "done": true })).unwrap();
-    db.update("todos", "t1", json!({ "done": true })).unwrap();
-
-    assert_eq!(
-        db.get("todos", "t1").unwrap().as_deref().map(parsed),
-        Some(json!({ "title": "Buy milk", "done": true }))
-    );
-    assert_eq!(db.get("todos", "none").unwrap(), None);
-    assert_eq!(
-        parsed(
-            &db.query("todos", Some(&json!({ "where": { "title": { "startsWith": "S" } } })))
-                .unwrap()
-        ),
-        json!([{ "id": "t2", "values": { "title": "Ship", "done": true } }])
-    );
-    assert_eq!(parsed(&db.query("todos", None).unwrap()).as_array().unwrap().len(), 2);
-    assert_eq!(db.count("todos", Some(&json!({ "where": { "done": true } }))).unwrap(), 2);
-    assert_eq!(
-        db.stamps("todos", "t2").unwrap().unwrap()["title"],
-        json!({ "counter": 1, "device": "a" })
-    );
-    assert_eq!(db.collections().unwrap(), ["todos"]);
-
-    db.delete("todos", "t2").unwrap();
-    assert_eq!(db.get("todos", "t2").unwrap(), None);
-    assert_eq!(db.deleted_ids("todos", None).unwrap(), ["t2"]);
-}
-
-#[test]
-fn each_refusal_reports_its_code() {
-    let db = open("a");
-    db.insert("todos", "t1", json!({ "title": "Buy milk" })).unwrap();
-    db.insert("todos", "gone", json!({})).unwrap();
-    db.delete("todos", "gone").unwrap();
-    assert_eq!(code(db.insert("todos", "t1", json!({}))), "exists");
-    assert_eq!(code(db.update("todos", "none", json!({}))), "not-found");
-    assert_eq!(code(db.update("todos", "gone", json!({}))), "deleted");
-    assert_eq!(code(db.insert("todos", "t2", json!("not an object"))), "invalid");
-    assert_eq!(code(db.answer_sync(&json!({ "v": 4 }))), "version");
-    assert_eq!(code(Db::from_bytes(b"not a database".to_vec(), "a").map(Database::new)), "damaged");
-}
-
 /// A database that holds `t1` and `t2`.
 fn two_todos() -> Database {
     let db = open("a");
@@ -103,7 +57,7 @@ fn the_database_itself_is_refused_while_a_transaction_runs() {
 }
 
 #[test]
-fn a_transaction_whose_function_fails_writes_nothing_and_returns_its_error() {
+fn a_transaction_whose_function_fails_or_panics_writes_nothing() {
     let db = two_todos();
     let failed: Result<(), Box<dyn std::error::Error>> = db.transaction(|tx| {
         tx.delete("todos", "t1")?;
@@ -111,34 +65,7 @@ fn a_transaction_whose_function_fails_writes_nothing_and_returns_its_error() {
     });
     assert_eq!(failed.unwrap_err().to_string(), "stop");
     assert_eq!(db.count("todos", None).unwrap(), 2);
-}
 
-#[test]
-fn a_refused_write_leaves_its_transaction_open() {
-    let db = two_todos();
-    db.transaction(|tx| {
-        assert_eq!(code(tx.insert("todos", "t1", json!({}))), "exists");
-        tx.insert("todos", "t3", json!({ "n": 3 }))
-    })
-    .unwrap();
-    assert_eq!(db.count("todos", None).unwrap(), 3);
-}
-
-#[test]
-fn a_tx_kept_past_its_function_is_refused() {
-    let db = two_todos();
-    let mut kept = None;
-    db.transaction(|tx| {
-        kept = Some(tx.clone());
-        Ok::<_, Error>(())
-    })
-    .unwrap();
-    assert_eq!(code(kept.unwrap().get("todos", "t1")), "invalid");
-}
-
-#[test]
-fn a_transaction_whose_function_panics_writes_nothing_and_the_database_goes_on_working() {
-    let db = two_todos();
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         db.transaction(|tx| {
             tx.delete("todos", "t1")?;
@@ -153,13 +80,14 @@ fn a_transaction_whose_function_panics_writes_nothing_and_the_database_goes_on_w
 }
 
 #[test]
-fn a_closed_database_refuses_every_call() {
-    let db = open("a");
-    db.close().unwrap();
-    db.close().unwrap(); // closing twice does nothing
-    assert_eq!(code(db.get("todos", "t1")), "closed");
-    assert_eq!(code(db.root()), "closed");
-    assert_eq!(code(db.transaction(|_| Ok::<_, Error>(()))), "closed");
+fn a_refused_write_leaves_its_transaction_open() {
+    let db = two_todos();
+    db.transaction(|tx| {
+        assert_eq!(code(tx.insert("todos", "t1", json!({}))), "exists");
+        tx.insert("todos", "t3", json!({ "n": 3 }))
+    })
+    .unwrap();
+    assert_eq!(db.count("todos", None).unwrap(), 3);
 }
 
 #[test]

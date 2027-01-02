@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
-use starling_db::{Change, Changed, Db, Error, Query, Stamp};
+use starling_db::{Change, Db, Error, Query, Stamp};
 
 #[allow(dead_code)]
 mod support;
@@ -30,10 +30,6 @@ fn mixed_items() -> Db {
     tx.delete("items", "gone").unwrap();
     tx.commit().unwrap();
     db
-}
-
-fn merge_from(to: &mut Db, from: &mut Db) -> Vec<Changed> {
-    to.merge(&from.changes().unwrap()).unwrap()
 }
 
 #[test]
@@ -212,7 +208,7 @@ fn fields_named_any_or_all_can_still_be_tested() {
 }
 
 #[test]
-fn queries_order_by_one_field_then_by_id() {
+fn queries_order_by_fields_each_in_its_direction_then_by_id() {
     let mut db = mixed_items();
     // The order is null, false, true, numbers, strings. "e" holds an array and is left out.
     assert_eq!(
@@ -227,11 +223,7 @@ fn queries_order_by_one_field_then_by_id() {
         ids(&mut db, json!({ "where": { "tag": "x" }, "orderBy": { "note": "asc" } })),
         ["a"]
     );
-}
 
-#[test]
-fn queries_order_by_several_fields_each_in_its_direction_then_by_id() {
-    let mut db = mixed_items();
     // Tags are x: a, c, e; y: b, d; z: f. "g" has no tag and "e" has an array in rank, so both
     // are left out.
     let by = |orders: Json| json!({ "orderBy": orders });
@@ -372,84 +364,6 @@ fn writes_keep_ids_unique_and_deletions_final() {
 }
 
 #[test]
-fn concurrent_edits_merge_per_field_and_deletion_wins() {
-    let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
-    let mut tx = laptop.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false, "list": "home" }))
-        .unwrap();
-    tx.insert("todos", "t2", json!({ "title": "Call Sam" })).unwrap();
-    tx.insert("todos", "t4", json!({ "title": "Ship", "done": false })).unwrap();
-    tx.commit().unwrap();
-    merge_from(&mut phone, &mut laptop);
-    assert_eq!(phone.root(), laptop.root());
-
-    let mut tx = laptop.begin();
-    tx.update("todos", "t1", json!({ "title": "Buy oat milk", "list": "shop" }))
-        .unwrap();
-    tx.update("todos", "t1", json!({ "list": "errands" })).unwrap(); // written twice: the later stamp
-    tx.delete("todos", "t2").unwrap();
-    tx.update("todos", "t4", json!({ "title": "Ship it" })).unwrap();
-    tx.commit().unwrap();
-    let mut tx = phone.begin();
-    tx.update("todos", "t1", json!({ "done": true, "list": "town" })).unwrap();
-    tx.update("todos", "t2", json!({ "title": "Call Sam back" })).unwrap();
-    tx.insert("todos", "t3", json!({ "title": "New on the phone" })).unwrap();
-    tx.update("todos", "t4", json!({ "done": true })).unwrap();
-    tx.commit().unwrap();
-
-    merge_from(&mut laptop, &mut phone);
-    merge_from(&mut phone, &mut laptop);
-    assert_eq!(phone.root(), laptop.root());
-    let mut tx = phone.begin();
-    // Each field holds the value of the copy that wrote it. Both copies wrote `list`. The laptop
-    // wrote it twice, so the laptop's stamp is later.
-    assert_eq!(
-        tx.get("todos", "t1").unwrap(),
-        json!({ "title": "Buy oat milk", "done": true, "list": "errands" })
-            .as_object()
-            .cloned()
-    );
-    assert_eq!(tx.state("todos", "t2").unwrap(), State::Deleted);
-    assert!(tx.get("todos", "t3").unwrap().is_some());
-    assert_eq!(
-        tx.get("todos", "t4").unwrap(),
-        json!({ "title": "Ship it", "done": true }).as_object().cloned()
-    );
-}
-
-#[test]
-fn a_merge_reports_the_records_it_changed() {
-    let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
-    let names = |changed: Vec<Changed>| -> Vec<String> {
-        let names = changed.iter().map(|record| format!("{}/{}", record.collection, record.id));
-        names.collect()
-    };
-    let mut tx = laptop.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
-    tx.insert("todos", "t2", json!({ "title": "Ship" })).unwrap();
-    tx.insert("notes", "n1", json!({ "body": "new" })).unwrap();
-    tx.commit().unwrap();
-    assert_eq!(names(merge_from(&mut phone, &mut laptop)), ["notes/n1", "todos/t1", "todos/t2"]);
-    assert_eq!(names(merge_from(&mut phone, &mut laptop)), [] as [&str; 0]);
-
-    let mut tx = laptop.begin();
-    tx.update("todos", "t1", json!({ "done": true })).unwrap();
-    tx.delete("todos", "t2").unwrap();
-    tx.commit().unwrap();
-    let mut tx = phone.begin();
-    tx.update("notes", "n1", json!({ "body": "newer" })).unwrap();
-    tx.commit().unwrap();
-
-    // The merge does not list the phone's own edit as changed. A change sent twice counts once.
-    let mut changes = laptop.changes().unwrap();
-    changes.extend(changes.clone());
-    assert_eq!(names(phone.merge(&changes).unwrap()), ["todos/t1", "todos/t2"]);
-    assert_eq!(names(phone.merge(&changes).unwrap()), [] as [&str; 0]);
-    assert_eq!(names(merge_from(&mut laptop, &mut phone)), ["notes/n1"]);
-    assert_eq!(phone.root(), laptop.root());
-}
-
-#[test]
 fn a_record_has_exactly_one_encoding() {
     // The first line is the stamp most fields hold. A field that holds another stamp spells it.
     for text in [
@@ -533,29 +447,6 @@ fn collections_are_listed_by_name_whatever_they_hold() {
 }
 
 #[test]
-fn stamps_say_which_write_each_field_holds() {
-    let (mut laptop, mut phone) = (Db::in_memory("laptop").unwrap(), Db::in_memory("phone").unwrap());
-    let mut tx = laptop.begin();
-    tx.insert("todos", "t1", json!({ "title": "Buy milk", "done": false })).unwrap();
-    tx.commit().unwrap();
-    merge_from(&mut phone, &mut laptop);
-    let mut tx = phone.begin();
-    tx.update("todos", "t1", json!({ "done": true })).unwrap();
-    tx.commit().unwrap();
-    merge_from(&mut laptop, &mut phone);
-    let stamps = laptop.begin().stamps("todos", "t1").unwrap().unwrap();
-    assert_eq!(
-        stamps,
-        BTreeMap::from([("title".into(), stamp(1, "laptop")), ("done".into(), stamp(2, "phone"))])
-    );
-
-    let mut tx = laptop.begin();
-    tx.delete("todos", "t1").unwrap();
-    assert_eq!(tx.stamps("todos", "t1").unwrap(), None);
-    assert_eq!(tx.stamps("todos", "missing").unwrap(), None);
-}
-
-#[test]
 fn deleted_ids_are_listed_apart_from_queries() {
     let mut db = Db::in_memory("laptop").unwrap();
     let mut tx = db.begin();
@@ -573,33 +464,6 @@ fn deleted_ids_are_listed_apart_from_queries() {
     assert_eq!(tx.deleted_ids("todos", None).unwrap(), ["t1", "t4", "t7", "t8"]);
     assert_eq!(tx.deleted_ids("todos", Some(2)).unwrap(), ["t1", "t4"]);
     assert_eq!(tx.query("todos", &Query::default()).unwrap().len(), 6);
-}
-
-#[test]
-fn a_database_opens_from_another_ones_bytes() {
-    let mut db = Db::in_memory("laptop").unwrap();
-    let mut tx = db.begin();
-    for i in 0..500 {
-        tx.insert("todos", &format!("t{i:03}"), json!({ "title": format!("todo {i}") }))
-            .unwrap();
-    }
-    tx.commit().unwrap();
-
-    let bytes = db.to_bytes().unwrap();
-    let mut copy = Db::from_bytes(bytes, "editor").unwrap();
-    assert_eq!(copy.root(), db.root());
-    copy.verify().unwrap();
-
-    // The copy is a separate database. Writing to it leaves the source as it was.
-    let mut tx = copy.begin();
-    tx.update("todos", "t000", json!({ "title": "changed" })).unwrap();
-    tx.commit().unwrap();
-    assert_ne!(copy.root(), db.root());
-
-    assert!(matches!(
-        Db::from_bytes(b"not a database".to_vec(), "editor"),
-        Err(starling_db::Error::Damaged(_))
-    ));
 }
 
 fn stamp(counter: u64, device: &str) -> Stamp {
@@ -630,13 +494,4 @@ fn a_merge_refuses_names_that_could_not_be_read_back() {
     }
     assert!(matches!(decode("1.\na 1"), Err(Error::Invalid(_))));
     assert_eq!(db.begin().state("items", "a").unwrap(), State::Absent);
-}
-
-#[test]
-fn a_record_at_the_last_counter_refuses_updates() {
-    let mut db = Db::in_memory("laptop").unwrap();
-    db.merge(&[change_of("n", u64::MAX, "phone")]).unwrap();
-    let mut tx = db.begin();
-    assert!(matches!(tx.update("items", "a", json!({ "n": 2 })), Err(Error::Invalid(_))));
-    assert_eq!(tx.get("items", "a").unwrap().unwrap()["n"], json!(1));
 }

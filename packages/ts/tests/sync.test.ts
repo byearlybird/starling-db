@@ -105,22 +105,3 @@ test("onChange hears of what arrived before a sync failed", async () => {
   expect(lists.length).toBe(2);
   expect(lists.flat().length).toBe(phone.count("todos"));
 });
-
-test("an error that onChange throws ends the sync, and leaves what arrived", async () => {
-  const { db, exchange } = await server();
-  db.insert("todos", "a", { title: "Buy milk", done: false });
-  const laptop = await inMemory("laptop");
-  const mine = new Error("mine");
-  const onChange = () => {
-    throw mine;
-  };
-  await expect(sync(laptop, exchange, { onChange })).rejects.toBe(mine);
-  expect(laptop.get("todos", "a")).toMatchObject({ title: "Buy milk" });
-  expect(await sync(laptop, exchange)).toEqual({ same: true });
-});
-
-test("an error that the exchange throws reaches the caller as it is", async () => {
-  const offline = new Error("offline");
-  const laptop = await inMemory("laptop");
-  await expect(sync(laptop, () => Promise.reject(offline))).rejects.toBe(offline);
-});

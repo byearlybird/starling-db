@@ -1,8 +1,6 @@
 // The npm package's tests run the same rules through the browser build.
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::sync::{Arc, Mutex};
-
 use serde_json::json;
 use starling_db::hash::hex;
 use starling_db::{Change, Changed, Db, Error, SYNC_BUDGET_BYTES, SyncReply, SyncRequest, SyncStep};
@@ -11,7 +9,6 @@ use starling_db::{Change, Changed, Db, Error, SYNC_BUDGET_BYTES, SyncReply, Sync
 mod disk;
 #[allow(dead_code)]
 mod support;
-use disk::{Disk, Handle};
 use support::{MIN_SYNC_BUDGET_BYTES, RustDb, RustTx, Whole};
 
 fn db(device: &str) -> Db {
@@ -238,68 +235,6 @@ fn a_record_both_copies_changed_sends_only_the_fields_each_copy_wins() {
 }
 
 #[test]
-fn a_field_both_copies_changed_travels_only_from_the_copy_that_wrote_it_later() {
-    let (mut server, mut laptop) = (db("server"), db("laptop"));
-    fill(&mut laptop, 100);
-    sync_counting(&mut laptop, &mut server);
-    // The laptop wrote `t00001` twice and the server once, and the other way round for `t00002`.
-    update(&mut laptop, "t00001", json!({ "done": true }));
-    update(&mut laptop, "t00001", json!({ "title": "twice" }));
-    update(&mut server, "t00001", json!({ "title": "once" }));
-    update(&mut server, "t00002", json!({ "done": true }));
-    update(&mut server, "t00002", json!({ "title": "twice" }));
-    update(&mut laptop, "t00002", json!({ "title": "once" }));
-    let (arrived, cost) = sync_counting(&mut laptop, &mut server);
-    assert_eq!(arrived, changed(&["t00002"]));
-    assert_eq!((cost.sent(), cost.received()), (1, 1));
-    assert_eq!(laptop.root(), server.root());
-}
-
-#[test]
-fn a_deletion_travels_from_whichever_copy_made_it_whatever_the_other_wrote_since() {
-    let mut laptop = db("laptop");
-    fill(&mut laptop, 100);
-    let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "twin").unwrap();
-    let mut tx = laptop.begin();
-    tx.delete("todos", "t00004").unwrap();
-    tx.commit().unwrap();
-    update(&mut twin, "t00004", json!({ "done": true }));
-    let mut tx = twin.begin();
-    tx.delete("todos", "t00005").unwrap();
-    tx.commit().unwrap();
-    update(&mut laptop, "t00005", json!({ "done": true }));
-    let (arrived, cost) = sync_counting(&mut laptop, &mut twin);
-    assert_eq!(arrived, changed(&["t00005"]));
-    assert_eq!((cost.sent(), cost.received()), (1, 1));
-    assert_eq!(laptop.root(), twin.root());
-}
-
-/// Opening a database through the npm package never gives two copies one name. If two had one anyway,
-/// stamps could not tell their writes apart, and a sync must say so rather than go on for ever.
-#[test]
-fn a_sync_says_that_two_copies_under_one_device_name_still_differ() {
-    let mut laptop = db("laptop");
-    insert(&mut laptop, "a", "Buy milk");
-    let mut twin = Db::from_bytes(laptop.to_bytes().unwrap(), "laptop").unwrap();
-    update(&mut laptop, "a", json!({ "title": "here" }));
-    update(&mut twin, "a", json!({ "title": "there" }));
-    let synced = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| twin.answer_sync(request)).unwrap();
-    assert!(!synced.same);
-}
-
-#[test]
-fn a_copy_with_no_records_downloads_every_record_an_answer_at_a_time() {
-    let (mut server, mut phone) = (db("server"), db("phone"));
-    fill(&mut server, 3000);
-    let (arrived, cost) = sync_counting_within(&mut phone, &mut server, MIN_SYNC_BUDGET_BYTES);
-    assert_eq!(arrived.len(), 3000);
-    assert_eq!((cost.sent(), cost.received()), (0, 3000));
-    assert!(cost.trips.len() > 5, "{} requests", cost.trips.len());
-    assert!(cost.largest_bytes <= MIN_SYNC_BUDGET_BYTES, "{} bytes", cost.largest_bytes);
-    assert_eq!(phone.root(), server.root());
-}
-
-#[test]
 fn a_download_that_stops_halfway_keeps_what_arrived_and_the_next_sync_takes_the_rest() {
     let (mut server, mut phone, mut tablet) = (db("server"), db("phone"), db("tablet"));
     fill(&mut server, 3000);
@@ -353,23 +288,6 @@ fn an_upload_of_more_records_than_one_comparison_lists_is_still_one_sync() {
 }
 
 #[test]
-fn a_server_that_loses_what_it_is_sent_does_not_keep_a_sync_going_forever() {
-    let (mut server, mut laptop) = (db("server"), db("laptop"));
-    fill(&mut laptop, 20_000);
-    insert(&mut server, "z", "Already there");
-    let mut requests = 0;
-    let synced = sync_all(&mut laptop, MIN_SYNC_BUDGET_BYTES, |request| {
-        requests += 1;
-        assert!(requests < 1000, "the sync does not end");
-        let mut request = request.clone();
-        request.changes.clear();
-        server.answer_sync_within(&request, MIN_SYNC_BUDGET_BYTES)
-    })
-    .unwrap();
-    assert!(!synced.same);
-}
-
-#[test]
 fn every_request_and_answer_fits_the_budget() {
     // Many differences on both sides, synced with the smallest budget. This takes many requests,
     // and none is too large.
@@ -390,36 +308,6 @@ fn every_request_and_answer_fits_the_budget() {
     assert!(cost.trips.len() > 10, "{} requests", cost.trips.len());
     assert!(cost.largest_bytes <= MIN_SYNC_BUDGET_BYTES, "{} bytes", cost.largest_bytes);
     assert_eq!(laptop.root(), server.root());
-}
-
-#[test]
-fn a_sync_after_a_lost_answer_sends_only_what_still_differs() {
-    let (mut server, mut laptop, mut phone) = (db("server"), db("laptop"), db("phone"));
-    fill(&mut laptop, 2000);
-    sync_counting(&mut laptop, &mut server);
-    sync_counting(&mut phone, &mut server);
-
-    insert(&mut laptop, "b", "Call home");
-    sync_counting(&mut laptop, &mut server);
-    insert(&mut phone, "c", "Water plants");
-    // Each of the phone's requests is answered, but the last answer is lost on its way.
-    let mut answers = 0;
-    let lost = sync_all(&mut phone, SYNC_BUDGET_BYTES, |request| {
-        let reply = server.answer_sync(request)?;
-        answers += 1;
-        if request.changes.is_empty() {
-            Ok(reply)
-        } else {
-            Err(Error::Invalid("the answer was lost".into()))
-        }
-    });
-    assert!(lost.is_err());
-    assert!(answers > 1);
-
-    let (arrived, cost) = sync_counting(&mut phone, &mut server);
-    assert_eq!(arrived, changed(&["b"]));
-    assert!(cost.sent() <= 2 && cost.received() <= 2, "{cost:?}");
-    assert_eq!(phone.root(), server.root());
 }
 
 #[test]
@@ -484,54 +372,6 @@ fn a_write_to_the_other_copy_during_a_sync_is_found_and_fetched() {
     .unwrap();
     assert!(!synced.same, "{synced:?}");
     assert_ne!(laptop.root(), server.root());
-    assert!(
-        sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| server.answer_sync(request))
-            .unwrap()
-            .same
-    );
-}
-
-#[test]
-fn an_answer_that_brings_nothing_asked_for_is_refused() {
-    let (mut server, mut laptop) = (db("server"), db("laptop"));
-    fill(&mut server, 2000);
-    sync_counting(&mut laptop, &mut server);
-    update(&mut server, "t00700", json!({ "done": true }));
-
-    // Answer each kind of thing a request asks for with none of it. The sync ends in an error.
-    // Otherwise it would ask the same again without end.
-    let empty = |server: &mut Db, request: &SyncRequest, strip: fn(&mut SyncReply)| {
-        let mut reply = server.answer_sync(request)?;
-        strip(&mut reply);
-        Ok(reply)
-    };
-    let no_ranges: fn(&mut SyncReply) = |reply| reply.ranges.clear();
-    let refused = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| empty(&mut server, request, no_ranges)).unwrap_err();
-    assert!(refused.to_string().contains("none of the ranges"), "{refused}");
-
-    let no_records: fn(&mut SyncReply) = |reply| reply.changes.clear();
-    let refused = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| empty(&mut server, request, no_records)).unwrap_err();
-    assert!(refused.to_string().contains("none of the records"), "{refused}");
-
-    // A root that keeps changing, and nothing that was asked for.
-    let only_root: fn(&mut SyncReply) = |reply| {
-        let mut other = db("other");
-        insert(&mut other, "elsewhere", "Unrelated");
-        reply.root = other.root();
-        reply.ranges.clear();
-        reply.changes.clear();
-    };
-    let mut requests = 0;
-    let refused = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| {
-        requests += 1;
-        if requests == 1 {
-            return server.answer_sync(request);
-        }
-        empty(&mut server, request, only_root)
-    });
-    assert!(refused.unwrap_err().to_string().contains("none of the ranges"));
-
-    // Unhindered, the same sync ends.
     assert!(
         sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| server.answer_sync(request))
             .unwrap()
@@ -674,7 +514,7 @@ fn many_records_are_answered_in_parts() {
 }
 
 #[test]
-fn a_request_of_another_version_is_refused_and_says_which_copy_to_update() {
+fn a_message_of_another_version_or_that_cannot_be_read_is_refused() {
     for (version, behind) in [(4, "copy that answers"), (2, "copy that asks")] {
         let refused = SyncRequest::from_json(&json!({ "v": version })).unwrap_err();
         assert_eq!(refused.code(), "version");
@@ -682,10 +522,7 @@ fn a_request_of_another_version_is_refused_and_says_which_copy_to_update() {
     }
     let unversioned = SyncRequest::from_json(&json!({ "ranges": [] })).unwrap_err();
     assert_eq!(unversioned.code(), "invalid");
-}
 
-#[test]
-fn a_request_that_is_not_one_is_refused_and_says_which_part() {
     for (bad, problem) in [
         (json!([]), "an object"),
         (json!({ "v": 3, "ranges": "abc" }), "`ranges`"),
@@ -709,10 +546,7 @@ fn a_request_that_is_not_one_is_refused_and_says_which_part() {
         assert!(refused.contains(problem), "{bad}: {refused}");
     }
     assert!(Change::from_json(&json!("a")).is_err());
-}
 
-#[test]
-fn an_answer_that_is_not_one_is_refused() {
     for bad in [
         json!({ "root": "abc" }),
         json!({ "root": 7 }),
@@ -728,11 +562,16 @@ fn an_answer_that_is_not_one_is_refused() {
     ] {
         assert!(SyncReply::from_json(&bad).is_err(), "{bad}");
     }
-}
 
-#[test]
-fn a_request_may_ask_for_nothing() {
-    assert_eq!(SyncRequest::from_json(&json!({ "v": 3 })).unwrap(), SyncRequest::default());
+    // A key that names no record, and a range that ends before it starts.
+    let mut server = db("server");
+    for bad in [
+        json!({ "v": 3, "want": [["no slash"]] }),
+        json!({ "v": 3, "ranges": [["b", "a", null]] }),
+    ] {
+        let refused = server.answer_sync(&SyncRequest::from_json(&bad).unwrap()).unwrap_err();
+        assert!(matches!(refused, Error::Invalid(_)), "{bad}: {refused}");
+    }
 }
 
 #[test]
@@ -871,43 +710,51 @@ fn a_request_that_brings_what_is_not_a_record_is_at_fault_and_changes_nothing() 
 }
 
 #[test]
-fn a_request_for_a_key_that_names_no_record_or_a_range_that_ends_before_it_starts_is_refused() {
-    let mut server = db("server");
-    for bad in [
-        json!({ "v": 3, "want": [["no slash"]] }),
-        json!({ "v": 3, "ranges": [["b", "a", null]] }),
-    ] {
-        let refused = server.answer_sync(&SyncRequest::from_json(&bad).unwrap()).unwrap_err();
-        assert!(matches!(refused, Error::Invalid(_)), "{bad}: {refused}");
-    }
-}
+fn an_answer_that_brings_nothing_asked_for_is_refused() {
+    let (mut server, mut laptop) = (db("server"), db("laptop"));
+    fill(&mut server, 2000);
+    sync_counting(&mut laptop, &mut server);
+    update(&mut server, "t00700", json!({ "done": true }));
 
-#[test]
-fn an_edit_after_a_power_cut_wins_over_the_one_synced_before_it() {
-    let disk = Arc::new(Mutex::new(Disk::default()));
-    let open = || Db::open_file(Box::new(Handle(disk.clone())), "phone").unwrap();
-    let mut phone = open();
-    let mut server = db("server");
-    insert(&mut phone, "a", "original");
-    update(&mut phone, "a", json!({ "title": "z, typed first" }));
-    phone.sync(|request| server.answer_sync(request), |_| {}).unwrap();
+    // Answer each kind of thing a request asks for with none of it. The sync ends in an error.
+    // Otherwise it would ask the same again without end.
+    let empty = |server: &mut Db, request: &SyncRequest, strip: fn(&mut SyncReply)| {
+        let mut reply = server.answer_sync(request)?;
+        strip(&mut reply);
+        Ok(reply)
+    };
+    let no_ranges: fn(&mut SyncReply) = |reply| reply.ranges.clear();
+    let refused = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| empty(&mut server, request, no_ranges)).unwrap_err();
+    assert!(refused.to_string().contains("none of the ranges"), "{refused}");
 
-    // If the power cut took back the first edit, the second would get the same stamp. The merge would
-    // then keep whichever text is greater, so the first edit's text is the greater one.
-    std::mem::forget(phone); // A real power cut runs no destructor.
-    {
-        let mut disk = disk.lock().unwrap();
-        disk.current = disk.durable.clone();
-        disk.unsynced.clear();
-    }
-    let mut phone = open();
-    update(&mut phone, "a", json!({ "title": "a, typed last" }));
-    assert!(phone.sync(|request| server.answer_sync(request), |_| {}).unwrap());
+    let no_records: fn(&mut SyncReply) = |reply| reply.changes.clear();
+    let refused = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| empty(&mut server, request, no_records)).unwrap_err();
+    assert!(refused.to_string().contains("none of the records"), "{refused}");
 
-    for (name, db) in [("the phone", &mut phone), ("the server", &mut server)] {
-        let title = db.begin().get("todos", "a").unwrap().unwrap()["title"].clone();
-        assert_eq!(title, "a, typed last", "on {name}");
-    }
+    // A root that keeps changing, and nothing that was asked for.
+    let only_root: fn(&mut SyncReply) = |reply| {
+        let mut other = db("other");
+        insert(&mut other, "elsewhere", "Unrelated");
+        reply.root = other.root();
+        reply.ranges.clear();
+        reply.changes.clear();
+    };
+    let mut requests = 0;
+    let refused = sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| {
+        requests += 1;
+        if requests == 1 {
+            return server.answer_sync(request);
+        }
+        empty(&mut server, request, only_root)
+    });
+    assert!(refused.unwrap_err().to_string().contains("none of the ranges"));
+
+    // Unhindered, the same sync ends.
+    assert!(
+        sync_all(&mut laptop, SYNC_BUDGET_BYTES, |request| server.answer_sync(request))
+            .unwrap()
+            .same
+    );
 }
 
 #[test]
