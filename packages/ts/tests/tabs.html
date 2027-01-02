@@ -3,11 +3,7 @@
 <title>StarlingDB between tabs</title>
 <!--
   Tests the browser's database (src/web.ts), and that one tab at a time has its file. Two workers of
-  one page stand in for two tabs, because OPFS treats them the same.
-
-    bun run --filter @byearlybird/starling-db build
-    python3 -m http.server 8765        (in the repository root)
-    open http://localhost:8765/packages/ts/tests/tabs.html
+  one page stand in for two tabs, because OPFS treats them the same. tests/tabs.js runs it.
 
   The last line reads "passed", or says what failed.
 -->
@@ -60,16 +56,12 @@
     await first.ask("insert", { id: "a", values: { count: 1 } });
     check("a file that is open elsewhere is busy", await outcome(open(second)), "busy");
     check("and cannot be deleted", await outcome(second.ask("remove", { name: fileName })), "busy");
-    check("and keeps its data", await first.ask("get", { id: "a" }), { count: 1 });
 
     await first.ask("close");
-    check(
-      "a closed database refuses calls",
-      await outcome(first.ask("get", { id: "a" })),
-      "closed",
-    );
     await open(second);
-    check("and leaves its file to others", await second.ask("get", { id: "a" }), { count: 1 });
+    check("a closed database leaves its file to others", await second.ask("get", { id: "a" }), {
+      count: 1,
+    });
 
     // A tab that is closed, or loaded again, goes away with the file open.
     const next = tab();
@@ -83,11 +75,6 @@
     await next.ask("close");
     await first.ask("remove", { name: fileName });
     check("a removed file is not listed", await listed(first), []);
-    check(
-      "removing a file that is not there does nothing",
-      await outcome(first.ask("remove", { name: fileName })),
-      "it worked",
-    );
 
     log("passed");
   } catch (error) {

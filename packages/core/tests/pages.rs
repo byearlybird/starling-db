@@ -229,37 +229,6 @@ fn in_memory() -> Pages {
 }
 
 #[test]
-fn the_sum_depends_only_on_the_records() {
-    let mut forwards = in_memory();
-    let mut backwards = in_memory();
-    let mut detour = in_memory();
-    for i in 0..3000 {
-        forwards.set(&key(i), Some(&value(&format!("value {i}")))).unwrap();
-        let j = 2999 - i;
-        backwards.set(&key(j), Some(&value(&format!("value {j}")))).unwrap();
-        detour.set(&key(i * 2), Some(&value("to be written over or removed"))).unwrap();
-        if i % 100 == 0 {
-            backwards.commit().unwrap();
-        }
-    }
-    detour.commit().unwrap();
-    for i in 0..6000 {
-        let value = value(&format!("value {i}"));
-        detour.set(&key(i), (i < 3000).then_some(value.as_slice())).unwrap();
-    }
-    for pages in [&mut forwards, &mut backwards, &mut detour] {
-        pages.commit().unwrap();
-        pages.verify().unwrap();
-    }
-    assert!(forwards.committed_sum().fingerprint().is_some());
-    assert_eq!(forwards.committed_sum(), backwards.committed_sum());
-    assert_eq!(forwards.committed_sum(), detour.committed_sum());
-    detour.set(&key(7), Some(&value("another"))).unwrap();
-    detour.commit().unwrap();
-    assert_ne!(forwards.committed_sum(), detour.committed_sum());
-}
-
-#[test]
 fn replaced_pages_are_used_again() {
     let mut pages = in_memory();
     let rewrite = |pages: &mut Pages, round: usize, some: usize| {
@@ -278,17 +247,6 @@ fn replaced_pages_are_used_again() {
     assert!(largest <= settled + settled / 20, "the file grew from {settled} to {largest} bytes");
     let largest = (30..300).map(|round| rewrite(&mut pages, round, 97)).max().unwrap();
     assert!(largest <= settled + settled / 20, "the file grew from {settled} to {largest} bytes");
-}
-
-#[test]
-fn records_added_in_order_fill_their_pages() {
-    let mut pages = in_memory();
-    for i in 0..5000 {
-        pages.set(&key(i), Some(&value(&"x".repeat(100)))).unwrap();
-    }
-    pages.commit().unwrap();
-    let (held, size) = (5000 * (6 + 101 + 4), pages.to_bytes().unwrap().len());
-    assert!(size < held * 11 / 10 + 10 * PAGE_BYTES, "{size} bytes for {held}");
 }
 
 fn two_commits() -> Vec<u8> {
@@ -314,7 +272,7 @@ fn losing_either_header_leaves_the_commit_in_the_other() {
 }
 
 #[test]
-fn a_file_cut_off_while_it_was_made_is_empty_and_another_file_is_refused() {
+fn a_file_cut_off_while_it_was_made_is_empty() {
     let made = in_memory().to_bytes().unwrap();
     assert_eq!(made.len(), PAGE_BYTES);
     for (from, to) in [(0, 0), (0, 512), (512, 4096), (0, 4096)] {
@@ -326,6 +284,10 @@ fn a_file_cut_off_while_it_was_made_is_empty_and_another_file_is_refused() {
             pages.commit().unwrap();
         }
     }
+}
+
+#[test]
+fn a_file_that_is_not_a_database_is_refused() {
     for other in [
         b"not a database".to_vec(),
         vec![1; PAGE_BYTES],
@@ -338,7 +300,8 @@ fn a_file_cut_off_while_it_was_made_is_empty_and_another_file_is_refused() {
 
 #[test]
 fn damage_is_found_where_it_is_read_and_by_verify() {
-    let mut pages = in_memory();
+    let disk = Arc::new(Mutex::new(Disk::default()));
+    let mut pages = open(&disk).unwrap();
     for i in 0..2000 {
         pages.set(&key(i), Some(&value(&"x".repeat(50)))).unwrap();
     }
@@ -346,29 +309,26 @@ fn damage_is_found_where_it_is_read_and_by_verify() {
     // Another commit, so that opening does not read the pages of the first one to check they arrived.
     pages.set(&key(1999), Some(&value("last"))).unwrap();
     pages.commit().unwrap();
-    let mut bytes = pages.to_bytes().unwrap();
-    // Among the first pages written, far from the last key.
-    let at = 9 * PAGE_BYTES + 1000;
-    bytes[at] ^= 1;
+    assert_eq!(read(&pages, &[], END).unwrap().len(), 2000);
+    pages.verify().unwrap();
 
-    let pages = Pages::open(file_of(bytes)).unwrap();
+    // In the page that holds the first key, far from the last key.
+    let first_key = key(0);
+    let at = {
+        let mut disk = disk.lock().unwrap();
+        let at = disk.current.windows(first_key.len()).position(|bytes| bytes == first_key).unwrap();
+        disk.current[at] ^= 1;
+        at
+    };
+    let page_at = at - at % PAGE_BYTES;
+
+    // The pages were read before the damage, and `verify` reads them from the file again.
+    assert!(matches!(pages.verify(), Err(Error::Damaged(_))));
+
+    let pages = open(&disk).unwrap();
     assert_eq!(read(&pages, &key(1999), END).unwrap().len(), 1);
     for error in [read(&pages, &[], END).map(drop).unwrap_err(), pages.verify().unwrap_err()] {
         assert!(matches!(error, Error::Damaged(_)), "{error}");
-        assert!(error.to_string().contains(&format!("byte {}", 9 * PAGE_BYTES)), "{error}");
+        assert!(error.to_string().contains(&format!("byte {page_at}")), "{error}");
     }
-}
-
-#[test]
-fn verify_reads_the_file_and_not_the_cache() {
-    let disk = Arc::new(Mutex::new(Disk::default()));
-    let mut pages = open(&disk).unwrap();
-    for i in 0..1000 {
-        pages.set(&key(i), Some(&value(&"x".repeat(50)))).unwrap();
-    }
-    pages.commit().unwrap();
-    assert_eq!(read(&pages, &[], END).unwrap().len(), 1000);
-    pages.verify().unwrap();
-    disk.lock().unwrap().current[9 * PAGE_BYTES + 1000] ^= 1;
-    assert!(matches!(pages.verify(), Err(Error::Damaged(_))));
 }

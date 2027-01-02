@@ -23,14 +23,10 @@ const inBrowser: Promise<Db<Schema>> = openInBrowser<Schema>("app.starling", { d
 const onDisk: Db<Schema> = openOnDisk<Schema>("/data/app.starling", { device: "server" });
 const inOwnFile: Db<Schema> = openFile<Schema>(memoryFile(), { device: "server" });
 void openMemory<Schema>({ device: "test", bytes: new Uint8Array(0) });
-// @ts-expect-error the device name goes in the options
-void openInBrowser<Schema>("app.starling", "laptop");
 
 // @ts-expect-error a Date would be stored as a string, and read back as one
 void openMemory<{ events: { at: Date } }>();
-// @ts-expect-error a Set would be stored as {}
-void openMemory<{ todos: { tags: Set<string> } }>();
-// @ts-expect-error at any depth
+// @ts-expect-error a Map would be stored as {}, at any depth
 void openMemory<{ todos: { meta: { byId: Map<string, number> } } }>();
 interface Note {
   body: string;

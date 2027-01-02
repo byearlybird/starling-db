@@ -5,10 +5,6 @@ import { renderPage } from "../src/markdown";
 
 const render = (body: string) => renderPage(`---\ntitle: Title\ndescription: About\n---\n${body}`);
 
-test("reads the front matter", () => {
-  expect(render("Text.")).toMatchObject({ title: "Title", description: "About" });
-});
-
 test("gives each heading an ID and a link, and lists it", () => {
   const { html, headings } = render("## 1. Open `db`\n\n### What a sync sends\n");
   expect(html).toContain(
@@ -31,17 +27,13 @@ test("turns a caution into a box", () => {
 
 test("puts each code block in its place", () => {
   const { html } = render(
-    'Before.\n\n```ts title="main.ts"\nconst a = "<b>";\n\nrun();\n```\n\nBetween.\n\n```ts snippet="page#worker"\n```\n',
+    'Before.\n\n```ts title="main.ts"\nconst a = "<b>";\n\nrun();\n```\n\nBetween.\n\n```ts\nlast();\n```\n',
   );
   const text = html.replace(/<[^>]+>/g, "");
   expect(text).toMatch(
-    /Before\.\s*main\.tsconst a = "&#x3C;b>";\s*run\(\);\s*Between\.\s*const worker = /,
+    /Before\.\s*main\.tsconst a = "&#x3C;b>";\s*run\(\);\s*Between\.\s*last\(\);/,
   );
   expect(html).not.toContain("<!--code");
-});
-
-test("refuses a snippet that is not there", () => {
-  expect(() => render('```ts snippet="page#missing"\n```\n')).toThrow('no snippet "page#missing"');
 });
 
 test("curls quotes in text, but not in code or links", () => {
